@@ -41,7 +41,10 @@ fn derrubar_e_retomar(zerar: bool) {
 
         let baixar = ["baixar", texto(&torrent), "--pasta", texto(&destino)];
         let rodando = Aberto::iniciar(&estado, &baixar);
-        let meio = rodando.esperar("metade", |t| t.baixado * 2 >= t.tamanho);
+        // Na conferência, `baixado` são os bytes conferidos: sem o estado, a espera aceita antes de baixar.
+        let meio = rodando.esperar("metade", |t| {
+            t.estado == Estado::Baixando && t.baixado * 2 >= t.tamanho
+        });
         rodando.matar();
         assert!(meio.baixado < meio.tamanho, "morreu no meio: {meio:?}");
 

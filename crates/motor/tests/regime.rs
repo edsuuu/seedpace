@@ -176,7 +176,8 @@ fn limites_mudam_com_o_download_rodando() {
         let (id, torrent) = &lista[0];
         let semeador = semear(&raiz.join("semeador"), torrent, &raiz.join("origem")).await;
         esperar(&motor, *id, "baixar", |retrato| {
-            retrato.torrents[0].baixado > 0
+            let torrent = &retrato.torrents[0];
+            torrent.estado == Estado::Baixando && torrent.baixado > 0
         })
         .await;
         let aceito = MIB / 2..MIB * 12 / 10;
@@ -340,7 +341,8 @@ fn canal_e_detalhe_mostram_o_que_falta_e_onde() {
         adicao.arquivos = Some(vec![indice("cachoeira.raw"), indice("trilha.raw")]);
         motor.adicionar(id, adicao).await.unwrap();
         esperar(motor, id, "a cachoeira", |retrato| {
-            retrato.torrents[0].baixado > MIB * 9 / 10
+            let torrent = &retrato.torrents[0];
+            torrent.estado == Estado::Baixando && torrent.baixado > MIB * 9 / 10
         })
         .await;
         parte.fechar().await.unwrap();

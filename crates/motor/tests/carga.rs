@@ -106,7 +106,10 @@ fn limite_de_1_mib_medido_em_10_s_na_descida_e_na_subida() {
         let semeador = semear(&raiz.join("semeador"), &cena.torrent, &raiz.join("origem")).await;
         mudar(motor, |config| config.limite_descida = Some(MIB as u32)).await;
         motor.adicionar(id, em(&cena.destino)).await.unwrap();
-        esperar(motor, id, "baixar", |r| r.torrents[0].baixado > 0).await;
+        esperar(motor, id, "baixar", |r| {
+            r.torrents[0].estado == Estado::Baixando && r.torrents[0].baixado > 0
+        })
+        .await;
         let descida = medir(|| resumo(motor, id).baixado).await;
 
         mudar(&semeador, |config| config.limite_subida = Some(MIB as u32)).await;
