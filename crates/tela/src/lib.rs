@@ -12,8 +12,9 @@ use correnteza_nucleo::{
     Adicao, Config, Detalhe, Erro, Estado, Fonte, Id, Previa, Resumo, Retrato, Tema, formato,
 };
 use egui::{
-    Align, Event, Frame, Key, Layout, Modal, Modifiers, Panel, RichText, ScrollArea, Sense, Ui,
-    UiBuilder, UiKind, Vec2, ViewportCommand, WidgetInfo, accesskit::Role, containers::scroll_area,
+    Align, Event, FocusDirection, Frame, Key, Layout, Modal, Modifiers, Panel, RichText,
+    ScrollArea, Sense, Ui, UiBuilder, UiKind, Vec2, ViewportCommand, WidgetInfo, accesskit::Role,
+    containers::scroll_area,
 };
 
 use canal::Canais;
@@ -66,6 +67,8 @@ pub struct Tela {
     canais: Canais,
     rolagem: Rolagem,
     dialogo: Option<Dialogo>,
+    /// O diálogo fechou e o foco ainda não voltou para a lista.
+    dialogo_fechou: bool,
     /// Recado da própria tela, até a próxima ação.
     recado: Option<String>,
 }
@@ -152,6 +155,14 @@ impl Tela {
         let tokens = tema::tokens(config.tema);
         let mut pedidos = Vec::new();
         self.atualizar_vista(entrada.retrato);
+        // O egui só libera o foco atrás do diálogo um quadro depois de ele sumir.
+        if self.dialogo_fechou && ui.ctx().memory(|m| m.top_modal_layer().is_none()) {
+            self.dialogo_fechou = false;
+            // Com a seleção vazia, focar selecionaria o vizinho de quem acabou de ser removido.
+            if !self.selecao.ids.is_empty() {
+                self.voltar_ao_cursor(ui.ctx());
+            }
+        }
         if self.dialogo.is_none() {
             self.teclado(ui, entrada.retrato, &mut pedidos);
         }
@@ -323,11 +334,13 @@ impl Tela {
         } else {
             self.selecao.so(id);
         }
-        self.rolagem.mostrar = Some(alvo);
-        self.focar_lista(contexto);
+        self.voltar_ao_cursor(contexto);
     }
 
-    fn focar_lista(&self, contexto: &egui::Context) {
+    /// Linha fora da vista não é desenhada, e o egui tira o foco de quem não foi desenhado.
+    fn voltar_ao_cursor(&mut self, contexto: &egui::Context) {
+        let cursor = self.selecao.cursor;
+        self.rolagem.mostrar = self.vista.ids.iter().position(|id| Some(*id) == cursor);
         contexto.memory_mut(|memoria| {
             // A seta já foi usada aqui: sem isto o egui também moveria o foco por ela.
             memoria.move_focus(Default::default());
@@ -457,7 +470,8 @@ impl Tela {
                     );
                     if filtro.lost_focus() && ui.input(|i| i.key_pressed(Key::Escape)) {
                         self.filtro.clear();
-                        self.focar_lista(ui.ctx());
+                        self.atualizar_vista(retrato);
+                        self.voltar_ao_cursor(ui.ctx());
                     }
                 }
             });
@@ -551,6 +565,7 @@ impl Tela {
         let reduzir = self.vestida.is_some_and(|(_, reduzir)| reduzir);
         canais.novo_quadro();
         let id_da_lista = ui.unique_id().with("grade");
+        let mut voltar_ao_cursor = false;
         let saida = ui
             .scope_builder(UiBuilder::new().scope_id(id_da_lista), |ui| {
                 ui.ctx().accesskit_node_builder(ui.unique_id(), |no| {
@@ -560,7 +575,8 @@ impl Tela {
                     no.set_multiselectable();
                 });
                 rolavel.show_rows(ui, ALTURA, total, |ui, visiveis| {
-                    // O Tab entra pela linha do cursor ou, se ela não está à vista, pela primeira.
+                    // O Tab entra pela linha do cursor ou, se ela não está à vista, pela primeira,
+                    // que devolve o foco ao cursor: as teclas agem nele.
                     let primeira = visiveis.start;
                     let cursor = selecao
                         .cursor
@@ -589,8 +605,14 @@ impl Tela {
                                 selecao.so(torrent.id);
                             }
                             resposta.request_focus();
-                        } else if resposta.gained_focus() && selecao.ids.is_empty() {
-                            selecao.so(torrent.id);
+                        } else if resposta.gained_focus() {
+                            // Sem direção, foi o leitor de tela que escolheu esta linha.
+                            let por_tab = resposta.focused_via() != Some(FocusDirection::None);
+                            let alvo = selecao.cursor.filter(|_| por_tab).unwrap_or(torrent.id);
+                            if selecao.ids.is_empty() || selecao.cursor != Some(alvo) {
+                                selecao.so(alvo);
+                            }
+                            voltar_ao_cursor = alvo != torrent.id;
                         }
                     }
                 })
@@ -598,6 +620,11 @@ impl Tela {
             .inner;
         self.rolagem.atual = saida.state.clamped_offset().y;
         self.rolagem.altura = saida.inner_rect.height();
+        if voltar_ao_cursor {
+            self.voltar_ao_cursor(ui.ctx());
+            // Sem mostrar nem anunciar o foco na linha de passagem.
+            ui.ctx().request_discard("foco de volta ao cursor");
+        }
     }
 
     fn vazia(&mut self, ui: &mut Ui, tokens: &Tokens, pedidos: &mut Vec<Pedido>) {
@@ -776,7 +803,8 @@ impl Tela {
                 }
             });
         if janela.should_close() || janela.inner {
-            self.focar_lista(ui.ctx());
+            self.dialogo_fechou = true;
+            ui.ctx().request_repaint();
         } else {
             self.dialogo = Some(dialogo);
         }

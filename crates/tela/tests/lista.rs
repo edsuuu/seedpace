@@ -315,6 +315,129 @@ fn tab_percorre_tudo_e_a_lista_ocupa_uma_parada_so() {
     assert_eq!(na_lista, 1, "{paradas:?}");
 }
 
+/// Seleciona pelo teclado e rola com a roda até a seleção sair da vista.
+fn selecionar_e_rolar_para_longe(janela: &mut apoio::Janela, atalho: (Modifiers, Key)) {
+    janela.key_press_modifiers(atalho.0, atalho.1);
+    janela.run();
+    janela.hover_at(egui::pos2(640.0, 400.0));
+    janela.event(Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, -3000.0),
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Wheel,
+        modifiers: Modifiers::NONE,
+    });
+    // A roda desliza por alguns quadros.
+    janela.run_steps(12);
+    assert!(
+        !linhas(janela)
+            .iter()
+            .any(|(nome, _)| nome.contains("-00000,")),
+        "a roda não tirou a linha da vista"
+    );
+}
+
+fn linha_em_foco(janela: &apoio::Janela) -> Option<String> {
+    janela
+        .query_all_by_role(Role::Row)
+        .find(|linha| linha.is_focused())
+        .and_then(|linha| linha.accesskit_node().label())
+}
+
+fn tab_ate_a_lista(janela: &mut apoio::Janela, modificador: Modifiers) -> String {
+    for _ in 0..40 {
+        janela.key_press_modifiers(modificador, Key::Tab);
+        janela.run();
+        if let Some(linha) = linha_em_foco(janela) {
+            return linha;
+        }
+    }
+    panic!("o Tab não chegou à lista");
+}
+
+#[test]
+fn tab_depois_de_rolar_volta_para_a_linha_em_que_as_teclas_agem() {
+    for modificador in [Modifiers::NONE, Modifiers::SHIFT] {
+        let torrents = muitos(10_000);
+        let primeiro = torrents[0].id;
+        let mut janela = abrir(torrents, Tema::Escuro, JANELA, 1.0);
+        selecionar_e_rolar_para_longe(&mut janela, (Modifiers::NONE, Key::ArrowDown));
+
+        let em_foco = tab_ate_a_lista(&mut janela, modificador);
+        assert!(em_foco.contains("-00000,"), "{modificador:?}: {em_foco}");
+        assert_eq!(selecionadas(&janela).len(), 1);
+        janela.key_press(Key::Space);
+        janela.run();
+        assert_eq!(pedidos(&mut janela), [Pedido::Pausar(primeiro)]);
+        janela.key_press(Key::ArrowDown);
+        janela.run();
+        let em_foco = linha_em_foco(&janela).expect("a seta mantém o foco na lista");
+        assert!(em_foco.contains("-00001,"), "{em_foco}");
+    }
+}
+
+#[test]
+fn tab_depois_de_rolar_nao_desfaz_a_selecao_multipla() {
+    let mut janela = abrir(muitos(200), Tema::Escuro, JANELA, 1.0);
+    selecionar_e_rolar_para_longe(&mut janela, (Modifiers::COMMAND, Key::A));
+    tab_ate_a_lista(&mut janela, Modifiers::NONE);
+    assert!(janela.query_by_label("200 selecionados").is_some());
+}
+
+#[test]
+fn esc_no_filtro_volta_para_a_linha_mesmo_longe_do_comeco() {
+    let mut janela = abrir(muitos(10_000), Tema::Escuro, JANELA, 1.0);
+    janela.key_press_modifiers(Modifiers::COMMAND, Key::F);
+    janela.run();
+    janela.event(Event::Text("-00500".into()));
+    janela.run();
+    janela.get_by_label_contains("-00500,").click();
+    janela.key_press_modifiers(Modifiers::COMMAND, Key::F);
+    janela.run();
+    janela.key_press(Key::Escape);
+    janela.run();
+    let em_foco = linha_em_foco(&janela).expect("Esc devolve o foco à lista");
+    assert!(em_foco.contains("-00500,"), "{em_foco}");
+    assert_eq!(selecionadas(&janela).len(), 1);
+}
+
+#[test]
+fn fechar_o_dialogo_depois_de_rolar_volta_para_a_linha() {
+    let mut janela = abrir(muitos(10_000), Tema::Escuro, JANELA, 1.0);
+    selecionar_e_rolar_para_longe(&mut janela, (Modifiers::NONE, Key::ArrowDown));
+    janela.key_press(Key::Delete);
+    janela.run();
+    janela.key_press(Key::Escape);
+    janela.run();
+    let em_foco = linha_em_foco(&janela).expect("o foco volta para a lista");
+    assert!(em_foco.contains("-00000,"), "{em_foco}");
+}
+
+#[test]
+fn leitor_de_tela_que_foca_uma_linha_passa_a_agir_nela() {
+    let torrents = muitos(10_000);
+    let mut janela = abrir(torrents.clone(), Tema::Escuro, JANELA, 1.0);
+    selecionar_e_rolar_para_longe(&mut janela, (Modifiers::NONE, Key::ArrowDown));
+    let (primeira, _) = linhas(&janela).remove(0);
+    janela.get_by_label(&primeira).focus();
+    janela.run();
+    assert_eq!(linha_em_foco(&janela), Some(primeira.clone()));
+    let nome = primeira.split(',').next().unwrap();
+    assert_eq!(selecionadas(&janela), [nome]);
+    janela.key_press(Key::Delete);
+    janela.run();
+    assert!(janela.query_by_role(Role::Dialog).is_some());
+    janela.key_press(Key::Tab);
+    janela.run();
+    janela.key_press(Key::Enter);
+    janela.run();
+    let alvo = torrents
+        .iter()
+        .find(|torrent| torrent.nome == nome)
+        .unwrap();
+    assert_eq!(pedidos(&mut janela), [Pedido::Remover(alvo.id, false)]);
+}
+
 #[test]
 fn a_agua_so_pede_quadro_novo_enquanto_algo_muda() {
     let mut torrents = vec![torrent(1, "um", Estado::Baixando)];

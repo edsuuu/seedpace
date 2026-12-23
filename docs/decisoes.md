@@ -112,6 +112,8 @@ O plano foi reprovado com 12 pontos. Cada um foi conferido no código da librqbi
 ### Lista
 
 - **A lista é uma parada só de Tab**; dentro dela andam as setas. Com 10.000 itens, uma parada por linha prenderia quem usa teclado.
+- **O Tab volta para a linha do cursor, mesmo que ela tenha saído da vista.** A lista rola até ela. Antes o foco parava na primeira linha visível e Espaço agia na outra, escondida. Selecionar a linha visível também resolveria, mas apagaria uma seleção de vários itens só de passar o Tab. Quando é o leitor de tela que foca uma linha, a seleção vai para ela.
+- **Esc no filtro e o fim de um diálogo também levam o foco à linha do cursor**, rolando até ela. Depois de um diálogo, só se ainda houver algo selecionado: focar o vizinho de um torrent removido selecionaria quem ninguém escolheu.
 - **O filtro solta da seleção quem ele esconde.** Senão Delete remove um torrent que a pessoa não está vendo.
 - **Depois de remover, o cursor vai para o vizinho, mas nada fica selecionado**, para o próximo Delete não acertar quem ninguém escolheu.
 - **Na janela mínima, "buscando metadados" vira "metadados" e "aguardando escolha" vira "aguardando"**, e a lateral mostra só ícone e conta. O leitor de tela continua ouvindo o texto inteiro. Sem isso o nome do torrent ficava com 92 pontos; ficou com cerca de 170.
