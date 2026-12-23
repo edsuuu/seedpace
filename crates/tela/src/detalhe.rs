@@ -497,6 +497,13 @@ fn frase(ui: &mut Ui, tokens: &Tokens, torrent: &Resumo, retrato: &Retrato) {
     );
 }
 
+fn pares(quantos: u32) -> String {
+    match quantos {
+        1 => "1 par".to_owned(),
+        quantos => format!("{quantos} pares"),
+    }
+}
+
 fn explicar(torrent: &Resumo, retrato: &Retrato) -> String {
     let posicao = torrent.ordem + 1;
     let ratio = formato::ratio(torrent.enviado, torrent.tamanho);
@@ -516,9 +523,9 @@ fn explicar(torrent: &Resumo, retrato: &Retrato) -> String {
         }
         Estado::Verificando => "Conferindo cada pedaço que já está no disco.".to_owned(),
         Estado::Baixando => format!(
-            "{} de {} pares, restam {}.",
+            "{} de {}, restam {}.",
             formato::velocidade(torrent.descida),
-            torrent.pares,
+            pares(torrent.pares),
             formato::tempo_restante(torrent.resta)
         ),
         Estado::Semeando => {
@@ -526,9 +533,9 @@ fn explicar(torrent: &Resumo, retrato: &Retrato) -> String {
                 format!(" de {}", format!("{meta:.2}").replace('.', ","))
             });
             format!(
-                "Enviando {} para {} pares. Ratio {ratio}{meta}.",
+                "Enviando {} para {}. Ratio {ratio}{meta}.",
                 formato::velocidade(torrent.subida),
-                torrent.pares
+                pares(torrent.pares)
             )
         }
         Estado::NaFila => format!(
