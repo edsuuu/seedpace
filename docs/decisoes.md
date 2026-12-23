@@ -159,8 +159,14 @@ Correções depois da revisão, as quatro reproduzidas antes de corrigir:
 - **Antes de a librqbit aceitar o torrent, arquivo com conteúdo é da pessoa.** Vale para tentar de novo, para reabrir e para "remover apagando". O mesmo pedido com `usar_existentes` confirma.
 - **O estado é gravado assim que a librqbit aceita o torrent**, e não só a cada 30 s. Senão, depois de uma queda, o que foi baixado pareceria arquivo da pessoa.
 
+Segunda revisão, os dois achados reproduzidos antes de corrigir:
+
+- **Ao fechar, o mapa de pedaços só fica para quem o disco confirmou.** Arquivo que sumiu era pulado, e o fechamento contava como limpo: com o disco externo de volta, um trecho perdido aparecia como 100%. Agora perde o mapa o torrent com arquivo ausente, com `sync` recusado ou "com erro". Este último caso apareceu num teste com uma imagem de disco desmontada à força no meio do download e remontada antes de fechar: os arquivos estavam lá, e o mapa ficaria. Falha de `sync` também deixou de custar a conferência dos outros torrents.
+- **"Remover apagando" não apaga arquivo maior que o do torrent.** É o mesmo arquivo que o motor se recusa a abrir para não cortar. Ele volta em `NaoApagados`.
+
 ### Limites da T2
 
+- **Disco que sai e volta com o app aberto, sem nenhuma escrita no intervalo,** não deixa sinal: o torrent continua "Semeando", os arquivos estão lá ao fechar e o mapa fica. Se os últimos trechos não chegaram ao disco antes de ele sair, a amostra da librqbit pode não perceber. "Verificar de novo" confere tudo. Notar a saída pediria manter mais um arquivo aberto por torrent, o que pesa no limite de arquivos abertos descrito abaixo.
 - **Depois que a librqbit aceitou o torrent, o motor não sabe se um arquivo foi trocado.** Se a pessoa puser no lugar outro arquivo de mesmo nome, do mesmo tamanho ou menor, ele é tratado como pedaço ruim e baixado por cima.
 - **Queda no instante entre a librqbit aceitar e a gravação do estado** deixa o torrent "com erro" pedindo confirmação dos arquivos dele mesmo. Nada se perde; o mesmo pedido com `usar_existentes` resolve.
 - **Limite de arquivos abertos.** A librqbit mantém aberto cada arquivo de cada torrent. Com `ulimit -n 256`, que é o padrão do macOS para app aberto pelo Finder, um torrent de 300 arquivos ficou "com erro" ("Too many open files"); com o limite alto do terminal, concluiu. Resolver pede subir o limite no começo do `cli` e do `app`, com uma dependência nova. Precisa entrar antes da T8.
