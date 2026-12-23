@@ -1,24 +1,89 @@
 //! Tracker e semeador locais com conteúdo de exemplo, só em 127.0.0.1.
 //!
-//! `cargo run -p correnteza-motor --example demo -- <pasta>` cria os arquivos e `<pasta>/fotos-da-serra.torrent`,
-//! escreve o caminho dele na saída e semeia até Ctrl-C.
+//! `cargo run -p correnteza-motor --example demo` cria os arquivos em `target/demo`, ou na pasta dada depois
+//! de `--`, e semeia até Ctrl-C. A saída traz o `.torrent` e o magnet de cada um, já prontos para baixar.
+//! A subida tem limite para dar tempo de ver o canal encher.
 
 #[path = "../tests/apoio/mod.rs"]
 mod apoio;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+use correnteza_motor::Motor;
+use correnteza_nucleo::{Config, Fonte, Rede};
+
+const SUBIDA: u32 = 3 << 20;
+
+/// Nome do torrent e, para cada arquivo, caminho e tamanho. Sem caminho, o torrent é um arquivo solto.
+const CONTEUDO: [(&str, &[(&str, usize)]); 3] = [
+    (
+        "fotos-da-serra",
+        &[
+            ("cachoeira.raw", 4_195_304),
+            ("trilha.raw", 4_196_304),
+            ("dia 2/mirante.raw", 4_197_304),
+        ],
+    ),
+    (
+        "disco-ao-vivo-flac",
+        &[
+            ("01 abertura.flac", 7_340_051),
+            ("02 rio acima.flac", 9_437_213),
+            ("03 bis.flac", 8_388_701),
+            ("encarte.txt", 1_843),
+        ],
+    ),
+    ("distribuicao-exemplo.iso", &[("", 50_331_648)]),
+];
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let pasta = std::env::args().nth(1).ok_or("uso: demo <pasta>")?;
-    let pasta = Path::new(&pasta);
+    let pasta = std::env::args_os()
+        .nth(1)
+        .map_or_else(|| PathBuf::from("target/demo"), PathBuf::from);
+    let origem = pasta.join("origem");
+    std::fs::create_dir_all(&origem)?;
+    eprintln!("Preparando o conteúdo em {}...", pasta.display());
+
     let _tracker = apoio::Tracker::iniciar();
-    let origem = apoio::gerar_arquivos(&pasta.join("origem"), "fotos-da-serra", 4 << 20);
-    let torrent = pasta.join("fotos-da-serra.torrent");
-    apoio::criar_torrent(&origem, &torrent).await;
-    let semeador = apoio::semear(&pasta.join("semeador"), &torrent, &pasta.join("origem")).await;
-    println!("{}", torrent.display());
+    let rede = Some(Rede::so_local(apoio::PORTA_SEMEADOR));
+    let semeador = Motor::abrir(&pasta.join("semeador"), rede).await?;
+    let config = Config {
+        limite_subida: Some(SUBIDA),
+        ..semeador.retrato().config.clone()
+    };
+    semeador.configurar(config).await?;
+
+    // Só escreve na saída com tudo no ar: quem espera a primeira linha já pode baixar.
+    let mut saida = String::new();
+    for (semente, (nome, arquivos)) in (1..).zip(CONTEUDO) {
+        gerar(&origem.join(nome), arquivos, semente)?;
+        let torrent = pasta.join(format!("{nome}.torrent"));
+        apoio::criar_torrent(&origem.join(nome), &torrent).await;
+        let id = semeador.previa(Fonte::Arquivo(torrent.clone())).await?.id;
+        semeador.adicionar(id, apoio::confirmando(&origem)).await?;
+        apoio::esperar_estado(&semeador, id, correnteza_nucleo::Estado::Semeando).await;
+        let magnet = semeador.detalhe(id).await?.magnet;
+        saida += &format!("{nome}\n  {}\n  {magnet}\n", torrent.display());
+    }
+    print!("{saida}");
+    eprintln!("Semeando em 127.0.0.1. Ctrl-C encerra.");
+
     tokio::signal::ctrl_c().await?;
     semeador.fechar().await?;
+    Ok(())
+}
+
+fn gerar(raiz: &Path, arquivos: &[(&str, usize)], semente: u64) -> std::io::Result<()> {
+    for (indice, (caminho, tamanho)) in (0..).zip(arquivos) {
+        let arquivo = match *caminho {
+            "" => raiz.to_owned(),
+            caminho => raiz.join(caminho),
+        };
+        if let Some(pasta) = arquivo.parent() {
+            std::fs::create_dir_all(pasta)?;
+        }
+        std::fs::write(arquivo, apoio::conteudo(semente * 100 + indice, *tamanho))?;
+    }
     Ok(())
 }
