@@ -432,6 +432,10 @@ impl Sessao {
             client_name_and_version: Some(format!("Correnteza {}", env!("CARGO_PKG_VERSION"))),
             ..Default::default()
         };
+        // Ela segura um arquivo aberto por arquivo de torrent, e o app aberto pelo Finder começa com 256.
+        if let Err(erro) = librqbit::try_increase_nofile_limit() {
+            tracing::warn!("o limite de arquivos abertos não subiu: {erro:#}");
+        }
         let sessao = Session::new_with_opts(config.pasta_padrao.clone(), opcoes)
             .await
             .map_err(do_motor)?;
