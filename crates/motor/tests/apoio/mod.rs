@@ -10,6 +10,7 @@ use std::{
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
+        mpsc,
     },
     thread::JoinHandle,
     time::{Duration, Instant},
@@ -22,6 +23,7 @@ use sha2::{Digest, Sha256};
 pub const PORTA_TRACKER: u16 = 4250;
 pub const PORTA_SEMEADOR: u16 = 4251;
 pub const PORTA_CLIENTE: u16 = 4252;
+pub const PORTA_HOSTIL: u16 = 4259;
 pub const PRAZO: Duration = Duration::from_secs(60);
 
 /// Pedaços pequenos para o mapa ter o que mostrar com poucos megabytes.
@@ -111,6 +113,89 @@ fn atender(escuta: &TcpListener, parar: &AtomicBool) {
         );
         conexao.write_all(cabecalho.as_bytes()).ok();
         conexao.write_all(&corpo).ok();
+    }
+}
+
+/// Tracker em 4259 que ataca quem pergunta: `/gigante` manda 256 MiB e o resto pinga bytes sem nunca terminar.
+/// Só existe com o [`Tracker`] no ar, que é a trava das portas.
+pub struct TrackerHostil {
+    parar: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
+    /// Um por conexão, quando quem perguntou desliga.
+    pub ataques: mpsc::Receiver<Ataque>,
+}
+
+#[derive(Debug)]
+pub struct Ataque {
+    pub gigante: bool,
+    pub enviados: usize,
+    pub durou: Duration,
+}
+
+impl TrackerHostil {
+    pub fn iniciar() -> Self {
+        let escuta = TcpListener::bind(("127.0.0.1", PORTA_HOSTIL)).unwrap();
+        let parar = Arc::new(AtomicBool::new(false));
+        let (aviso, ataques) = mpsc::channel();
+        let thread = std::thread::spawn({
+            let parar = parar.clone();
+            move || {
+                for conexao in escuta.incoming().flatten() {
+                    if parar.load(Ordering::Relaxed) {
+                        return;
+                    }
+                    let aviso = aviso.clone();
+                    // Quem ouve pode já ter visto o que queria.
+                    std::thread::spawn(move || aviso.send(atacar(conexao)).ok());
+                }
+            }
+        });
+        Self {
+            parar,
+            thread: Some(thread),
+            ataques,
+        }
+    }
+
+    pub fn url(rota: &str) -> String {
+        format!("http://127.0.0.1:{PORTA_HOSTIL}/{rota}")
+    }
+}
+
+impl Drop for TrackerHostil {
+    fn drop(&mut self) {
+        self.parar.store(true, Ordering::Relaxed);
+        drop(TcpStream::connect(("127.0.0.1", PORTA_HOSTIL)));
+        if let Some(thread) = self.thread.take() {
+            thread.join().ok();
+        }
+    }
+}
+
+fn atacar(mut conexao: TcpStream) -> Ataque {
+    const GIGANTE: usize = 256 << 20;
+    let comeco = Instant::now();
+    let mut pedido = [0; 4096];
+    let lidos = conexao.read(&mut pedido).unwrap_or(0);
+    let gigante = pedido[..lidos].starts_with(b"GET /gigante");
+    let (cabecalho, bloco, pausa) = if gigante {
+        let cabecalho = format!("HTTP/1.1 200 OK\r\nContent-Length: {GIGANTE}\r\n\r\n");
+        (cabecalho, vec![b'0'; 64 << 10], Duration::ZERO)
+    } else {
+        let cabecalho = "HTTP/1.1 200 OK\r\n\r\n".to_owned();
+        (cabecalho, vec![b'0'], Duration::from_millis(200))
+    };
+    let mut enviados = 0;
+    let mut continua = conexao.write_all(cabecalho.as_bytes()).is_ok();
+    while continua && enviados < GIGANTE {
+        std::thread::sleep(pausa);
+        continua = conexao.write_all(&bloco).is_ok();
+        enviados += bloco.len();
+    }
+    Ataque {
+        gigante,
+        enviados,
+        durou: comeco.elapsed(),
     }
 }
 

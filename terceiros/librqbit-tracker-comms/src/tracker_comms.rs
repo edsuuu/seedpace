@@ -1,3 +1,6 @@
+// Changed by the Correnteza project from librqbit-tracker-comms 9.1.0: the HTTP tracker response has a size cap
+// and each request has a deadline. See ALTERACOES.md.
+
 use std::collections::HashSet;
 use std::net::SocketAddr;
 use std::net::SocketAddrV4;
@@ -81,6 +84,9 @@ impl TorrentStatsProvider for () {
 }
 
 type Sender = tokio::sync::mpsc::Sender<SocketAddr>;
+
+const HTTP_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+const MAX_HTTP_RESPONSE_BYTES: usize = 1 << 20;
 
 enum SupportedTracker {
     Udp(Url),
@@ -290,11 +296,23 @@ impl TrackerComms {
         }
         url.set_query(Some(&queries));
 
-        let response: reqwest::Response = self.reqwest_client.get(url).send().await?;
+        // The timeout covers everything up to the last byte of the body.
+        let mut response: reqwest::Response = self
+            .reqwest_client
+            .get(url)
+            .timeout(HTTP_REQUEST_TIMEOUT)
+            .send()
+            .await?;
         if !response.status().is_success() {
             anyhow::bail!("tracker responded with {:?}", response.status());
         }
-        let bytes = response.bytes().await?;
+        let mut bytes = Vec::new();
+        while let Some(chunk) = response.chunk().await? {
+            if bytes.len() + chunk.len() > MAX_HTTP_RESPONSE_BYTES {
+                bail!("tracker response is larger than {MAX_HTTP_RESPONSE_BYTES} bytes");
+            }
+            bytes.extend_from_slice(&chunk);
+        }
         if let Ok((error, _)) =
             bencode::from_bytes_with_rest::<tracker_comms_http::TrackerError>(&bytes)
         {
