@@ -56,3 +56,44 @@ O plano foi reprovado com 12 pontos. Cada um foi conferido no código da librqbi
 - `retomar` num torrent concluído pela meta vira "semear sem meta". Sem isso o botão não faria nada.
 - Nome de torrent vazio usa o info hash como pasta.
 
+
+## 23/12/2026, T1 (fio de ponta a ponta)
+
+### Contrato
+
+- **`Id` é um tipo próprio de 20 bytes**, copiável, que vira texto hexadecimal no JSON e na tela.
+- **`ArquivoPrevia` e `ArquivoDetalhe` levam `indice`.** Torrent híbrido tem arquivos de preenchimento que não vão para o disco e não aparecem na lista; sem o índice, "baixar o segundo" apontaria para o arquivo errado.
+- **`ArquivoDetalhe.ja_existia`** entrou porque o diálogo de remover precisa listar os arquivos que vão ficar.
+- **`Erro` implementa `Display` à mão** e a `thiserror` saiu da lista de dependências: o `nucleo` só pode ter `serde`, e nenhuma outra crate define erro.
+- **Pasta própria pelo formato do torrent, não pela contagem.** Torrent em formato de pasta com um arquivo só também vai para `<pasta>/<nome>`, como nos outros clientes. Só o torrent de arquivo solto vai direto para a pasta.
+
+### Fila
+
+- **Quem está conferindo não ocupa vaga nem recebe ação.** Ainda não se sabe se está completo; contar como download pausaria outro torrent à toa a cada abertura.
+- **`Paused` incompleto com intenção "rodar" aparece como "na fila".** É o intervalo entre o fim da conferência e a próxima decisão da fila; a tabela da arquitetura não cobria.
+- **`fila::ao_retomar`** decide "semear sem meta" pela meta atingida, não por quem pausou. Assim também funciona para quem a pessoa pausou depois de bater a meta.
+
+### Motor
+
+- **A conferência do destino entrou já na T1** (arquivo existente, maior, de outro torrent, link simbólico para fora), com teste. O plano a deixava para a T2, mas a sessão restaurada pela librqbit sempre abre com `overwrite: true`, e um motor mínimo que corta arquivo alheio não serve nem como etapa. Ficam para a T2 a cópia do `.torrent`, `ja_existiam`, a trava de instância e a marca de sessão.
+- **`.torrent` com pedaço de tamanho zero ou mapa de pedaços que não bate com o tamanho é recusado por nós.** Pelo código, a librqbit 9.1.0 divide por esse tamanho sem conferir (`lengths.rs`, `Lengths::new`) e entraria em pânico.
+- **Magnet, pausar, retomar, remover e a aplicação da fila não existem ainda.** `previa` de magnet devolve erro com essa explicação. Torrent adicionado começa na hora, sem esperar vaga.
+- **`Resumo.canal` vem vazio** até a T9 trazer o mapa de pedaços.
+- **`enviado` já soma por diferenças, mas só em memória:** volta a zero ao reabrir até a T2 e a T9 gravarem.
+- **Log desligado por padrão no CLI** (`CORRENTEZA_LOG` liga): o log da librqbit pode trazer a URL do tracker, que às vezes tem chave pessoal.
+
+### Workspace
+
+- **`rust-toolchain.toml` pede `stable`, e `rust-version` exige 1.97.1.** Fixar o canal em `1.97.1` faria o `rustup` baixar de novo a mesma versão que já está instalada como `stable`.
+- **`egui` com `default_fonts` por enquanto.** As fontes do projeto são da T3; sem nenhuma fonte a janela não mostra texto. Quem embutir as três fontes tira a feature do `Cargo.toml` da raiz.
+- **`eframe` com `clipboard`**, que não estava na lista: sem ela, Cmd/Ctrl+V não cola magnet na janela.
+- **`image` também no `app`**, para o `--print` gravar o PNG.
+- **Trava das portas de teste sem arquivo:** quem consegue abrir o tracker em 4250 tem a vez.
+- **Commits sem linha de coautoria**, como pede a skill `style-edsu`.
+
+### Não testado na T1
+
+- Windows e Linux: nada foi compilado nem aberto. No Windows, `canonicalize` devolve o caminho com o prefixo `\\?\`, que vai aparecer na coluna da pasta.
+- Rede pública: sem `--so-local`, o CLI e a janela ligam DHT e LSD com porta sorteada. O código existe e nunca foi executado.
+- `criar` sobre pasta com nome de arquivo que não é UTF-8 (possível no Linux): pelo código, a librqbit entra em pânico (`osstr_to_bytes`).
+- Dois processos com a mesma pasta de estado: a trava de instância é da T2. Até lá, só a porta ocupada impede.
