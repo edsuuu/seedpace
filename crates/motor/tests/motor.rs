@@ -92,6 +92,40 @@ fn arquivo_maior_e_recusado_mesmo_com_confirmacao() {
     });
 }
 
+/// A librqbit acrescenta um hash a mais nesse caso, comum em imagem de disco.
+#[test]
+fn cria_torrent_de_tamanho_multiplo_exato_do_pedaco() {
+    com_rede(|| async {
+        let temporaria = pasta_temporaria();
+        let raiz = temporaria.path();
+        std::fs::create_dir(raiz.join("origem")).unwrap();
+        let iso = raiz.join("origem/distribuicao-exemplo.iso");
+        std::fs::write(&iso, conteudo(1, 3 * PEDACO as usize)).unwrap();
+        let torrent = raiz.join("iso.torrent");
+        criar_torrent(&iso, &torrent).await;
+        let semeador = semear(&raiz.join("semeador"), &torrent, &raiz.join("origem")).await;
+        let id = semeador.retrato().torrents[0].id;
+        assert_eq!(semeador.detalhe(id).await.unwrap().total_pedacos, 3);
+    });
+}
+
+/// Se o arquivo vazio sai por último na leitura da pasta, a librqbit esquece o hash do último pedaço.
+#[test]
+fn pasta_com_arquivo_vazio_cria_torrent_ou_explica_por_que_nao() {
+    com_rede(|| async {
+        let temporaria = pasta_temporaria();
+        for nome in ["aaa", "mmm", "zzz"] {
+            let pasta = temporaria.path().join(nome);
+            std::fs::create_dir(&pasta).unwrap();
+            std::fs::write(pasta.join("trilha.raw"), conteudo(1, 1000)).unwrap();
+            std::fs::write(pasta.join(nome), "").unwrap();
+            if let Err(erro) = correnteza_motor::criar(&pasta, vec![], None).await {
+                assert!(erro.to_string().contains("arquivo vazio"), "{erro}");
+            }
+        }
+    });
+}
+
 /// Sem `name`, a librqbit grava em `torrent-content`.
 #[test]
 fn torrent_solto_sem_nome_nao_toca_no_arquivo_da_pessoa() {
@@ -362,6 +396,8 @@ fn id_que_nao_existe_e_erro_em_toda_acao() {
         assert_eq!(motor.retomar(id).await, fora);
         assert_eq!(motor.remover(id, true).await, fora);
         assert_eq!(motor.verificar(id).await, fora);
+        assert_eq!(motor.mover_na_fila(id, 0).await, fora);
+        assert_eq!(motor.detalhe(id).await, Err(Erro::NaoEncontrado(id)));
         assert_eq!(motor.escolher_arquivos(id, vec![0]).await, fora);
         assert_eq!(motor.adicionar(id, Adicao::default()).await, fora);
         let previa = motor.previa(Fonte::Pendente(id)).await;
