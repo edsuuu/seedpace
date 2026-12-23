@@ -258,4 +258,5 @@ Segunda revisão, os dois achados reproduzidos antes de corrigir:
 - **Não testados:** Windows, Linux, rede pública.
 - **Numa execução, a primeira, uma janela passou de 90 s e o script desistiu.** Não se repetiu em 8 execuções completas nem em 25 ciclos de abrir e fechar com download em andamento. A causa não é conhecida; o script agora diz qual processo travou.
 - **A lista do que fica não prevê** arquivo que cresceu depois de baixado nem adição que falhou no meio. O motor não apaga nenhum dos dois.
+- **No binário de debug o filme sai com poucos quadros**: numa execução, 5 em 2 s. O script grava 4 s e exige 5. Para o vídeo de demonstração, medir com `--release`, o que não foi feito.
 - **Seguem fora:** limite de arquivos abertos, trocar a porta sorteada quando está ocupada, fontes para chinês, japonês e coreano.

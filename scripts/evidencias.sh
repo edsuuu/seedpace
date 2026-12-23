@@ -163,7 +163,7 @@ janela "$casa" "espera 1.5;$(fotos recusado 960x600)" "$pasta/quebrado.torrent"
 
 # A gravação quadro a quadro.
 casa=$(nova_casa filme)
-janela "$casa" "espera 2" --filme "$pasta/quadros"
+janela "$casa" "espera 4" --filme "$pasta/quadros"
 quadros=$(grep -c '^file ' "$pasta/quadros/quadros.txt")
 [ "$quadros" -ge 5 ] || falhar "o filme saiu com só $quadros quadros"
 
