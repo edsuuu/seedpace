@@ -152,8 +152,17 @@ O plano foi reprovado com 12 pontos. Cada um foi conferido no código da librqbi
 - **`serde` e `serde_json` entraram no motor**, já travadas no workspace.
 - **O teste do CLI com magnet mudou de mensagem.** `correnteza baixar` com magnet já espera os metadados e baixa; a troca por `adicionar_magnet` é da T4.
 
+Correções depois da revisão, as quatro reproduzidas antes de corrigir:
+
+- **Torrent que falha ao entrar na librqbit perde o mapa de pedaços.** O mapa vale para o disco como estava no último fechamento. Com ele no lugar, a librqbit confere só uma amostra e dizia 100% com 100 KB zerados em 60 MB. A revisão achou isso em "Verificar de novo" e em remover e adicionar; "tentar de novo" e reabrir o app tinham o mesmo defeito, por isso a correção ficou no ponto por onde todos passam. Custo aceito: abrir o app com o disco externo desligado faz os torrents dele serem conferidos por inteiro na volta.
+- **Sem a cópia do `.torrent`, o lugar inteiro do torrent conta como ocupado.** Pode recusar um destino que serviria; deixar passar sobrescreveria arquivos.
+- **Antes de a librqbit aceitar o torrent, arquivo com conteúdo é da pessoa.** Vale para tentar de novo, para reabrir e para "remover apagando". O mesmo pedido com `usar_existentes` confirma.
+- **O estado é gravado assim que a librqbit aceita o torrent**, e não só a cada 30 s. Senão, depois de uma queda, o que foi baixado pareceria arquivo da pessoa.
+
 ### Limites da T2
 
+- **Depois que a librqbit aceitou o torrent, o motor não sabe se um arquivo foi trocado.** Se a pessoa puser no lugar outro arquivo de mesmo nome, do mesmo tamanho ou menor, ele é tratado como pedaço ruim e baixado por cima.
+- **Queda no instante entre a librqbit aceitar e a gravação do estado** deixa o torrent "com erro" pedindo confirmação dos arquivos dele mesmo. Nada se perde; o mesmo pedido com `usar_existentes` resolve.
 - **Limite de arquivos abertos.** A librqbit mantém aberto cada arquivo de cada torrent. Com `ulimit -n 256`, que é o padrão do macOS para app aberto pelo Finder, um torrent de 300 arquivos ficou "com erro" ("Too many open files"); com o limite alto do terminal, concluiu. Resolver pede subir o limite no começo do `cli` e do `app`, com uma dependência nova. Precisa entrar antes da T8.
 - **Com `usar_existentes`, o arquivo não escolhido pode receber o pedaço da divisa** com o vizinho. A pessoa confirmou que ele é do torrent; se não for, esse trecho muda.
 - **Estado recuperado do `.bak` ou da librqbit só aparece no log.** O contrato não tem onde pôr o aviso.
