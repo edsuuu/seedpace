@@ -307,6 +307,7 @@ Segunda revisão, os dois achados reproduzidos antes de corrigir:
 - **Mapa de pedaços que diz "tudo pronto" não é corrigido:** a librqbit 9.1.0 ignora o hash errado na amostra ao reabrir. Vale a decisão da arquitetura (a pessoa usa "Verificar de novo"); está nos limites.
 - **Os testes novos de rede ficam na suíte normal**, apesar da meta de 1 minuto: são provas de aceite, e fora dela o CI não as rodaria. Só a carga é `#[ignore]`.
 - **A higiene de rede lê o código-fonte** dos testes e scripts. Pega os jeitos escritos de sair de `127.0.0.1`, não um valor montado em tempo de execução.
+- **Quem espera o download num teste exige o estado `Baixando`.** Durante a conferência, `baixado` são os bytes conferidos (é o progresso que a tela mostra), e uma espera só pelos bytes aceita o retrato antes de baixar. Com a máquina carregada, a queda no meio falhava 7 vezes em 20 e o mapa de pedaços 1 em 10; com o estado, passaram 25 de 25 e 20 de 20. O valor publicado pelo motor não mudou.
 
 ### Não testado na T6
 

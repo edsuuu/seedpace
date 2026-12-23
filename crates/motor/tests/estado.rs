@@ -104,7 +104,10 @@ fn mapa_que_diz_tudo_pronto_e_desmentido_por_verificar_de_novo() {
         let id = cena.previa.id;
         let (parte, tem) = semear_parte(raiz, &cena.torrent, &cena.origem).await;
         cena.motor.adicionar(id, em(&cena.destino)).await.unwrap();
-        esperar(&cena.motor, id, "a parte", |r| r.torrents[0].baixado == tem).await;
+        esperar(&cena.motor, id, "a parte", |r| {
+            r.torrents[0].estado == Estado::Baixando && r.torrents[0].baixado == tem
+        })
+        .await;
         cena.motor.fechar().await.unwrap();
         parte.fechar().await.unwrap();
         let mapa = cena.estado.join(format!("librqbit/{id}.bitv"));

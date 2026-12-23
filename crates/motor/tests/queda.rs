@@ -40,7 +40,8 @@ fn fechar_no_meio_e_reabrir_continua_de_onde_parou() {
         let (parte, tem) = semear_parte(raiz, &cena.torrent, &cena.origem).await;
         cena.motor.adicionar(id, em(&cena.destino)).await.unwrap();
         esperar(&cena.motor, id, "a parte", |retrato| {
-            retrato.torrents[0].baixado == tem
+            let torrent = &retrato.torrents[0];
+            torrent.estado == Estado::Baixando && torrent.baixado == tem
         })
         .await;
         cena.motor.fechar().await.unwrap();
