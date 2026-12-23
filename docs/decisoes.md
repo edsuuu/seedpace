@@ -232,3 +232,30 @@ Segunda revisão, os dois achados reproduzidos antes de corrigir:
 - **`baixar` de um torrent que a pessoa já tinha pausado não o retoma**: fica mostrando "parado" até Ctrl-C. Use `retomar`.
 - **`SIGTERM` não é tratado**: conta como queda, e a próxima abertura confere tudo.
 - **Não testado:** Windows e Linux (os testes de `comandos.rs` e `queda.rs` são só para Unix), rede pública, Ctrl-C durante `arquivos` de magnet e durante `verificar`, cano fechado na saída.
+
+## 23/12/2026, T5 (janela ligada ao motor)
+
+- **O pedido do usuário sobre copiar o design do Insomnia é do `requisita`**, não daqui. Nada daquele projeto foi tocado.
+- **O contrato da `tela` mudou**: `Entrada` leva o detalhe com o id de quem é, `resposta` (do último `Adicionar` ou `Configurar`) no lugar de `recusa`, e `ficam` (os arquivos que "remover apagando" deixa). `Pedido` ganhou `Desistir`, `ConferirRemocao` e `LimparAvisos`.
+- **A fila de adicionar é da `tela`** (`Tela::abrir`): arquivo escolhido, solto, colado ou passado por argumento entra nela, um diálogo por vez, com "2 de 3". Repetido na fila entra uma vez.
+- **Cancelar um magnet novo o tira da lista**; "Deixar buscando" fecha o diálogo e a busca segue. Magnet que já estava na lista nunca sai por um "Cancelar".
+- **Adicionar e Ajustes só fecham por botão ou Esc.** Um clique fora não joga fora o que foi digitado.
+- **A pasta da pessoa aparece como `~`**, na tela e nas imagens.
+- **Painel de detalhe embaixo da lista, sempre presente quando ela tem itens**, para a lista não mudar de tamanho a cada seleção. Os dados ficam em duas colunas para caber em 960×600 sem rolar.
+- **Remover só libera o "Remover e apagar" depois que a lista do que fica chega.** Ela é calculada na ponte: o que já estava no destino e não foi escolhido.
+- **"Abrir pasta" de uma pasta com extensão só a mostra** (`open -R`): um torrent com uma pasta `x.app` seria executado.
+- **Uma ação por vez, na ordem pedida**, numa tarefa da ponte; a busca de metadados e o detalhe correm à parte.
+- **`--roteiro "passos"`** opera a própria janela (tecla, texto, colar, tema, tamanho, foto) para as evidências. `--fumaca` e `--print` são dois roteiros prontos. Entra por dentro do app, sem permissão de acessibilidade nem captura da tela. Nele a janela se desenha como focada, sem tomar o foco.
+- **As fotos saem em 1x** (960×600 tem 960 por 600 pontos): em 2x seriam 25 MB a cada execução. O filme fica em 2x.
+- **Tamanho maior que a tela é desenhado reduzido**, em passos de 0,05, e a imagem sai com o tamanho pedido. O script confere o tamanho de cada uma.
+- **A janela começa em 960×600**, então 375 e 768 px não se aplicam; há um teste de que um tamanho minúsculo não derruba a tela. As imagens cobrem 960×600, 1280×800, 1440×900 e 1600×1000.
+- **Motor: `id_do_magnet`**, para a ponte saber se o magnet é novo. E as mensagens de `.torrent` e magnet inválidos passaram a ser em português.
+- **Dependências:** `rfd` 0.18.0 entrou no `app` (já prevista), `tempfile` nos testes dele.
+
+### Limites e o que não foi testado na T5
+
+- **Não testados**, porque pedem uma pessoa: os diálogos do sistema (abrir arquivo, escolher pasta, "já está aberto"), arrastar com o mouse de verdade, "Abrir pasta" no Finder, Cmd+V com a área de transferência real, VoiceOver.
+- **Não testados:** Windows, Linux, rede pública.
+- **Numa execução, a primeira, uma janela passou de 90 s e o script desistiu.** Não se repetiu em 8 execuções completas nem em 25 ciclos de abrir e fechar com download em andamento. A causa não é conhecida; o script agora diz qual processo travou.
+- **A lista do que fica não prevê** arquivo que cresceu depois de baixado nem adição que falhou no meio. O motor não apaga nenhum dos dois.
+- **Seguem fora:** limite de arquivos abertos, trocar a porta sorteada quando está ocupada, fontes para chinês, japonês e coreano.
