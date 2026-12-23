@@ -16,7 +16,7 @@ use correnteza_nucleo::{
 use tokio::{sync::watch, task::JoinHandle};
 
 use crate::{
-    controle::Item,
+    controle::{Item, escolhidos},
     destino,
     rqbit::{Sessao, Torrent},
 };
@@ -109,18 +109,19 @@ impl Motor {
         Ok(previa)
     }
 
-    /// Põe na lista um torrent que passou por `previa`. Repetido não duplica.
+    /// Põe na lista um torrent que passou por `previa`. Repetir o mesmo pedido não duplica.
     ///
     /// # Errors
+    /// `Motor` se o torrent já está na lista com outra pasta ou outros arquivos: o item fica como estava.
     /// `NaoEncontrado` sem prévia; `Disco`, `DestinoDeOutro`, `CaminhoRecusado`, `ArquivoMaior` ou
     /// `DestinoOcupado` se o destino não serve. Em todos eles nada é gravado.
     pub async fn adicionar(&self, id: Id, adicao: Adicao) -> Result<(), Erro> {
         let _vez = self.interno.adicionando.lock().await;
-        if trancar(&self.interno.itens)
+        if let Some(item) = trancar(&self.interno.itens)
             .iter()
-            .any(|item| item.previa.id == id)
+            .find(|item| item.previa.id == id)
         {
-            return Ok(());
+            return conferir_repetido(item, &adicao);
         }
         let torrent = trancar(&self.interno.previas)
             .get(&id)
@@ -245,6 +246,27 @@ fn adotar(sessao: &Sessao) -> Vec<Item> {
         ));
     }
     itens
+}
+
+/// Só aceita o pedido que o item da lista já atende.
+fn conferir_repetido(item: &Item, adicao: &Adicao) -> Result<(), Erro> {
+    let previa = &item.previa;
+    conferir_escolha(previa, adicao.arquivos.as_deref())?;
+    let destino = caminho::destino(&destino::pasta_escolhida(&adicao.pasta)?, previa);
+    let da_lista = item.punho.arquivos();
+    if destino == item.destino
+        && escolhidos(previa, da_lista.as_deref())
+            .eq(escolhidos(previa, adicao.arquivos.as_deref()))
+    {
+        return Ok(());
+    }
+    Err(Erro::Motor(format!(
+        "\"{}\" já está na lista, em {}, com {} de {} arquivos; este pedido é diferente e não foi atendido",
+        previa.nome,
+        item.destino.display(),
+        escolhidos(previa, da_lista.as_deref()).count(),
+        previa.arquivos.len(),
+    )))
 }
 
 fn conferir_escolha(previa: &Previa, escolhidos: Option<&[usize]>) -> Result<(), Erro> {

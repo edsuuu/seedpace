@@ -192,6 +192,71 @@ fn destino_de_outro_torrent_da_lista_e_recusado() {
     });
 }
 
+/// Dizer Ok aqui faria o CLI sair com 0 sem baixar o que a pessoa pediu.
+#[test]
+fn torrent_da_lista_com_outra_pasta_ou_outros_arquivos_e_recusado() {
+    com_rede(|| async {
+        let Cenario {
+            _temporaria,
+            motor,
+            destino,
+            previa,
+            ..
+        } = cenario().await;
+        let outra = destino.parent().unwrap().join("outra");
+        std::fs::create_dir(&outra).unwrap();
+        let so = |indices: &[usize], pasta| Adicao {
+            arquivos: Some(indices.to_vec()),
+            ..em(pasta)
+        };
+        motor
+            .adicionar(previa.id, so(&[0], &destino))
+            .await
+            .unwrap();
+
+        let diferentes = [
+            em(&outra),
+            em(&destino),
+            so(&[0], &outra),
+            so(&[1], &destino),
+            so(&[0, 9], &destino),
+        ];
+        for adicao in diferentes {
+            let resultado = motor.adicionar(previa.id, adicao.clone()).await;
+            assert!(matches!(resultado, Err(Erro::Motor(_))), "{adicao:?}");
+        }
+        motor
+            .adicionar(previa.id, so(&[0], &destino))
+            .await
+            .unwrap();
+
+        let retrato = motor.retrato();
+        assert_eq!(retrato.torrents.len(), 1);
+        assert_eq!(retrato.torrents[0].tamanho, previa.arquivos[0].tamanho);
+        assert!(hashes(&outra).is_empty());
+    });
+}
+
+#[test]
+fn pedir_todos_os_arquivos_pelo_indice_e_o_mesmo_que_nao_escolher() {
+    com_rede(|| async {
+        let Cenario {
+            _temporaria,
+            motor,
+            destino,
+            previa,
+            ..
+        } = cenario().await;
+        motor.adicionar(previa.id, em(&destino)).await.unwrap();
+        let todos = Adicao {
+            arquivos: Some(vec![2, 0, 1, 1]),
+            ..em(&destino)
+        };
+        motor.adicionar(previa.id, todos).await.unwrap();
+        assert_eq!(motor.retrato().torrents.len(), 1);
+    });
+}
+
 #[cfg(unix)]
 #[test]
 fn link_simbolico_para_fora_da_pasta_e_recusado() {

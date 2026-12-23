@@ -6,7 +6,7 @@ use std::{
 };
 
 use correnteza_nucleo::{
-    Previa, Resumo,
+    ArquivoPrevia, Previa, Resumo,
     estado::{Fatos, Intencao},
     fila,
 };
@@ -35,11 +35,7 @@ impl Item {
         arquivos: Option<&[usize]>,
         parado: bool,
     ) -> Self {
-        let escolhido = |indice| arquivos.is_none_or(|escolhidos| escolhidos.contains(&indice));
-        let tamanho = previa
-            .arquivos
-            .iter()
-            .filter(|arquivo| escolhido(arquivo.indice))
+        let tamanho = escolhidos(&previa, arquivos)
             .map(|arquivo| arquivo.tamanho)
             .sum();
         Self {
@@ -115,6 +111,17 @@ impl Item {
             concluido_em: self.concluido_em,
         }
     }
+}
+
+/// Arquivos da prévia que a escolha inclui. `None` são todos.
+pub fn escolhidos<'a>(
+    previa: &'a Previa,
+    escolha: Option<&'a [usize]>,
+) -> impl Iterator<Item = &'a ArquivoPrevia> {
+    previa
+        .arquivos
+        .iter()
+        .filter(move |arquivo| escolha.is_none_or(|indices| indices.contains(&arquivo.indice)))
 }
 
 fn agora() -> u64 {

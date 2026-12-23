@@ -107,7 +107,7 @@ impl Tela { pub fn desenhar(&mut self, ui: &mut egui::Ui, entrada: &Entrada) -> 
 
 **Prévia.** `previa(Fonte::Arquivo)`: o arquivo é lido com teto de 32 MiB, a librqbit devolve a lista (`list_only`), `nucleo::caminho` valida o nome do torrent e o de cada arquivo, e a prévia volta com os bytes do torrent guardados em memória pelo `Id`. A pasta final que a tela mostra sai de `nucleo::caminho::destino(pasta, previa)`.
 
-**Adicionar.** `adicionar(id, adicao)`, nesta ordem:
+**Adicionar.** Torrent que já está na lista só devolve `Ok` se a pasta final e os arquivos escolhidos forem os mesmos; se não, erro, e o item não muda. Para torrent novo, `adicionar(id, adicao)` segue esta ordem:
 
 1. **Destino montado por nós.** Torrent de vários arquivos vai sempre para `<pasta>/<nome do torrent>`; torrent de um arquivo só vai para `<pasta>`. A librqbit recebe esse caminho pronto em `output_folder`, porque com `output_folder` ela não cria a subpasta e solta os arquivos na pasta escolhida (`session.rs:1299-1304`). Nome de torrent vazio vira o info hash.
 2. **Destino conferido antes de escrever.** Vale para todos os arquivos do torrent, não só os escolhidos: a librqbit abre todos e grava no vizinho o pedaço da divisa.
