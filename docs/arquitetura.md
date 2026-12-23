@@ -86,6 +86,10 @@ impl Motor {
     async fn detalhe(&self, id: Id) -> Result<Detalhe, Erro>;
     async fn fechar(self) -> Result<(), Erro>;
 }
+
+// Sem abrir o motor, para o CLI.
+fn previa_do_arquivo(caminho: &Path) -> Result<Previa, Erro>;
+fn ultimo_retrato(pasta_estado: &Path) -> Result<Option<Retrato>, Erro>;   // lê retrato.json
 ```
 
 Toda ação devolve `Result`. A janela mostra o erro na barra inferior e o CLI sai com 1: `pausar` de um id que não existe é `NaoEncontrado`, e "remover apagando" que não conseguiu apagar devolve `NaoApagados` com a lista.
@@ -177,7 +181,7 @@ Limite da v1: torrent sem pares ocupa a vaga dele. Com máximo de 2 e os dois pr
 | `correnteza baixar <fonte>... [--pasta P] [--so 0,2] [--parado] [--usar-existentes] [--ate-ratio R] [--sair-ao-concluir]` | adiciona e roda mostrando o progresso. Magnet entra por `adicionar_magnet`, com a pasta e os arquivos guardados |
 | `correnteza rodar` | roda a sessão guardada até Ctrl-C |
 | `correnteza lista` | mostra o último retrato gravado, sem abrir o motor |
-| `correnteza pausar\|retomar\|verificar <id>`, `remover <id> [--apagar-arquivos]`, `fila <id> <posição>` | muda e grava |
+| `correnteza pausar\|retomar\|verificar <id>`, `remover <id> [--apagar-arquivos]`, `fila <id> <posição>` | muda e grava; a posição 1 é o topo. Detalhes em `docs/cli.md` |
 | `correnteza limite [--descida N] [--subida N]`, `criar <caminho> --tracker URL -o arquivo.torrent` | ajustes e criação |
 
 Globais: `--estado <pasta>`, `--so-local <porta>`, `--json`. `<id>` aceita prefixo único do hash. Saída: 0 certo; 1 erro, inclusive `<id>` que não existe, destino ocupado sem `--usar-existentes` e arquivo que não deu para apagar (listado no erro); 2 uso; 3 estado em uso por outro processo.

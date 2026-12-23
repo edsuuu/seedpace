@@ -213,3 +213,22 @@ Segunda revisão, os dois achados reproduzidos antes de corrigir:
 - **Retomar durante a verificação um torrent que já bateu a meta** não conta como "semear sem meta", porque ainda não se sabe se ele está completo. Ele para na meta, e retomar de novo o faz semear.
 - **Tracker que responde `interval` 0 recebe pedidos sem pausa.** É do código original da librqbit, que só tem piso no UDP. Não foi mudado porque a cópia só leva o teto e o prazo.
 - **Não testado:** limite na rede de verdade, fila com dezenas de torrents e memória do processo durante o ataque do tracker (as duas últimas são da T6), Windows e Linux.
+
+## 23/12/2026, T4 (linha de comando)
+
+- **`lista` lê `retrato.json`**, que o motor passou a gravar na pasta de estado quando a lista ou um estado muda, junto de cada gravação do estado e ao fechar. O `correnteza.json` não serve: não tem progresso nem estado. O retrato é gravado antes de quem assina ser avisado; a primeira versão gravava depois e um teste de queda, que copia a pasta com o motor aberto, pegou o arquivo temporário sumindo.
+- **`ultimo_retrato` e `previa_do_arquivo` são as duas funções novas do motor.** Ver a lista ou os arquivos de um `.torrent` não abre a sessão: não disputa a trava e não põe os torrents para rodar.
+- **`arquivos` de um magnet entra e sai da lista**, porque é a busca de metadados do motor que o traz.
+- **`--ate-ratio` vale só para o comando**: pausa o torrent ao atingir e sai. A meta do motor é global e fica gravada; mudar os ajustes de todos por uma opção de um download seria surpresa. Se a meta global for menor, ela vale. O torrent fica pausado como se a pessoa tivesse pausado.
+- **`fila` conta a partir de 1**, como se lê; o motor conta a partir de 0.
+- **`limite` com 0 tira o limite.** Sem opção, só mostra.
+- **`verificar` espera a conferência terminar.** Sair antes a deixaria para a próxima abertura.
+- **Com magnet, `baixar` sai com 1 quando todos os pedidos ficam com erro**, mesmo sem `--sair-ao-concluir`: a recusa do destino só chega com os metadados. O item continua na lista, com o motivo.
+- **`serde_json` entrou no `cli`**, já travada no workspace.
+
+### Limites da T4
+
+- **`lista` mostra o progresso de até 30 s atrás** enquanto outro processo está aberto. Depois de `kill -9`, mostra o que o torrent era na última gravação.
+- **`baixar` de um torrent que a pessoa já tinha pausado não o retoma**: fica mostrando "parado" até Ctrl-C. Use `retomar`.
+- **`SIGTERM` não é tratado**: conta como queda, e a próxima abertura confere tudo.
+- **Não testado:** Windows e Linux (os testes de `comandos.rs` e `queda.rs` são só para Unix), rede pública, Ctrl-C durante `arquivos` de magnet e durante `verificar`, cano fechado na saída.
