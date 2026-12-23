@@ -89,7 +89,11 @@ Todos os comandos, opções e códigos de saída estão em [docs/cli.md](docs/cl
 - **Protocolo.** Sem criptografia de protocolo (MSE), sem torrents só v2, sem limite de velocidade por torrent, sem `.torrent` por URL.
 - **Depois de queda**, inclusive `kill` no processo, todos os torrents são conferidos por inteiro. Em torrents grandes leva minutos.
 - **Fila.** Torrent sem pares segura a vaga até você mover ou pausar.
-- **Muitos arquivos.** Cada arquivo de cada torrent fica aberto. No macOS, app aberto pelo Finder começa com limite de 256 arquivos abertos, e um torrent com centenas de arquivos pode ficar "com erro" ("Too many open files").
+- **Muitos arquivos.** Cada arquivo de cada torrent fica aberto. O app pede ao sistema o limite máximo de arquivos abertos, então um torrent só falha com "Too many open files" se tiver mais arquivos do que esse máximo (testado com 600 arquivos partindo de um limite de 256; o máximo estourado não foi testado).
+- **Arquivo mexido por fora.** Com o app fechado, arquivo apagado ou encurtado é percebido ao abrir. Conteúdo trocado sem mudar o tamanho não é: o torrent continua "concluído" até "Verificar de novo".
+- **Estado estragado.** Se o mapa de pedaços guardado estragar, o app pode mostrar o torrent errado (concluído sem estar, ou o contrário) até "Verificar de novo". Se a lista, a reserva dela e o `session.json` estragarem juntos, o app abre vazio; os arquivos baixados ficam, e é preciso adicionar os `.torrent` de novo.
+- **Endereços de pares.** Cada tracker entrega no máximo 1.000 endereços novos a cada 10 minutos.
+- **Memória.** Esse teto vale por tracker: um `.torrent` com muitos trackers hostis soma. Pares vindos de outros pares (PEX) e da DHT não passam por ele, e o motor guarda todos. Nenhum dos dois casos foi medido.
 - **Pasta de destino.** Na linha de comando, `--pasta` precisa apontar para uma pasta que já existe.
 - **Remover apagando** também apaga os arquivos escolhidos que já estavam na pasta. A janela lista quais antes; a linha de comando não pergunta. Na janela, as listas desse diálogo não rolam pelo teclado.
 - **Texto.** Nomes em chinês, japonês e coreano aparecem como quadrados.

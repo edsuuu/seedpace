@@ -9,6 +9,6 @@ Dez lugares para começar, do menor para o maior. Abra uma issue antes, para dua
 5. **Perguntar antes em `correnteza remover --apagar-arquivos`** quando há arquivo escolhido que já estava na pasta, com uma opção para não perguntar.
 6. **Tratar `SIGTERM` como o Ctrl-C** no `correnteza`, para um `kill` comum não custar a conferência de tudo.
 7. **Fontes para chinês, japonês e coreano** na janela, a partir das fontes do sistema.
-8. **Subir o limite de arquivos abertos** na partida da janela e da linha de comando, para torrent com centenas de arquivos não ficar "com erro".
+8. **Limitar os pares que vêm de PEX e da DHT**, e somar o teto de endereços entre trackers. Hoje o teto é por tracker e o motor guarda todos os outros. Medir a memória antes e depois (`docs/medicoes.md`).
 9. **Trocar a porta sorteada quando ela já está ocupada**, em vez de falhar ao abrir.
 10. **Fila que pula torrent sem pares** há alguns minutos, sem ficar pausando e retomando os outros. O motivo de não ter entrado está em `docs/decisoes.md`.
