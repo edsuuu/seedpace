@@ -134,3 +134,25 @@ O plano foi reprovado com 12 pontos. Cada um foi conferido no código da librqbi
 - Mouse e teclado na janela de verdade. Ela abriu e se fotografou com esta tela pela `scripts/fumaca.sh`, a 1280x800 no tema escuro; clique, teclado, tema claro e os outros tamanhos foram conferidos só no `egui_kittest`.
 - VoiceOver, NVDA e Orca. Os testes conferem a árvore de acessibilidade, não a fala.
 - Windows e Linux.
+
+## 23/12/2026, T2 (motor que não perde arquivo nem torrent)
+
+- **A librqbit não restaura mais a sessão dela.** O plano mandava comparar as duas listas ao abrir. Pelo código, restaurar sozinha ela recria pasta que sumiu, corta arquivo que cresceu com o app fechado e trava a abertura buscando nos pares um `.torrent` que faltasse. Agora só o nosso estado vale, e cada torrent passa pela conferência do destino ao abrir. O `.bitv` continua lá, então a retomada rápida não se perdeu.
+- **Todo torrent entra parado na librqbit** e o laço o inicia, em até 500 ms depois da conferência, chamando `fila::decidir` sem limite de vagas. A T9 só troca as regras.
+- **Pasta do torrent que já existiu e sumiu é erro**, mesmo que a pasta escolhida ainda exista. Baixar tudo de novo em silêncio atrapalharia quem só moveu a pasta. Criar a pasta vazia e tentar de novo baixa outra vez.
+- **`fechar` faz `sync` dos arquivos escritos na sessão** antes de desligar a marca. Sem isso, faltar energia logo depois de fechar daria o mesmo estrago da queda. Com muitos arquivos pequenos pode passar dos 5 s; aí a marca fica e a próxima abertura confere tudo.
+- **Remover grava a lista antes de apagar.** Se o processo morrer no meio, sobra arquivo no disco, e não um torrent que volta a baixar o que foi apagado.
+- **Remover apagando com o disco desligado devolve `NaoApagados`.** "Arquivo não existe" ali não quer dizer apagado.
+- **Torrent adotado da librqbit conta todos os arquivos como já existentes**: não dá para saber o que havia antes, então remover apagando poupa os não escolhidos.
+- **Pedido novo para magnet ainda sem metadados substitui o guardado.** Nada foi escrito, e o último pedido é o que a pessoa quer.
+- **Mudar os arquivos durante a verificação é erro** com "espere a verificação terminar": a librqbit não aceita a troca nesse momento.
+- **Pasta de estado recebe 0700 mesmo se já existia.** Quem aponta `--estado` para uma pasta sua muda a permissão dela.
+- **`serde` e `serde_json` entraram no motor**, já travadas no workspace.
+- **O teste do CLI com magnet mudou de mensagem.** `correnteza baixar` com magnet já espera os metadados e baixa; a troca por `adicionar_magnet` é da T4.
+
+### Limites da T2
+
+- **Limite de arquivos abertos.** A librqbit mantém aberto cada arquivo de cada torrent. Com `ulimit -n 256`, que é o padrão do macOS para app aberto pelo Finder, um torrent de 300 arquivos ficou "com erro" ("Too many open files"); com o limite alto do terminal, concluiu. Resolver pede subir o limite no começo do `cli` e do `app`, com uma dependência nova. Precisa entrar antes da T8.
+- **Com `usar_existentes`, o arquivo não escolhido pode receber o pedaço da divisa** com o vizinho. A pessoa confirmou que ele é do torrent; se não for, esse trecho muda.
+- **Estado recuperado do `.bak` ou da librqbit só aparece no log.** O contrato não tem onde pôr o aviso.
+- **Não testado:** Windows e Linux, falta de energia de verdade (a queda foi simulada com a cópia das pastas com o motor aberto), disco cheio, magnet pela DHT.
