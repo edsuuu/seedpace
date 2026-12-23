@@ -211,7 +211,8 @@ impl Motor {
     }
 
     /// Tira da lista. Com `apagar_arquivos`, apaga só o que é do torrent: arquivo que já estava no
-    /// destino e não foi escolhido fica, e também o que espera a confirmação da pessoa.
+    /// destino e não foi escolhido fica, e também o que espera a confirmação da pessoa. Arquivo maior
+    /// que o do torrent fica e volta em `NaoApagados`.
     ///
     /// # Errors
     /// `NaoEncontrado`; `Disco` se a lista não pôde ser gravada, e aí nada muda; `NaoApagados` com o que
@@ -861,31 +862,55 @@ impl Interno {
     async fn fechar(&self, laco: &JoinHandle<()>) -> Result<(), Erro> {
         let _vez = self.vez.lock().await;
         laco.abort();
-        let mut caminhos = Vec::new();
         for item in trancar(&self.itens).iter_mut() {
             item.busca = None;
             item.resumir(0);
-            caminhos.extend(item.caminhos());
         }
         // Já com os números finais: se o prazo estourar daqui em diante, só a marca fica para trás.
         let gravado = self.gravar();
         self.sessao.fechar().await;
         gravado?;
-        let aberto_em = self.aberto_em;
-        let confirmado =
-            tokio::task::spawn_blocking(move || destino::sincronizar(&caminhos, aberto_em)).await;
-        match confirmado {
-            Ok(Ok(())) => self.gravar_com_marca(false)?,
-            falha => {
-                tracing::warn!(
-                    ?falha,
-                    "o disco não confirmou os arquivos; a próxima abertura confere tudo"
-                );
+        match self.confirmar_no_disco().await {
+            Ok(()) => self.gravar_com_marca(false)?,
+            Err(erro) => {
+                tracing::warn!(%erro, "o disco não confirmou os arquivos; a próxima abertura confere tudo");
             }
         }
         // As tarefas canceladas ainda seguram o `Interno` por um instante: soltar aqui deixa reabrir já.
         trancar(&self.guarda).soltar();
         Ok(())
+    }
+
+    /// O mapa de pedaços só fica para quem o disco confirmou. Os outros são conferidos por inteiro
+    /// na próxima abertura: num disco que saiu, o mapa conta pedaços que nunca chegaram lá.
+    async fn confirmar_no_disco(&self) -> Result<(), Erro> {
+        let torrents: Vec<_> = trancar(&self.itens)
+            .iter_mut()
+            .map(|item| {
+                let com_erro = item.fatos().0.estado() == EstadoMostrado::ComErro;
+                (item.registro.id, item.caminhos(), com_erro)
+            })
+            .collect();
+        let aberto_em = self.aberto_em;
+        let sem_confirmacao = tokio::task::spawn_blocking(move || {
+            let mut ids = Vec::new();
+            for (id, caminhos, com_erro) in torrents {
+                let resultado = destino::sincronizar(&caminhos, aberto_em);
+                if let Err(erro) = &resultado {
+                    tracing::warn!(%id, %erro, "o disco não confirmou os arquivos do torrent");
+                }
+                if com_erro || resultado.is_err() {
+                    ids.push(id);
+                }
+            }
+            ids
+        })
+        .await
+        .map_err(|erro| Erro::Disco(erro.to_string()))?;
+        let guarda = trancar(&self.guarda);
+        sem_confirmacao
+            .into_iter()
+            .try_for_each(|id| guarda.apagar_mapa(id))
     }
 }
 

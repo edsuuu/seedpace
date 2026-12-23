@@ -100,6 +100,13 @@ pub fn apagar<'a>(
         let caminho = destino.join(&arquivo.caminho);
         // A pasta pode ter virado um link depois que o torrent entrou na lista.
         let apagado = recusar_link_para_fora(pasta, &caminho).and_then(|()| {
+            // Arquivo que cresceu não é o que foi baixado: alguém o trocou ou editou.
+            if std::fs::metadata(&caminho)
+                .is_ok_and(|dados| dados.is_file() && dados.len() > arquivo.tamanho)
+            {
+                let motivo = "é maior que o arquivo do torrent; não é o que foi baixado";
+                return Err(Erro::Disco(motivo.to_owned()));
+            }
             match std::fs::remove_file(&caminho) {
                 Err(erro) if !nao_existe(&erro) => Err(Erro::Disco(erro.to_string())),
                 _ => Ok(()),
@@ -126,13 +133,12 @@ pub fn apagar<'a>(
 }
 
 /// Espera o disco confirmar os arquivos escritos desde `inicio`. A librqbit só faz isso com o mapa de pedaços.
+///
+/// # Errors
+/// No primeiro arquivo que o disco não confirmou, inclusive o que sumiu: a librqbit cria todos.
 pub fn sincronizar(caminhos: &[PathBuf], inicio: SystemTime) -> std::io::Result<()> {
     for caminho in caminhos {
-        // Pasta que sumiu ou arquivo apagado por fora: não há o que confirmar.
-        let Ok(dados) = std::fs::metadata(caminho) else {
-            continue;
-        };
-        if dados.modified()? >= inicio {
+        if std::fs::metadata(caminho)?.modified()? >= inicio {
             // O Windows só confirma arquivo aberto para escrita.
             std::fs::OpenOptions::new()
                 .write(true)

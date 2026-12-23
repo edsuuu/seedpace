@@ -15,6 +15,12 @@ fn trocar_no_estado(estado: &Path, de: &str, para: &str) {
     std::fs::write(caminho, texto.replace(de, para)).unwrap();
 }
 
+fn sessao_limpa(estado: &Path) -> bool {
+    std::fs::read_to_string(estado.join("correnteza.json"))
+        .unwrap()
+        .contains("\"sessao_aberta\": false")
+}
+
 /// Com 300 KB a conferência pode acabar antes de o teste olhar: aí o torrent já espera a vez de rodar.
 fn conferindo(estado: Estado) -> bool {
     matches!(estado, Estado::Verificando | Estado::NaFila)
@@ -173,26 +179,36 @@ fn verificar_com_a_pasta_sumida_fica_com_erro_e_retomar_recupera() {
     });
 }
 
-/// Completo e fechado direito, abriu "com erro" sem a pasta, e ela voltou com 100 KB zerados no meio.
-/// São 60 MB porque, com pouco, a amostra que a librqbit confere pega quase tudo e esconde a falha.
-async fn abriu_com_erro_e_a_pasta_voltou_estragada() -> Cenario {
-    let mut cena = cenario_de(20_000_000).await;
-    let id = cena.previa.id;
+/// Semeando o que já estava no destino. São 60 MB porque, com pouco, a amostra que a librqbit
+/// confere pega quase tudo e esconde a falha.
+async fn semeando_60_mb() -> Cenario {
+    let cena = cenario_de(20_000_000).await;
     copiar(&cena.origem, &cena.destino.join("fotos-da-serra"));
     let adicao = confirmando(&cena.destino);
-    cena.motor.adicionar(id, adicao).await.unwrap();
-    esperar_estado(&cena.motor, id, Estado::Semeando).await;
+    cena.motor.adicionar(cena.previa.id, adicao).await.unwrap();
+    esperar_estado(&cena.motor, cena.previa.id, Estado::Semeando).await;
+    cena
+}
+
+/// Zera 100 KB no meio: o trecho que não chegou ao disco.
+fn estragar(destino: &Path) {
+    let estragado = destino.join("fotos-da-serra/trilha.raw");
+    let mut bytes = std::fs::read(&estragado).unwrap();
+    bytes[10_000_000..10_100_000].fill(0);
+    std::fs::write(&estragado, bytes).unwrap();
+}
+
+/// Completo e fechado direito, abriu "com erro" sem a pasta, e ela voltou estragada.
+async fn abriu_com_erro_e_a_pasta_voltou_estragada() -> Cenario {
+    let mut cena = semeando_60_mb().await;
     cena.motor.fechar().await.unwrap();
 
     let guardada = cena.destino.with_file_name("guardada");
     std::fs::rename(&cena.destino, &guardada).unwrap();
     cena.motor = abrir(&cena.estado).await;
-    assert_eq!(resumo(&cena.motor, id).estado, Estado::ComErro);
+    assert_eq!(resumo(&cena.motor, cena.previa.id).estado, Estado::ComErro);
     std::fs::rename(&guardada, &cena.destino).unwrap();
-    let estragado = cena.destino.join("fotos-da-serra/trilha.raw");
-    let mut bytes = std::fs::read(&estragado).unwrap();
-    bytes[10_000_000..10_100_000].fill(0);
-    std::fs::write(&estragado, bytes).unwrap();
+    estragar(&cena.destino);
     cena
 }
 
@@ -238,6 +254,43 @@ fn reabrir_depois_de_uma_abertura_com_erro_confere_cada_pedaco() {
     });
 }
 
+/// O disco externo saiu com o app aberto e só voltou depois de fechar.
+#[test]
+fn fechar_sem_a_pasta_confere_cada_pedaco_quando_ela_volta() {
+    com_rede(|| async {
+        let mut cena = semeando_60_mb().await;
+        let guardada = cena.destino.with_file_name("guardada");
+        std::fs::rename(&cena.destino, &guardada).unwrap();
+        cena.motor.fechar().await.unwrap();
+        // Só este torrent paga a conferência: a marca dos outros continua limpa.
+        assert!(sessao_limpa(&cena.estado));
+        std::fs::rename(&guardada, &cena.destino).unwrap();
+        estragar(&cena.destino);
+
+        cena.motor = abrir(&cena.estado).await;
+        achou_o_estrago(&cena).await;
+    });
+}
+
+#[cfg(unix)]
+#[test]
+fn fechar_sem_a_pasta_e_sem_poder_apagar_o_mapa_deixa_a_marca_ligada() {
+    use std::os::unix::fs::PermissionsExt;
+    com_rede(|| async {
+        let cena = semeando_60_mb().await;
+        let permitir = |modo| {
+            let permissoes = std::fs::Permissions::from_mode(modo);
+            std::fs::set_permissions(cena.estado.join("librqbit"), permissoes).unwrap();
+        };
+        std::fs::rename(&cena.destino, cena.destino.with_file_name("guardada")).unwrap();
+        permitir(0o555);
+        let fechado = cena.motor.fechar().await;
+        permitir(0o755);
+        fechado.unwrap();
+        assert!(!sessao_limpa(&cena.estado));
+    });
+}
+
 #[test]
 fn remover_quem_abriu_com_erro_nao_deixa_rastro_e_adicionar_de_novo_confere_tudo() {
     com_rede(|| async {
@@ -280,22 +333,38 @@ fn reabrir_com_a_pasta_sumida_nao_perde_o_torrent_nem_recria_a_pasta() {
     });
 }
 
-/// Arquivo que cresceu com o app fechado passou a ser da pessoa: a librqbit o cortaria ao reabrir.
+/// Arquivo que cresceu com o app fechado passou a ser da pessoa: a librqbit o cortaria ao reabrir,
+/// e "remover apagando" não pode levar o que o motor recusou.
 #[test]
-fn arquivo_que_cresceu_com_o_app_fechado_nao_e_cortado() {
+fn arquivo_que_cresceu_com_o_app_fechado_nao_e_cortado_nem_apagado() {
     com_rede(|| async {
         let cena = cenario().await;
         let id = cena.previa.id;
         cena.motor.adicionar(id, em(&cena.destino)).await.unwrap();
         esperar_estado(&cena.motor, id, Estado::Baixando).await;
         cena.motor.fechar().await.unwrap();
-        let crescido = cena.destino.join("fotos-da-serra/trilha.raw");
+        let pasta_final = cena.destino.join("fotos-da-serra");
+        let crescido = pasta_final.join("trilha.raw");
         std::fs::write(&crescido, vec![7; 300_000]).unwrap();
         let antes = sha256(&crescido);
 
         let motor = abrir(&cena.estado).await;
         assert_eq!(resumo(&motor, id).estado, Estado::ComErro);
         assert_eq!(sha256(&crescido), antes);
+
+        let erro = motor.remover(id, true).await.unwrap_err();
+        let Erro::NaoApagados { restaram } = erro else {
+            panic!("{erro}")
+        };
+        assert_eq!(restaram.len(), 1);
+        assert_eq!(restaram[0].0, crescido);
+        assert!(restaram[0].1.contains("maior"), "{}", restaram[0].1);
+        assert_eq!(
+            hashes(&pasta_final),
+            [(PathBuf::from("trilha.raw"), antes)],
+            "o resto era do torrent"
+        );
+        assert!(motor.retrato().torrents.is_empty());
     });
 }
 
