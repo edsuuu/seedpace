@@ -1,0 +1,38 @@
+# Lido pelo cargo-deny no CI e por scripts/licencas.py. A lista de licenças é uma só.
+[graph]
+all-features = false
+
+[advisories]
+# Aviso de "sem manutenção" só reprova em dependência direta.
+unmaintained = "workspace"
+yanked = "warn"
+
+[licenses]
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "0BSD",
+    "BSL-1.0",
+    "CC0-1.0",
+    "Unlicense",
+    "Unicode-3.0",
+    # Copyleft por arquivo: vale para mudanças nos arquivos da própria dependência.
+    "MPL-2.0",
+    # Certificados raiz (webpki-root-certs).
+    "CDLA-Permissive-2.0",
+    # Fontes de reserva do egui (epaint_default_fonts).
+    "OFL-1.1",
+    "Ubuntu-font-1.0",
+]
+
+[bans]
+multiple-versions = "allow"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

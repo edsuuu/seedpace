@@ -1,0 +1,24 @@
+Correnteza
+Copyright 2026 contribuidores do Correnteza
+
+Licenciado sob a Apache License, Version 2.0 (arquivo LICENSE).
+
+== Código de terceiros alterado ==
+
+Este produto inclui uma cópia alterada de librqbit-tracker-comms 9.1.0 (Apache-2.0), do projeto rqbit
+(https://github.com/ikatson/rqbit). A alteração põe limites no que se aceita de um tracker, a começar pelo
+tamanho e pelo tempo da resposta HTTP. Só o arquivo src/tracker_comms.rs mudou, e o cabeçalho dele avisa. O que
+mudou está em terceiros/librqbit-tracker-comms/ALTERACOES.md.
+
+== Componentes de terceiros ==
+
+Motor de torrent: librqbit, do projeto rqbit (Apache-2.0).
+Interface: egui e eframe (MIT ou Apache-2.0), com as fontes de reserva do egui (OFL-1.1, Ubuntu Font
+License 1.0 e MIT).
+
+Fontes embutidas na janela e na página, sob a SIL Open Font License 1.1: Bricolage Grotesque, Instrument Sans e
+JetBrains Mono. Textos em assets/fontes/.
+
+Ícones: Phosphor Icons (MIT). Texto em assets/icones/.
+
+Todas as dependências, com versão e licença, estão em licencas-terceiros.md.
