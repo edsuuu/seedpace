@@ -60,6 +60,18 @@ pub fn recusar_sem_confirmacao(existentes: Vec<Existente>) -> Result<(), Erro> {
     Err(Erro::DestinoOcupado { existentes })
 }
 
+/// O caminho com os links já resolvidos, até onde ele existe: um link não dá outro nome ao mesmo arquivo.
+pub fn resolvido(caminho: &Path) -> PathBuf {
+    caminho
+        .ancestors()
+        .find_map(|existente| {
+            let real = existente.canonicalize().ok()?;
+            let resto = caminho.strip_prefix(existente).ok()?;
+            Some(real.components().chain(resto.components()).collect())
+        })
+        .unwrap_or_else(|| caminho.to_owned())
+}
+
 fn nao_existe(erro: &std::io::Error) -> bool {
     matches!(erro.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory)
 }

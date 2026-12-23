@@ -731,18 +731,26 @@ impl Interno {
 
     fn recusar_destino_de_outro(&self, previa: &Previa, pasta: &Path) -> Result<(), Erro> {
         let destino = caminho::destino(pasta, previa);
+        // ponytail: uma chamada ao disco por arquivo da lista a cada adição; com centenas de milhares de
+        // arquivos, guardar o caminho resolvido em cada item.
         let novos: Vec<_> = previa
             .arquivos
             .iter()
-            .map(|arquivo| destino.join(&arquivo.caminho))
+            .map(|arquivo| destino::resolvido(&destino.join(&arquivo.caminho)))
             .collect();
         for item in trancar(&self.itens).iter() {
             let ocupado = if item.previa().is_some() {
-                caminho::conflito(&novos, &item.caminhos()).map(Path::to_owned)
+                let dele: Vec<_> = item
+                    .caminhos()
+                    .iter()
+                    .map(|c| destino::resolvido(c))
+                    .collect();
+                caminho::conflito(&novos, &dele).map(Path::to_owned)
             } else {
                 // Sem a cópia do `.torrent` não há lista de arquivos: o lugar inteiro é dele.
+                let novo = destino::resolvido(&pasta.join(&previa.nome));
                 item.lugar()
-                    .filter(|lugar| caminho::se_cruzam(lugar, &pasta.join(&previa.nome)))
+                    .filter(|lugar| caminho::se_cruzam(&destino::resolvido(lugar), &novo))
             };
             if let Some(caminho) = ocupado {
                 return Err(Erro::DestinoDeOutro {
