@@ -318,3 +318,13 @@ Segunda revisão, os dois achados reproduzidos antes de corrigir:
 - Disco cheio de verdade: a máquina não foi enchida.
 - Rede pública.
 
+
+## 23/12/2026, T8 (QA no app real)
+
+- **Tela do Mac bloqueada.** Tecla real e árvore de acessibilidade da janela não funcionam assim, e desbloquear não é com o QA. A janela foi operada por `--roteiro`; VoiceOver e árvore real ficaram "não testados".
+- **HOME temporário** para rodar o README sem escrever na pasta de downloads da pessoa. O clone foi local, porque o repositório ainda não está no GitHub.
+- **Critério com parte sem prova fica "não testado"** (1 e 12), mesmo com o resto passando.
+- **O vídeo está em `site/midia/demo.mp4` e não entrou na página.** A T7 não deixou o lugar e `site/index.html` não é da T8. É o defeito D3 de `docs/validacao.md`.
+- **Fila com máximo de 1 no vídeo**, gravado direto no estado antes de abrir, para a fila andar à vista.
+- **A primeira tarefa 8 foi trocada:** subir o limite de arquivos abertos já foi feito na T6. No lugar entrou o teto dos pares de PEX e da DHT.
+- **Não testado na T8:** Windows, Linux, CI, rede pública, disco cheio, diálogos do sistema, arrastar de verdade, Cmd+V com a área de transferência, VoiceOver.
