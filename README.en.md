@@ -1,0 +1,46 @@
+# Correnteza
+
+A desktop torrent client written entirely in Rust. Each torrent shows what it is doing and which pieces have arrived. The same engine runs in the window and in the terminal. The interface is in Brazilian Portuguese only.
+
+[Português](README.md)
+
+## Build
+
+Requires [Rust](https://rustup.rs) 1.97.1 or newer.
+
+```sh
+git clone https://github.com/edsuuu/correnteza
+cd correnteza
+cargo build --release --locked   # target/release/correnteza-app (window) and correnteza (CLI)
+```
+
+## Try it offline
+
+```sh
+cargo run --release --locked -p correnteza-motor --example demo    # local tracker and seeder, leave it running
+
+# in another terminal
+mkdir -p target/demo/baixado
+./target/release/correnteza --estado target/demo/cli --so-local 4252 \
+    baixar target/demo/fotos-da-serra.torrent --pasta target/demo/baixado --sair-ao-concluir
+```
+
+`--so-local` keeps all traffic on `127.0.0.1`. Commands and exit codes are in [docs/cli.md](docs/cli.md) (Portuguese).
+
+## Known limits
+
+- Developed on macOS (Apple Silicon). The window has not been opened on Windows or Linux, and the CI workflow has not run yet.
+- Tested only on `127.0.0.1`, never on public trackers or DHT.
+- No protocol encryption (MSE), no v2-only torrents, no per-torrent speed limit, no `.torrent` by URL.
+- After a crash or `kill`, every torrent is fully rechecked.
+- A torrent with no peers keeps its queue slot.
+- Torrents with hundreds of files may hit the open-file limit when the app is started from Finder.
+- `--pasta` must point to an existing folder.
+- Removing with files also deletes selected files that were already there. The window lists them first; the CLI does not ask.
+- CJK names show as boxes. Screen readers have not been tried by ear. No installer or signed binaries.
+
+The full list is in the [Portuguese README](README.md#limites-conhecidos).
+
+## License
+
+[Apache-2.0](LICENSE). See [NOTICE](NOTICE) and [licencas-terceiros.md](licencas-terceiros.md).

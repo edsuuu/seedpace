@@ -1,0 +1,114 @@
+# Correnteza
+
+Cliente de torrent para desktop, todo em Rust. Cada torrent mostra o que está fazendo e quais pedaços já chegaram. O mesmo motor roda na janela e no terminal.
+
+[English](README.en.md)
+
+![Janela do Correnteza com cinco torrents em estados diferentes e o mapa de pedaços do selecionado](site/midia/janela-lista-escuro-1440x900.png)
+
+## O que faz
+
+- Abre `.torrent` (diálogo, arrastar para a janela ou argumento) e magnet.
+- Mostra, antes de começar, os arquivos, o tamanho e a pasta final; você escolhe o que baixar.
+- Fila, limites globais de velocidade e meta de ratio.
+- Retoma de onde parou. Se o processo morrer, confere os arquivos antes de continuar.
+- Não sobrescreve arquivo que já existe sem você confirmar, e não corta arquivo maior que o do torrent.
+
+## Compilar
+
+Precisa do [Rust](https://rustup.rs) 1.97.1 ou mais novo.
+
+```sh
+git clone https://github.com/edsuuu/correnteza
+cd correnteza
+cargo build --release --locked
+```
+
+Saem dois programas em `target/release`: `correnteza-app` (janela) e `correnteza` (linha de comando).
+
+## Experimentar sem sair do computador
+
+O exemplo abre um tracker e um semeador em `127.0.0.1`, nas portas 4250 e 4251, com arquivos gerados na hora. Com `--so-local`, o Correnteza não usa DHT, descoberta local nem UPnP, e nada vai para a internet.
+
+Em um terminal, deixe o semeador rodando:
+
+```sh
+cargo run --release --locked -p correnteza-motor --example demo
+```
+
+Ele imprime o caminho do `.torrent` e o magnet de cada um dos três exemplos. Em outro terminal, na mesma pasta, pela linha de comando:
+
+```sh
+mkdir -p target/demo/baixado
+./target/release/correnteza --estado target/demo/cli --so-local 4252 \
+    baixar target/demo/fotos-da-serra.torrent --pasta target/demo/baixado --sair-ao-concluir
+```
+
+Para o magnet, troque o caminho do `.torrent` pelo magnet impresso, entre aspas.
+
+Pela janela:
+
+```sh
+./target/release/correnteza-app --estado target/demo/janela --so-local 4252 \
+    target/demo/distribuicao-exemplo.iso.torrent
+```
+
+O diálogo de adicionar abre com a pasta de downloads; confira e aperte Enter. Ctrl-C no primeiro terminal encerra o semeador.
+
+## Atalhos
+
+No macOS use Cmd; no Windows e no Linux, Ctrl.
+
+| Tecla | O que faz |
+|---|---|
+| Cmd/Ctrl+O | abrir `.torrent` |
+| Cmd/Ctrl+V | colar magnet |
+| Cmd/Ctrl+F | filtrar por nome |
+| Cmd/Ctrl+, | ajustes |
+| Cmd/Ctrl+A | selecionar tudo |
+| Setas, PageUp, PageDown, Home, End | andar na lista; com Shift, selecionar vários |
+| Espaço | pausar ou retomar |
+| Delete ou Backspace | remover (pede confirmação) |
+| Tab e Shift+Tab | ir de um controle a outro |
+| Esc | fechar o diálogo; no filtro, voltar à lista |
+
+## Linha de comando
+
+```sh
+./target/release/correnteza baixar arquivo.torrent
+./target/release/correnteza lista
+./target/release/correnteza limite --descida 2M
+```
+
+Todos os comandos, opções e códigos de saída estão em [docs/cli.md](docs/cli.md).
+
+## Limites conhecidos
+
+- **Sistemas.** O desenvolvimento é no macOS em Apple Silicon. A janela não foi aberta no Windows nem no Linux. O fluxo de CI para os três sistemas está escrito e ainda não rodou.
+- **Rede pública.** Todos os testes usam `127.0.0.1`. Nenhum download por DHT ou tracker público foi feito.
+- **Protocolo.** Sem criptografia de protocolo (MSE), sem torrents só v2, sem limite de velocidade por torrent, sem `.torrent` por URL.
+- **Depois de queda**, inclusive `kill` no processo, todos os torrents são conferidos por inteiro. Em torrents grandes leva minutos.
+- **Fila.** Torrent sem pares segura a vaga até você mover ou pausar.
+- **Muitos arquivos.** Cada arquivo de cada torrent fica aberto. No macOS, app aberto pelo Finder começa com limite de 256 arquivos abertos, e um torrent com centenas de arquivos pode ficar "com erro" ("Too many open files").
+- **Pasta de destino.** Na linha de comando, `--pasta` precisa apontar para uma pasta que já existe.
+- **Remover apagando** também apaga os arquivos escolhidos que já estavam na pasta. A janela lista quais antes; a linha de comando não pergunta. Na janela, as listas desse diálogo não rolam pelo teclado.
+- **Texto.** Nomes em chinês, japonês e coreano aparecem como quadrados.
+- **Testado só por dentro.** Os diálogos do sistema, arrastar arquivos para a janela e colar da área de transferência real não foram testados à mão.
+- **Leitor de tela.** A árvore de acessibilidade é testada, mas o VoiceOver e outros leitores não foram ouvidos.
+- **Distribuição.** Não há instalador nem binário assinado.
+- **Dependência alterada.** O teto na resposta do tracker vem de uma cópia local de `librqbit-tracker-comms`, ainda não enviada ao projeto original ([detalhes](terceiros/librqbit-tracker-comms/ALTERACOES.md)).
+
+## Desenvolver
+
+```sh
+cargo fmt --check
+cargo clippy --workspace --locked -- -D warnings
+cargo test --workspace --locked
+python3 scripts/licencas.py --confere
+```
+
+Os testes com rede usam as portas 4250 a 4259 de `127.0.0.1`, um de cada vez. Veja [como contribuir](CONTRIBUTING.md), as [primeiras tarefas](docs/primeiras-tarefas.md) e a [arquitetura](docs/arquitetura.md).
+
+## Licença
+
+[Apache-2.0](LICENSE). Atribuições em [NOTICE](NOTICE) e a lista de dependências em [licencas-terceiros.md](licencas-terceiros.md).

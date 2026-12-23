@@ -1,0 +1,11 @@
+name: Ideia
+description: Algo que o Correnteza deveria fazer
+labels: [ideia]
+body:
+  - type: textarea
+    id: uso
+    attributes:
+      label: O que você quer conseguir fazer
+      description: Conte o caso de uso antes da solução.
+    validations:
+      required: true

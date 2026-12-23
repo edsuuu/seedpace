@@ -1,0 +1,9 @@
+# Segurança
+
+Não abra issue pública para uma falha de segurança. Use "Report a vulnerability" na aba Security do repositório (relato privado do GitHub), com os passos para reproduzir, o sistema e a versão (`correnteza --version`).
+
+Interessam em especial: escrita ou apagamento fora da pasta escolhida, a partir do que vem no `.torrent`, no magnet ou nos pares; arquivo da pessoa sobrescrito ou cortado sem confirmação; consumo sem limite de memória ou disco provocado por tracker ou par; e tráfego para fora quando `--so-local` está ligado.
+
+Não mande `.torrent` nem magnet com chave pessoal de tracker no relato.
+
+Só a versão mais recente recebe correção. Os limites de hoje estão no [README](README.md#limites-conhecidos).
