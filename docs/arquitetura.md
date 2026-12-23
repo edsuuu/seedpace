@@ -1,6 +1,6 @@
 # Correnteza: arquitetura
 
-Stack: Rust 1.97.1 (edição 2024), motor `librqbit` 9.1.0 (Apache-2.0) sobre `tokio` 1.55.0, interface em `egui`/`eframe` 0.38.1 (MIT ou Apache-2.0), testes de tela com `egui_kittest` 0.38.1. Versões conferidas no crates.io em 23/12/2026 e travadas com `=` no `Cargo.toml` da raiz. Licença do projeto: Apache-2.0.
+Stack: Rust 1.97.1 (edição 2024), motor `librqbit` 9.1.0 (Apache-2.0) sobre `tokio` 1.55.0, com cópia local corrigida de `librqbit-tracker-comms` 9.1.0 (Apache-2.0) em `terceiros/`; interface em `egui`/`eframe` 0.38.1 (MIT ou Apache-2.0), testes de tela com `egui_kittest` 0.38.1. Versões conferidas no crates.io em 23/12/2026 e travadas com `=` no `Cargo.toml` da raiz. Licença do projeto: Apache-2.0.
 
 As duas escolhas caras (motor e biblioteca de interface) foram medidas antes do plano. Fontes, comandos e saídas em `docs/prototipos/README.md`.
 
@@ -10,12 +10,12 @@ As duas escolhas caras (motor e biblioteca de interface) foram medidas antes do 
 crates/nucleo   correnteza-nucleo   domínio puro: sem rede, disco, relógio, tokio nem librqbit
   contrato      tipos que cruzam as bordas: Fonte, Previa, Adicao, Resumo, Retrato, Detalhe, Config, Erro
   estado        Fatos do motor + intenção da pessoa -> Estado (os 8)
-  fila          Fatos + regras -> Acoes (iniciar, pausar pela fila, pausar pela meta de ratio)
-  caminho       valida cada nome de arquivo do torrent contra a pasta escolhida
+  fila          Fatos + regras -> Acoes (iniciar, pausar pela fila, pausar pela meta de ratio); soma do enviado por diferenças
+  caminho       valida cada nome do torrent com as regras do sistema (recebidas por parâmetro), monta o destino final e acha conflito entre torrents
   formato       bytes, velocidade, tempo restante, ratio; leitura de "2M", "500K"
 crates/motor    correnteza-motor    borda: librqbit, disco e relógio
   rqbit         único arquivo que importa a librqbit: sessão, adicionar, listar, fatos, mapa de pedaços
-  guarda        estado próprio em JSON com gravação atômica, cópia .bak e trava de instância
+  guarda        estado próprio em JSON com gravação atômica e .bak, cópia de cada .torrent, marca de sessão aberta e trava de instância
   controle      laço de 500 ms: lê fatos, chama nucleo::fila, aplica, publica o Retrato
   motor         API pública (struct Motor), a mesma para o CLI e para a janela
   tests/apoio   tracker HTTP de teste, gerador de arquivos, portas 4250 a 4259
@@ -24,6 +24,7 @@ crates/cli      correnteza-cli      binário `correnteza`
 crates/tela     correnteza-tela     biblioteca egui: tema, fontes, componentes e telas. Depende só do nucleo
 crates/app      correnteza-app      binário da janela: eframe, ponte com o motor, --print, --filme, --fumaca
 assets/         fontes e ícones com as licenças
+terceiros/librqbit-tracker-comms   cópia da 9.1.0 com teto e prazo na resposta do tracker HTTP, ligada por [patch.crates-io]
 site/           página estática, sem build
 ```
 
@@ -34,15 +35,21 @@ Não há trait `Motor`. A tela é função do `Retrato` (dado puro) e devolve pe
 ### Contrato (congelado na T1)
 
 ```rust
-pub enum Fonte { Arquivo(PathBuf), Magnet(String) }
-pub struct Previa { id: Id, nome: String, total: u64, arquivos: Vec<ArquivoPrevia> }   // caminho relativo e tamanho
-pub struct Adicao { pasta: PathBuf, arquivos: Option<Vec<usize>>, parado: bool, no_topo: bool }
+pub enum Fonte { Arquivo(PathBuf), Magnet(String), Pendente(Id) }   // Pendente: magnet que já está na lista
+pub struct Previa { id: Id, nome: String, total: u64,
+                    raiz: Option<String>,            // subpasta do torrent de vários arquivos; None quando é um arquivo só
+                    arquivos: Vec<ArquivoPrevia> }   // caminho relativo e tamanho
+pub struct Adicao { pasta: PathBuf, arquivos: Option<Vec<usize>>, parado: bool, no_topo: bool,
+                    usar_existentes: bool }          // a pessoa confirmou que os arquivos que já estão no destino são deste torrent
 pub enum Estado { BuscandoMetadados, Verificando, Baixando, Semeando, NaFila, Parado, Concluido, ComErro }
 pub struct Resumo {
     id: Id,                     // info hash em hexadecimal: estável entre sessões
-    nome: String, pasta: PathBuf, estado: Estado, erro: Option<String>,
+    nome: String,
+    pasta: PathBuf,             // destino final, já com a subpasta do torrent
+    estado: Estado, erro: Option<String>,
+    aguarda_escolha: bool,      // magnet resolvido sem pasta nem arquivos escolhidos
     tamanho: u64,               // só dos arquivos escolhidos
-    baixado: u64, enviado: u64, // enviado é o acumulado entre sessões
+    baixado: u64, enviado: u64, // enviado é o acumulado: não zera ao pausar nem ao reabrir
     descida: u64, subida: u64,  // bytes por segundo
     resta: Option<Duration>, pares: u32, ordem: u32,
     canal: Vec<u8>,             // mapa de pedaços reduzido a 48 células: quanto de cada uma já chegou, de 0 a 255
@@ -53,26 +60,42 @@ pub struct Detalhe { arquivos: Vec<ArquivoDetalhe>, pedacos: Vec<u8>, total_peda
 pub struct Config { pasta_padrao, max_baixando: u32, limite_descida: Option<u32>, limite_subida: Option<u32>,
                     alvo_ratio: Option<f32>, rede: Rede, tema: Tema, reduzir_movimento: bool }
 pub struct Rede { escuta: IpAddr, porta: u16, dht: bool, lsd: bool, upnp: bool }   // Rede::so_local(porta) para teste e demo
+pub enum Erro {
+    NaoEncontrado(Id), EstadoEmUso, TorrentInvalido(String),
+    CaminhoRecusado { nome: String, motivo: String },
+    DestinoOcupado { existentes: Vec<PathBuf> },      // só segue com Adicao.usar_existentes
+    ArquivoMaior { caminho: PathBuf },                // o arquivo no disco é maior que o do torrent: nunca segue
+    DestinoDeOutro { caminho: PathBuf, de: Id },      // o caminho é de outro torrent da lista: nunca segue
+    NaoApagados { restaram: Vec<(PathBuf, String)> }, // caminho e motivo de cada arquivo que ficou
+    Disco(String), Motor(String),
+}
 
 impl Motor {
     async fn abrir(pasta_estado: &Path, rede: Option<Rede>) -> Result<Motor, Erro>;   // pega a trava, restaura e liga o laço
     async fn previa(&self, fonte: Fonte) -> Result<Previa, Erro>;      // não escreve nada na pasta de destino
     async fn adicionar(&self, id: Id, adicao: Adicao) -> Result<(), Erro>;
-    async fn pausar(&self, id: Id); async fn retomar(&self, id: Id);
-    async fn remover(&self, id: Id, apagar_arquivos: bool);
-    async fn escolher_arquivos(&self, id: Id, arquivos: Vec<usize>);
-    async fn verificar(&self, id: Id); async fn mover_na_fila(&self, id: Id, para: u32);
-    async fn configurar(&self, config: Config);
+    async fn adicionar_magnet(&self, magnet: String, adicao: Adicao) -> Result<Id, Erro>;   // volta na hora; a Adicao vale quando os metadados chegam
+    async fn pausar(&self, id: Id) -> Result<(), Erro>;
+    async fn retomar(&self, id: Id) -> Result<(), Erro>;               // também é o "Tentar de novo" de quem está com erro
+    async fn remover(&self, id: Id, apagar_arquivos: bool) -> Result<(), Erro>;
+    async fn escolher_arquivos(&self, id: Id, arquivos: Vec<usize>) -> Result<(), Erro>;
+    async fn verificar(&self, id: Id) -> Result<(), Erro>;
+    async fn mover_na_fila(&self, id: Id, para: u32) -> Result<(), Erro>;
+    async fn configurar(&self, config: Config) -> Result<(), Erro>;
     fn retrato(&self) -> Arc<Retrato>; fn assinar(&self) -> watch::Receiver<Arc<Retrato>>;
     async fn detalhe(&self, id: Id) -> Result<Detalhe, Erro>;
-    async fn fechar(self);
+    async fn fechar(self) -> Result<(), Erro>;
 }
 ```
+
+Toda ação devolve `Result`. A janela mostra o erro na barra inferior e o CLI sai com 1: `pausar` de um id que não existe é `NaoEncontrado`, e "remover apagando" que não conseguiu apagar devolve `NaoApagados` com a lista.
 
 A tela tem uma entrada só, que o `app` chama a cada quadro e que os testes chamam com dados montados à mão:
 
 ```rust
-pub struct Entrada<'a> { retrato: &'a Retrato, detalhe: Option<&'a Detalhe>, previa: Option<&'a Result<Previa, Erro>>, avisos: &'a [String] }
+pub struct Entrada<'a> { retrato: &'a Retrato, detalhe: Option<&'a Detalhe>, previa: Option<&'a Result<Previa, Erro>>,
+                         recusa: Option<&'a Erro>,   // erro do último Adicionar: o diálogo mostra o aviso e, se couber, a confirmação
+                         avisos: &'a [String] }
 pub enum Pedido { Previa(Fonte), Adicionar(Id, Adicao), Pausar(Id), Retomar(Id), Remover(Id, bool), EscolherArquivos(Id, Vec<usize>),
                   Verificar(Id), MoverNaFila(Id, u32), Configurar(Config), Detalhar(Option<Id>), EscolherPasta, EscolherTorrents, AbrirPasta(PathBuf) }
 impl Tela { pub fn desenhar(&mut self, ui: &mut egui::Ui, entrada: &Entrada) -> Vec<Pedido>; }
@@ -82,24 +105,61 @@ impl Tela { pub fn desenhar(&mut self, ui: &mut egui::Ui, entrada: &Entrada) -> 
 
 ## Fluxo de dados
 
-**Adicionar.** `previa(fonte)`: arquivo é lido com teto de 32 MiB; magnet entra no retrato como "buscando metadados" e a busca roda numa tarefa cancelável. A librqbit devolve a lista (`list_only`), `nucleo::caminho` valida cada nome, e a prévia volta com os bytes do torrent guardados pelo `Id`. `adicionar(id, adicao)` confere a pasta, grava a intenção no estado próprio e só então chama a librqbit, sempre parado; quem inicia é a fila.
+**Prévia.** `previa(Fonte::Arquivo)`: o arquivo é lido com teto de 32 MiB, a librqbit devolve a lista (`list_only`), `nucleo::caminho` valida o nome do torrent e o de cada arquivo, e a prévia volta com os bytes do torrent guardados em memória pelo `Id`. A pasta final que a tela mostra sai de `nucleo::caminho::destino(pasta, previa)`.
+
+**Adicionar.** `adicionar(id, adicao)`, nesta ordem:
+
+1. **Destino montado por nós.** Torrent de vários arquivos vai sempre para `<pasta>/<nome do torrent>`; torrent de um arquivo só vai para `<pasta>`. A librqbit recebe esse caminho pronto em `output_folder`, porque com `output_folder` ela não cria a subpasta e solta os arquivos na pasta escolhida (`session.rs:1299-1304`). Nome de torrent vazio vira o info hash.
+2. **Destino conferido antes de escrever.** Vale para todos os arquivos do torrent, não só os escolhidos: a librqbit abre todos e grava no vizinho o pedaço da divisa.
+   - O caminho é igual ao de um arquivo de outro torrent da lista (comparação sem diferenciar maiúsculas): `DestinoDeOutro`, sempre.
+   - Já existe arquivo maior que o do torrent: `ArquivoMaior`, sempre. A librqbit o cortaria com `set_len` (`initializing.rs:275`; medido: `leia-me.txt` de 3 MiB cortado para 1 MiB).
+   - Já existe arquivo com esse nome: `DestinoOcupado` com a lista, a não ser que a `Adicao` traga `usar_existentes`. Na janela, o diálogo mostra a lista e a caixa "usar os arquivos que já estão aqui", desmarcada; no CLI, `--usar-existentes`.
+   - A pasta escolhida não existe ou não é pasta: erro. Em todos esses casos nada é gravado.
+3. **Registro antes do motor.** Grava a cópia do `.torrent` em `torrents/<hash>.torrent` e, em `correnteza.json`, a intenção, o destino, os arquivos escolhidos e `ja_existiam` (os arquivos que já estavam no destino).
+4. **Só então a librqbit**, sempre parado e com `overwrite: true`; quem inicia é a fila. `overwrite: true` é obrigatório para semear o que já existe e para "Verificar de novo" (com `false` a adição falha com "File exists"); quem protege o arquivo da pessoa é o passo 2. Se a librqbit falhar aqui (disco cheio, sem permissão), o erro volta e o item fica na lista como "com erro"; `retomar` tenta de novo.
+
+**Magnet.** `previa(Fonte::Magnet)` registra o magnet em `correnteza.json`, sem `Adicao`; o item entra no retrato como "buscando metadados" e a busca roda numa tarefa do motor, que não depende de quem pediu: fechar o diálogo não cancela, `remover` cancela, e ao reabrir a busca recomeça. `adicionar_magnet(magnet, adicao)` faz o mesmo e guarda a `Adicao` junto; é o que `correnteza baixar` usa. Quando os metadados chegam, os nomes são validados e o `.torrent` é gravado em `torrents/`. Daí:
+
+- Há `Adicao` guardada: segue os passos de Adicionar. Se a conferência de destino recusar, o item fica "com erro" com o motivo.
+- O diálogo está aberto: a `previa` que esperava devolve a lista e a pessoa escolhe ali.
+- Nenhum dos dois (a pessoa fechou o app antes dos metadados): o item fica "parado" com `aguarda_escolha`. A tela oferece "Escolher pasta e arquivos", que pede `previa(Fonte::Pendente(id))`, respondida na hora pela cópia guardada, e termina em `adicionar`.
 
 **Laço de controle (500 ms).** Lê os fatos de cada torrent (estado do motor, bytes, velocidade, concluído), soma o enviado ao acumulado, chama `nucleo::fila::decidir(fatos, regras)`, aplica as ações com `pause`/`unpause`, monta o `Retrato` e publica num `tokio::sync::watch`. O estado próprio é gravado quando a intenção muda e a cada 30 s.
 
-**Estado mostrado** (`nucleo::estado`, função pura):
+**Enviado acumulado.** O `uploaded_bytes` da librqbit vale só enquanto o torrent está `Live`: fora disso `stats()` devolve 0, e o contador recomeça a cada retomada (`torrent_state/mod.rs:517` e `544`; medido: 42.991.616 ativo, 0 depois de pausar, 0 depois de retomar). Como a fila e a meta funcionam pausando e retomando, o acumulado é soma de diferenças, em `nucleo::fila::acumular(acumulado, ultimo, atual)`: a cada leitura `Live` soma `atual - ultimo`, ou `atual` se for menor que `ultimo`; leitura fora de `Live` não soma e zera o `ultimo`. O motor lê o contador imediatamente antes de cada `pause`, de cada `delete` e do `fechar`, e grava o acumulado junto com a mudança de intenção. O acumulado nunca diminui.
+
+**Estado mostrado** (`nucleo::estado`, função pura e total). Intenções: rodar, semear sem meta, pausado pela pessoa, pausado pela fila, pausado pela meta.
 
 | Fato do motor | Intenção | Estado |
 |---|---|---|
-| ainda sem metadados | qualquer | buscando metadados |
-| `Initializing` | qualquer | verificando |
-| `Live`, não concluído | rodar | baixando |
-| `Live`, concluído | rodar | semeando |
-| `Paused`, não concluído | pausado pela fila | na fila |
+| magnet sem metadados | qualquer | buscando metadados |
+| magnet resolvido, sem `Adicao` | qualquer | parado, com `aguarda_escolha` |
+| fora do motor: a adição ou a readição falhou | qualquer | com erro (com a mensagem) |
+| `Initializing`, conferência rodando | qualquer | verificando |
+| `Initializing`, conferência interrompida | pausado pela pessoa | parado |
+| `Initializing`, conferência interrompida | pausado pela fila ou pela meta | na fila |
+| `Live`, não concluído | qualquer | baixando |
+| `Live`, concluído | qualquer | semeando |
+| `Paused`, não concluído | pausado pela fila ou pela meta | na fila |
 | `Paused`, não concluído | pausado pela pessoa | parado |
 | `Paused`, concluído | qualquer | concluído |
 | `Error` | qualquer | com erro (com a mensagem) |
 
-**Fila** (`nucleo::fila`, função pura). Candidatos são os incompletos que a pessoa não pausou e que não estão com erro, na ordem. Os primeiros `max_baixando` rodam; o resto fica pausado pela fila. Concluído com `alvo_ratio` atingido (`enviado / tamanho total`) é pausado pela meta. Sem alvo, semeia até a pessoa parar.
+A librqbit devolve `Initializing { paused: true }` em dois casos diferentes: o torrent adicionado parado, que está conferindo de verdade, e o torrent pausado no meio da conferência, que parou de conferir e fica assim até ser retomado (`torrent_state/mod.rs`, `start` e `pause`). O sinal dela não separa os dois. Quem separa é o `motor`: "conferência interrompida" é o fato "eu chamei `pause` enquanto estava `Initializing`", guardado em memória e limpo ao retomar. Ao reabrir, a librqbit recomeça a conferência, então a marca nasce limpa.
+
+**Fila** (`nucleo::fila`, função pura). Candidatos são os incompletos que a pessoa não pausou, que não estão com erro e que não aguardam escolha, na ordem. Os primeiros `max_baixando` rodam; o resto fica pausado pela fila. Concluído que a pessoa não pausou semeia sem ocupar vaga. Concluído com `alvo_ratio` atingido (`enviado acumulado / tamanho total`) é pausado pela meta e continua assim nos ciclos seguintes, porque o acumulado não zera. Sem alvo, semeia até a pessoa parar. Três regras fecham as bordas:
+
+- `escolher_arquivos` que deixa o torrent incompleto limpa "pausado pela meta": ele volta a ser candidato.
+- `retomar` num concluído pela meta vira "semear sem meta" e semeia até a pessoa pausar. Sem isso o botão não faria nada.
+- Subir ou tirar o alvo devolve à semeadura quem estava pausado pela meta e ficou abaixo do novo alvo.
+
+Limite da v1: torrent sem pares ocupa a vaga dele. Com máximo de 2 e os dois primeiros sem pares, os de baixo esperam. A linha mostra "sem pares" quando o torrent está baixando com zero pares, e o detalhe traz a dica de mover na fila ou pausar. O motivo de não pular sozinho está em Decisões.
+
+**Remover.** Sem apagar: lê o enviado, esquece o torrent na librqbit (`delete(id, false)`), apaga a nossa cópia do `.torrent` e a entrada. Apagando: o apagar da librqbit não é usado, porque apaga todos os arquivos listados no torrent, inclusive o que já existia e a pessoa não escolheu (medido: `notas.txt`), e só registra em log quando não consegue (`session.rs:1752`). O motor esquece o torrent e apaga ele mesmo, com `remove_file`, cada arquivo do torrent dentro do destino, menos os que estão em `ja_existiam` e não estão escolhidos; depois remove as pastas que ficaram vazias, do destino para dentro. O que não deu para apagar volta em `NaoApagados` com caminho e motivo. O torrent sai da lista nos dois casos.
+
+**Verificar de novo.** Lê o enviado, esquece na librqbit e adiciona de novo com a nossa cópia do `.torrent`, o mesmo destino e a mesma escolha; a conferência inicial refaz os hashes. A entrada em `correnteza.json` não sai em momento nenhum. Se a readição falhar (disco externo desligado) ou o processo morrer entre os dois passos, o item continua na lista como "com erro", e "Tentar de novo" (`retomar`) repete a adição. A reconciliação ao abrir faz o mesmo.
+
+**Abrir e fechar.** `abrir` pega a trava, lê `correnteza.json` e olha a marca `sessao_aberta`. Se ela já estava ligada, a sessão anterior não fechou direito: o motor apaga todos os `.bitv` da pasta de estado antes de criar a sessão, o que força a conferência completa de cada torrent, que aparece como "verificando". Depois grava a marca ligada (com `sync`), cria a sessão, reconcilia e liga o laço. `fechar` lê o enviado, para a sessão, grava o estado e só então desliga a marca; se o prazo de 5 s estourar, a marca fica e a próxima abertura confere tudo. Motivo: a librqbit faz `sync_all` do `.bitv` (`bitv.rs:91`) e nunca dos dados, e ao reabrir confere só uma amostra, um pedaço por arquivo e alguns sorteados (`initializing.rs:100-131`). Medido pela revisão: com o `.bitv` gravado e os últimos 2,5 MiB de um arquivo zerados, 10 de 10 reaberturas voltaram com `finished=true` e o arquivo estragado.
 
 **Janela.** O `app` sobe o `Motor` numa thread com runtime tokio. A tela guarda o `watch::Receiver`; a cada retrato novo a ponte chama `request_repaint()`. Sem retrato novo e sem entrada, a janela não redesenha. Ações da tela viram pedidos num canal; erros voltam como aviso na barra inferior. O `Detalhe` é pedido só para o torrent selecionado, a cada segundo.
 
@@ -108,28 +168,29 @@ impl Tela { pub fn desenhar(&mut self, ui: &mut egui::Ui, entrada: &Entrada) -> 
 | Comando | O que faz |
 |---|---|
 | `correnteza arquivos <fonte>` | lista nome, tamanho e índice dos arquivos |
-| `correnteza baixar <fonte>... [--pasta P] [--so 0,2] [--parado] [--ate-ratio R] [--sair-ao-concluir]` | adiciona e roda mostrando o progresso |
+| `correnteza baixar <fonte>... [--pasta P] [--so 0,2] [--parado] [--usar-existentes] [--ate-ratio R] [--sair-ao-concluir]` | adiciona e roda mostrando o progresso. Magnet entra por `adicionar_magnet`, com a pasta e os arquivos guardados |
 | `correnteza rodar` | roda a sessão guardada até Ctrl-C |
 | `correnteza lista` | mostra o último retrato gravado, sem abrir o motor |
 | `correnteza pausar\|retomar\|verificar <id>`, `remover <id> [--apagar-arquivos]`, `fila <id> <posição>` | muda e grava |
 | `correnteza limite [--descida N] [--subida N]`, `criar <caminho> --tracker URL -o arquivo.torrent` | ajustes e criação |
 
-Globais: `--estado <pasta>`, `--so-local <porta>`, `--json`. `<id>` aceita prefixo único do hash. Saída: 0 certo, 1 erro, 2 uso, 3 estado em uso por outro processo.
+Globais: `--estado <pasta>`, `--so-local <porta>`, `--json`. `<id>` aceita prefixo único do hash. Saída: 0 certo; 1 erro, inclusive `<id>` que não existe, destino ocupado sem `--usar-existentes` e arquivo que não deu para apagar (listado no erro); 2 uso; 3 estado em uso por outro processo.
 
 ## Decisões
 
 | Decisão | Alternativas | Escolha e motivo |
 |---|---|---|
 | Motor | Motor próprio; `cratetorrent` (parado); `libtorrent` em C++ por FFI (quebra o "tudo em Rust") | **`librqbit` 9.1.0**, Apache-2.0. O protótipo passou em tudo que a v1 precisa: `.torrent`, magnet, listar, escolher e trocar arquivos, pausar, limite global ao vivo, estado, bytes, velocidade, tempo, mapa de pedaços e retomada depois de `abort()`. Compilada sem as features padrão, com `rust-tls`: sem API HTTP, sem interface web, sem OpenSSL |
-| O que fica por nossa conta | Pedir no upstream e esperar | **Fila, meta de ratio, ratio acumulado, "na fila", "buscando metadados" e validação extra de caminho**, tudo como função pura sobre `pause`/`unpause`. São cerca de 300 linhas de domínio, não um motor |
+| O que fica por nossa conta | Pedir no upstream e esperar | **Fila, meta de ratio, enviado acumulado, "na fila", "buscando metadados", validação de caminho, pasta própria de cada torrent, conferência do destino, apagar só o que é do torrent, cópia do `.torrent` e marca de sessão aberta.** Funções puras no `nucleo` e cuidado com disco no `motor`, sobre `pause`/`unpause`/`delete`. Não é um motor |
 | Limite por torrent | Recriar o torrent para trocar o limite | **Fora da v1.** A librqbit só aceita na hora de adicionar |
-| Verificar de novo | API privada | **Esquecer e adicionar de novo** sobre os mesmos arquivos, com o `.torrent` guardado: a conferência inicial refaz os hashes |
+| Verificar de novo | API privada | **Esquecer e adicionar de novo** sobre os mesmos arquivos, com a nossa cópia do `.torrent`. A entrada do torrent no nosso estado não sai: falha no meio vira "com erro", nunca sumiço |
 | Interface | `iced` 0.14 (sem AccessKit no upstream; última versão de 12/2025); `slint` 1.19 (GPL-3.0 ou licença própria, atrito com Apache-2.0); `gpui` 0.3 (acessibilidade recente, API instável); webview | **`egui`/`eframe` 0.38.1.** Medido: 10.000 linhas a 0,13 ms por quadro, linha com papel, nome e foco na árvore do AccessKit, teclado, tema próprio e imagem sem janela. É a mesma do `puxa` (`../puxa/docs/arquitetura.md`). Webview descartado: não foi preciso |
 | Lista | `TableBuilder` do `egui_extras` | **Lista própria** sobre `ScrollArea::show_rows`: a `TableBuilder` não cria nó de linha para o leitor de tela e não deixa desenhar o mapa de pedaços na linha. Sem `egui_extras` |
 | Domínio em crate | Módulo dentro do motor, com teste que proíbe imports | **Crate `nucleo`**: o compilador garante a pureza e a tela depende dele sem compilar a librqbit |
 | Tela em crate | Tudo no `app` | **Crate `tela`**: teste de tela compila em 1 min em vez de 5 e não quebra quando o motor está em obra |
-| Persistência | Só a da librqbit; SQLite; só a nossa (sem fastresume: reconferir tudo ao abrir) | **As duas, com papéis separados.** A librqbit guarda o que é dela (`session.json`, `.torrent`, mapa de pedaços) e dá a retomada rápida. `correnteza.json` guarda a intenção: ordem, pausado por quem, pasta, arquivos, enviado acumulado, datas, magnets pendentes e config. Teto: regravar o JSON inteiro fica caro perto de 50 mil torrents; aí migra para SQLite |
-| Reconciliar ao abrir | Confiar em um lado só | Torrent que está no nosso e sumiu do motor é adicionado de novo pelo `.torrent` guardado; torrent que está no motor e não no nosso é adotado, parado. Nada é apagado |
+| Persistência | Só a da librqbit; SQLite; só a nossa (sem fastresume: reconferir tudo ao abrir) | **As duas, com papéis separados.** A librqbit guarda o que é dela (`session.json`, o `.torrent` dela, mapa de pedaços) e dá a retomada rápida depois de fechamento normal. `correnteza.json` guarda a intenção: ordem, pausado por quem, destino, arquivos escolhidos, `ja_existiam`, enviado acumulado, datas, magnets pendentes (com a `Adicao`, se houver), marca de sessão aberta e config. Teto: regravar o JSON inteiro fica caro perto de 50 mil torrents; aí migra para SQLite |
+| Cópia do `.torrent` | Usar a que a librqbit guarda | **`torrents/<hash>.torrent` nosso**, gravação atômica, escrito antes de adicionar e apagado só quando a pessoa remove. O `delete` da librqbit apaga o `.torrent` e o `.bitv` dela (`session_persistence/json.rs`); medido: a pasta de estado ficou só com `session.json`. Sem a cópia, torrent vindo de magnet ou de site privado não se recupera |
+| Reconciliar ao abrir | Confiar em um lado só | Torrent que está no nosso e sumiu do motor é adicionado de novo pela nossa cópia; se a adição falhar, fica na lista "com erro". Torrent que está no motor e não no nosso é adotado, parado. Nada é apagado |
 | Instância única | Arquivo com PID | **`File::try_lock` da biblioteca padrão** num arquivo da pasta de estado: o sistema solta a trava se o processo morrer |
 | CLI com o app aberto | API local, socket | **Recusa com código 3.** Controlar o app aberto fica fora da v1. `lista` lê o último retrato gravado |
 | Identificador | Número da sessão da librqbit | **Info hash**: não muda ao reabrir |
@@ -139,16 +200,25 @@ Globais: `--estado <pasta>`, `--so-local <porta>`, `--json`. `<id>` aceita prefi
 | Ícones | SVG com `resvg`; crate `egui-phosphor` | **Fonte Phosphor 2.1.2 (MIT) embutida**, com os códigos usados numa lista só. Igual ao `puxa` |
 | Senhas | `keyring` já na v1 | **Nenhum segredo na v1** (sem proxy com senha). Entrou proxy, a senha vai para o chaveiro |
 | Captura de tela | `screencapture` (pede permissão e pode pegar a tela do dono) | **A janela fotografa a si mesma** (`ViewportCommand::Screenshot`): `--print arquivo.png` e `--filme pasta` |
+| Pasta do torrent | Passar só a pasta escolhida (a librqbit solta os arquivos nela, sem subpasta) | **`<pasta>/<nome do torrent>` montado e validado por nós** para vários arquivos, mostrado na prévia. Dois torrents com `cover.jpg` deixam de cair no mesmo lugar |
+| Arquivo que já existe no destino | `overwrite: false` (recusa também semear o que a pessoa tem e "Verificar de novo"); `overwrite: true` sem conferir (medido: arquivo alheio cortado, sem aviso) | **Conferência nossa antes, `overwrite: true` depois.** Existente só com confirmação explícita; existente maior e destino de outro torrent, nunca. A confirmação chega pelo erro `DestinoOcupado` de `adicionar`: um caminho só para a janela e para o CLI |
+| Apagar arquivos | `delete(id, true)` da librqbit | **Apagar é nosso.** Ela apaga o que já existia e não foi escolhido e esconde a falha em log. Com `remove_file` nosso, a lista do que apagar e o erro ficam na nossa mão |
+| Queda de energia | `sync` dos dados a cada pedaço (a librqbit não expõe e custaria velocidade); confiar na amostra dela | **Marca de sessão aberta**: fechamento sujo apaga os `.bitv` e força a conferência completa. Custo aceito: depois de qualquer queda, inclusive `kill -9`, todos os torrents são conferidos por inteiro, o que leva minutos em torrents grandes. Fechamento normal mantém a retomada rápida |
+| Enviado acumulado | Tratar o contador da librqbit como da sessão | **Soma de diferenças** em função pura, com leitura antes de cada `pause`, `delete` e `fechar`. O contador é só do período ativo e zera a cada pausa |
+| Resposta do tracker HTTP | Aceitar como limite conhecido (o dono pediu limite no que vem da rede); cópia da librqbit inteira | **Cópia local só de `librqbit-tracker-comms` 9.1.0**, ligada por `[patch.crates-io]`: a resposta é lida em partes com teto de 1 MiB e cada pedido tem prazo de 30 s. São cerca de dez linhas em `tracker_comms.rs`, marcadas no arquivo, descritas em `terceiros/librqbit-tracker-comms/ALTERACOES.md` e citadas no `NOTICE`. O original lê com `response.bytes().await` sem teto (`tracker_comms.rs:293-297`) num cliente sem prazo (`session.rs:713-732`). Teto: ao subir a versão da librqbit, refazer a cópia; some quando o upstream aceitar a correção |
+| Regras de nome do Windows | Valer em todos os sistemas (recusa torrent legítimo com pasta `E.T.` ou arquivo com `:` no macOS e no Linux) | **Só no Windows.** `nucleo::caminho` recebe as regras por parâmetro (`Regras::unix()`, `Regras::windows()`, `Regras::deste_sistema()`), então as do Windows são testadas aqui |
+| Torrent sem pares na fila | Não contar como ativo quem está há minutos sem receber byte | **Limite declarado na v1**, com "sem pares" na linha e a dica no detalhe. Pular sozinho exige iniciar e pausar outros torrents a cada mudança, e cada pausa derruba conexões; é o mesmo padrão do qBittorrent, que só ignora torrents lentos se a pessoa ligar a opção. Fica em `docs/primeiras-tarefas.md` |
 
-Dependências diretas, todas declaradas pela T1 em `[workspace.dependencies]`: `librqbit =9.1.0` (sem features padrão, `rust-tls`), `tokio =1.55.0`, `serde =1.0.230`, `serde_json =1.0.157`, `thiserror =2.0.22`, `tracing =0.1.45`, `tracing-subscriber =0.3.24`, `directories =6.0.0`, `clap =4.6.10`, `eframe =0.38.1` (`accesskit`, `wgpu`, `wayland`, `x11`; sem `default_fonts`), `egui =0.38.1`, `rfd =0.18.0`; só em teste: `egui_kittest =0.38.1` (`wgpu`, `snapshot`), `image =0.25`, `sha2 =0.11.3`, `tempfile =3.27.0`.
+Dependências diretas, todas declaradas pela T1 em `[workspace.dependencies]`: `librqbit =9.1.0` (sem features padrão, `rust-tls`), `tokio =1.55.0`, `serde =1.0.230`, `serde_json =1.0.157`, `thiserror =2.0.22`, `tracing =0.1.45`, `tracing-subscriber =0.3.24`, `directories =6.0.0`, `clap =4.6.10`, `eframe =0.38.1` (`accesskit`, `wgpu`, `wayland`, `x11`; sem `default_fonts`), `egui =0.38.1`, `rfd =0.18.0`; só em teste: `egui_kittest =0.38.1` (`wgpu`, `snapshot`), `image =0.25`, `sha2 =0.11.3`, `tempfile =3.27.0`. `[patch.crates-io]` troca `librqbit-tracker-comms` pela cópia em `terceiros/librqbit-tracker-comms`, na mesma versão 9.1.0 e fora dos membros do workspace. A T1 copia o código sem alterar; a T9 aplica a correção.
 
 ## Segurança
 
-- **Caminho.** Cada nome vindo do torrent (pasta raiz e arquivos) passa por `nucleo::caminho` antes de qualquer escrita. Recusa: componente vazio, `.`, `..`, separador ou `:` dentro do componente, caminho absoluto, caractere de controle, nome reservado do Windows (`CON`, `NUL`, `COM1`...), ponto ou espaço no fim, componente acima de 255 bytes. Depois de juntar com a pasta escolhida, confere que o resultado começa nela e que nenhum trecho já existente é link simbólico para fora. A librqbit recusa `..` e separador por conta própria; o resto é nosso.
-- **Leitura limitada.** `.torrent` em disco: 32 MiB, conferido pelo tamanho antes de ler. Metadados de magnet: 32 MiB, da librqbit. Sem `.torrent` por URL. Resposta de tracker HTTP não tem teto no motor: a T6 mede com tracker hostil; se a memória crescer sem limite, entra em "limites conhecidos" e em `docs/primeiras-tarefas.md` como correção a propor no upstream.
+- **Caminho.** O nome do torrent e o de cada arquivo passam por `nucleo::caminho` antes de qualquer escrita. Em todos os sistemas recusa: componente vazio, `.`, `..`, separador (`/` ou `\`) dentro do componente, caminho absoluto, caractere de controle e componente acima de 255 bytes. Só com as regras do Windows recusa também `:` (o que cobre `C:`), nome reservado (`CON`, `NUL`, `COM1`...) e ponto ou espaço no fim. Depois de juntar com a pasta escolhida, confere que o resultado começa nela e que nenhum trecho já existente é link simbólico para fora. A librqbit recusa `..` e separador por conta própria; o resto é nosso.
+- **Arquivo da pessoa.** Nenhum arquivo que já existe é aberto para escrita sem confirmação, e nenhum é cortado: ver os passos de Adicionar. Um torrent não escreve no destino de outro.
+- **Leitura limitada.** `.torrent` em disco: 32 MiB, conferido pelo tamanho antes de ler. Metadados de magnet: 32 MiB, da librqbit. Resposta de tracker HTTP: 1 MiB e 30 s por pedido, na cópia corrigida de `librqbit-tracker-comms`; passou disso, o pedido falha e o torrent segue com os outros trackers e meios. Tracker UDP responde em datagrama, que já tem tamanho máximo. Sem `.torrent` por URL.
 - **Superfície.** Nenhuma porta de controle: a API HTTP da librqbit não é compilada. A única porta aberta é a do protocolo.
 - **Segredos.** A v1 não guarda senha. URL de tracker pode trazer chave pessoal: nunca vai para log nem para a lista (a tela mostra só o host). Pasta de estado com permissão 0700 no Unix.
-- **Apagar.** "Remover apagando" só apaga os arquivos listados no torrent, dentro da pasta dele; a confirmação mostra a pasta e vem desmarcada.
+- **Apagar.** "Remover apagando" apaga só os arquivos do torrent, dentro do destino dele, e poupa o que já existia e não foi escolhido. A confirmação mostra a pasta, avisa quais arquivos ficam e vem desmarcada. O que não foi apagado aparece como erro.
 - **Testes.** `Rede::so_local`: escuta em `127.0.0.1`, porta anunciada explícita, DHT, LSD e UPnP desligados. Um teste falha se a suíte montar outra rede.
 - **Cadeia de dependências.** `Cargo.lock` no repositório, `--locked` em tudo, `cargo-deny` no CI para licença e alertas, `licencas-terceiros.md` gerado do `cargo metadata`.
 - **Privacidade do tráfego.** Sem criptografia de protocolo (MSE): fica nos limites conhecidos do README.
@@ -158,18 +228,26 @@ Dependências diretas, todas declaradas pela T1 em `[workspace.dependencies]`: `
 
 | Falha | Comportamento |
 |---|---|
-| Processo morto no meio | Ao abrir, a librqbit retoma pelo mapa de pedaços gravado; pedaço incompleto é baixado de novo. Provado no protótipo |
+| Processo morto no meio ou queda de energia | A marca de sessão ficou ligada: ao abrir, os `.bitv` são apagados e cada torrent é conferido por inteiro ("verificando"); pedaço que não chegou ao disco é baixado de novo. A retomada depois de `abort()` foi provada no protótipo; a conferência forçada é provada na T2 e na T4 |
 | `correnteza.json` ilegível | Carrega o `.bak`; se falhar, guarda como `.corrompido`, adota os torrents do motor parados e avisa. Nunca apaga |
-| `session.json` do motor ilegível | Readiciona pelo `.torrent` guardado e pela nossa intenção; os arquivos são conferidos de novo |
+| `session.json` do motor ilegível | Readiciona pela nossa cópia do `.torrent` e pela nossa intenção; os arquivos são conferidos de novo |
+| Nossa cópia do `.torrent` sumiu | Se o torrent está no motor, a cópia é regravada a partir dele. Se não está em lugar nenhum, o item fica "com erro" pedindo o `.torrent` de novo; a entrada não é apagada |
+| "Verificar de novo" com o destino indisponível, ou queda entre esquecer e adicionar | O item continua na lista como "com erro"; "Tentar de novo" readiciona pela nossa cópia |
+| Já existe arquivo com o mesmo nome no destino | Adicionar é recusado com a lista; só segue com a confirmação. Arquivo maior que o do torrent e destino de outro torrent são recusados sempre |
+| Não deu para apagar um arquivo | "Remover apagando" devolve a lista do que ficou, com o motivo; o torrent sai da lista |
+| Tracker devolve resposta gigante ou que não termina | Cortada em 1 MiB ou 30 s; o torrent segue com os outros meios |
 | Disco cheio, pasta sem permissão ou sumida | Torrent vai para "com erro" com a mensagem; "Retomar" tenta de novo. Os outros seguem |
-| Magnet sem pares | Fica "buscando metadados" até a pessoa cancelar; sobrevive a reabrir |
+| Magnet sem pares | Fica "buscando metadados" até a pessoa cancelar; sobrevive a reabrir, com a `Adicao` se veio do CLI |
+| Metadados do magnet chegam sem diálogo aberto | Com `Adicao` guardada, adiciona. Sem ela, fica "parado" com "Escolher pasta e arquivos" |
+| Pausar durante a conferência | A conferência para; o item mostra "parado" (ou "na fila", se foi a fila) e recomeça a conferir ao ser retomado |
+| Torrent sem pares no topo da fila | Ocupa a vaga; a linha mostra "sem pares" e o detalhe sugere mover ou pausar. Limite conhecido |
 | Porta ocupada | Sorteia outra, guarda e avisa na barra inferior |
 | Tracker fora do ar | O torrent segue com os outros meios; a contagem de pares mostra zero |
 | Segunda instância | App mostra "o Correnteza já está aberto" e sai; CLI sai com código 3 |
 | Fechar a janela | `fechar()` para a sessão e grava o estado, com prazo de 5 s |
 | Pasta escolhida some entre a prévia e o início | Erro na hora de adicionar, nada é gravado |
 
-Não coberto na v1: mover dados, aviso de espaço livre antes de começar e reparo automático de arquivo alterado por fora (a pessoa usa "Verificar de novo").
+Não coberto na v1: mover dados, aviso de espaço livre antes de começar, reparo automático de arquivo alterado por fora (a pessoa usa "Verificar de novo") e fila que pula torrent sem pares.
 
 ## Direção visual
 
@@ -211,9 +289,9 @@ Os valores finais e o contraste são de quem implementa: um teste calcula a raz�
 ### Telas e estados
 
 - **Lista:** vazia (instrução de abrir um `.torrent` ou colar um magnet, com os dois botões), com dados, com 10.000 itens, com nome longo (cortado no meio, completo na dica e no leitor de tela), filtrada sem resultado.
-- **Detalhe:** buscando metadados (com "Cancelar"), verificando, baixando, semeando, parado, na fila (com a posição), concluído (com "Abrir pasta"), com erro (motivo e "Tentar de novo").
-- **Adicionar:** prévia com nome, tamanho, pasta (campo e botão), árvore de arquivos com caixas e soma do escolhido, "adicionar parado", "no topo da fila"; erro de torrent recusado com o motivo; vários `.torrent` de uma vez.
-- **Remover:** confirmação com a pasta e a caixa "apagar também os arquivos", desmarcada.
+- **Detalhe:** buscando metadados (com "Cancelar"), aguardando escolha (com "Escolher pasta e arquivos"), verificando, baixando, baixando sem pares (com a dica de mover na fila ou pausar), semeando, parado, na fila (com a posição), concluído (com "Abrir pasta"), com erro (motivo e "Tentar de novo").
+- **Adicionar:** prévia com nome, tamanho, pasta (campo e botão) e a pasta final por extenso (`pasta/nome-do-torrent`), árvore de arquivos com caixas e soma do escolhido, "adicionar parado", "no topo da fila"; aviso de arquivos que já existem, com a lista e a caixa "usar os arquivos que já estão aqui", desmarcada; recusa sem saída quando o arquivo existente é maior ou o destino é de outro torrent; erro de torrent recusado com o motivo; vários `.torrent` de uma vez.
+- **Remover:** confirmação com a pasta e a caixa "apagar também os arquivos", desmarcada; ao marcar, a lista dos arquivos que já existiam e vão ficar.
 - **Ajustes:** pasta padrão, fila, limites, meta de ratio, rede (porta, DHT, LSD, UPnP, com "vale ao reabrir"), tema, reduzir movimento.
 
 Teclado: setas, Home, End e PageUp/PageDown andam na lista; Shift estende a seleção; Cmd/Ctrl+A seleciona tudo; Cmd/Ctrl+O abre `.torrent`; Cmd/Ctrl+V na lista cola magnet; Espaço pausa e retoma; Delete remove; Cmd/Ctrl+F filtra; Cmd/Ctrl+vírgula abre Ajustes; Esc fecha diálogo; Tab percorre tudo.
@@ -229,4 +307,4 @@ Leitor de tela: cada linha é um nó `Role::Row` com nome composto ("nome, estad
 
 ## Não medido no planejamento
 
-Janela real do `eframe` neste Mac, VoiceOver falando, comportamento com disco cheio, tracker hostil, dezenas de torrents ao mesmo tempo, compilação no Windows e no Linux. Cada item tem tarefa no plano (T1, T2, T6, T7 e T8).
+Janela real do `eframe` neste Mac, VoiceOver falando, comportamento com disco cheio, o ataque de tracker hostil (a leitura sem teto está no código; o ataque não foi executado), dezenas de torrents ao mesmo tempo, compilação no Windows e no Linux. Cada item tem tarefa no plano (T1, T2, T6, T7, T8 e T9).

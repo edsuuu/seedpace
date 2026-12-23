@@ -56,10 +56,10 @@ O que isso prova e o que ensinou:
 | Escolher arquivos e trocar depois | Sim, `only_files` e `update_only_files`. `total_bytes` passa a ser o dos escolhidos. O arquivo não escolhido é criado com 0 byte |
 | Pausar e retomar | Sim |
 | Limite | Global, trocado ao vivo. A média de 4 s deu 2,5 para 2 pedidos: há uma rajada de 1 s de cota no começo. Por torrent só na hora de adicionar: fora da v1 |
-| Ratio | `uploaded_bytes` existe; parar por ratio é nosso (pausar). O contador é da sessão: o acumulado entre sessões é nosso |
+| Ratio | `uploaded_bytes` existe; parar por ratio é nosso (pausar). O contador é só do período ativo: `stats()` devolve 0 quando o torrent não está `Live` e ele recomeça a cada retomada (`torrent_state/mod.rs:517` e `544`). Medido na revisão: 42.991.616 ativo, 0 depois de pausar, 0 depois de retomar. O acumulado, entre pausas e entre sessões, é nosso |
 | Estado por torrent | `Initializing`, `Live`, `Paused`, `Error`, mais `finished`. "Na fila" e "buscando metadados" são nossos |
 | Mapa de pedaços | Sim, inclusive pausado |
-| Retomada | Sim, com fechamento normal e com `abort()`. Guarda `session.json`, `<hash>.torrent` e `<hash>.bitv` |
+| Retomada | Sim, com fechamento normal e com `abort()`, casos em que o cache do sistema sobrevive. Guarda `session.json`, `<hash>.torrent` e `<hash>.bitv`. Queda de energia não está coberta: só o `.bitv` recebe `sync_all` (`bitv.rs:91`) e a reabertura confere uma amostra (`initializing.rs:100-131`). Medido na revisão: com o `.bitv` gravado e os últimos 2,5 MiB de um arquivo zerados, 10 de 10 reaberturas voltaram com `finished=true` |
 | Caminho com `..` | Recusado pelo motor |
 
 Armadilhas que o motor do produto precisa tratar:
@@ -67,9 +67,17 @@ Armadilhas que o motor do produto precisa tratar:
 1. **Porta anunciada em loopback.** Com escuta em `127.0.0.1` e `announce_port` vazio, o motor anuncia a porta 4240 ao tracker em vez da real. Nos testes, sempre preencher `announce_port`.
 2. **Pares iniciais não são gravados.** Depois de reabrir, quem acha os pares é o tracker, a DHT ou o LSD. Teste de retomada precisa do tracker local.
 3. **Magnet bloqueia.** `add_torrent` com magnet só volta quando acha os metadados. Sem par, espera para sempre: precisa de estado próprio e de cancelamento.
-4. **Sem teto em HTTP.** A resposta do tracker HTTP e o `.torrent` por URL são lidos com `response.bytes()`, sem limite. A v1 não aceita URL `http(s)` e mede o caso do tracker.
+4. **Sem teto em HTTP.** A resposta do tracker HTTP e o `.torrent` por URL são lidos com `response.bytes()`, sem limite, num cliente sem prazo (`librqbit-tracker-comms`, `tracker_comms.rs:293-297`; `session.rs:713-732`). A v1 não aceita URL `http(s)` e corrige o caso do tracker numa cópia local da crate. O ataque em si não foi executado.
 5. **Sem MSE, sem v2 puro, sem reconferência pública.** "Verificar de novo" é esquecer e adicionar de novo sobre os mesmos arquivos.
 6. **`C:` e nomes reservados do Windows** não são barrados pelo motor: a validação de caminho é nossa.
+
+Achadas na revisão do plano (23/12/2026), conferidas no código da 9.1.0; os números são da revisão:
+
+7. **`output_folder` não cria a subpasta do torrent** (`session.rs:1299-1304`). Um torrent de 3 arquivos em `Downloads` caiu solto na pasta, sem `album/`. O destino final é montado por nós.
+8. **`overwrite`.** Com `false`, adicionar sobre arquivo que existe falha com "File exists", o que impede semear o que já existe e verificar de novo. Com `true`, um `leia-me.txt` alheio de 3 MiB foi cortado para 1 MiB sem aviso (`set_len` em `initializing.rs:275`). A conferência do destino é nossa, antes.
+9. **`delete(id, true)` apaga todos os arquivos listados no torrent**, inclusive um `notas.txt` que já existia e não tinha sido escolhido, e só registra em log quando não consegue apagar (`session.rs:1752`). Apagar é nosso.
+10. **`delete` apaga também o `.torrent` e o `.bitv`** (`session_persistence/json.rs`): a pasta de estado ficou só com `session.json`. Quem precisa readicionar guarda a própria cópia.
+11. **`Initializing { paused: true }` tem dois sentidos.** Torrent adicionado parado está conferindo de verdade; torrent pausado durante a conferência parou de conferir e fica nesse estado até ser retomado (`torrent_state/mod.rs`, `start` e `pause`).
 
 ## Interface: egui 0.38.1 (`tela.rs`)
 
