@@ -9,7 +9,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         Arc,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
         mpsc,
     },
     thread::JoinHandle,
@@ -116,13 +116,18 @@ fn atender(escuta: &TcpListener, parar: &AtomicBool) {
     }
 }
 
-/// Tracker em 4259 que ataca quem pergunta: `/gigante` manda 256 MiB e o resto pinga bytes sem nunca terminar.
+/// Tracker em 4259 que ataca quem pergunta: `/gigante` manda 256 MiB, `/lixo` manda 1 MiB de listas sem fim,
+/// `/enxame` manda a cada pedido 170 mil endereços que ninguém viu, `/pressa` pede para ser chamado de novo
+/// já, e o resto pinga bytes sem nunca terminar.
 /// Só existe com o [`Tracker`] no ar, que é a trava das portas.
 pub struct TrackerHostil {
     parar: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
     /// Um por conexão, quando quem perguntou desliga.
     pub ataques: mpsc::Receiver<Ataque>,
+    /// Pedidos já recebidos, respondidos ou não.
+    pub pedidos: Arc<AtomicUsize>,
+    segurar: Arc<AtomicBool>,
 }
 
 #[derive(Debug)]
@@ -136,17 +141,24 @@ impl TrackerHostil {
     pub fn iniciar() -> Self {
         let escuta = TcpListener::bind(("127.0.0.1", PORTA_HOSTIL)).unwrap();
         let parar = Arc::new(AtomicBool::new(false));
+        let segurar = Arc::new(AtomicBool::new(false));
+        let pedidos = Arc::new(AtomicUsize::new(0));
         let (aviso, ataques) = mpsc::channel();
         let thread = std::thread::spawn({
-            let parar = parar.clone();
+            let (parar, segurar, pedidos) = (parar.clone(), segurar.clone(), pedidos.clone());
+            // Cada resposta do enxame traz endereços novos.
+            let vez = Arc::new(AtomicUsize::new(0));
             move || {
                 for conexao in escuta.incoming().flatten() {
                     if parar.load(Ordering::Relaxed) {
                         return;
                     }
                     let aviso = aviso.clone();
+                    let (segurar, pedidos, vez) = (segurar.clone(), pedidos.clone(), vez.clone());
                     // Quem ouve pode já ter visto o que queria.
-                    std::thread::spawn(move || aviso.send(atacar(conexao)).ok());
+                    std::thread::spawn(move || {
+                        aviso.send(atacar(conexao, &segurar, &pedidos, &vez)).ok()
+                    });
                 }
             }
         });
@@ -154,7 +166,18 @@ impl TrackerHostil {
             parar,
             thread: Some(thread),
             ataques,
+            pedidos,
+            segurar,
         }
+    }
+
+    /// Daqui em diante os pedidos chegam e ficam sem resposta, até [`Self::soltar`].
+    pub fn segurar(&self) {
+        self.segurar.store(true, Ordering::Relaxed);
+    }
+
+    pub fn soltar(&self) {
+        self.segurar.store(false, Ordering::Relaxed);
     }
 
     pub fn url(rota: &str) -> String {
@@ -172,31 +195,75 @@ impl Drop for TrackerHostil {
     }
 }
 
-fn atacar(mut conexao: TcpStream) -> Ataque {
+fn atacar(
+    mut conexao: TcpStream,
+    segurar: &AtomicBool,
+    pedidos: &AtomicUsize,
+    vez: &AtomicUsize,
+) -> Ataque {
     const GIGANTE: usize = 256 << 20;
-    let comeco = Instant::now();
     let mut pedido = [0; 4096];
     let lidos = conexao.read(&mut pedido).unwrap_or(0);
-    let gigante = pedido[..lidos].starts_with(b"GET /gigante");
-    let (cabecalho, bloco, pausa) = if gigante {
-        let cabecalho = format!("HTTP/1.1 200 OK\r\nContent-Length: {GIGANTE}\r\n\r\n");
-        (cabecalho, vec![b'0'; 64 << 10], Duration::ZERO)
-    } else {
-        let cabecalho = "HTTP/1.1 200 OK\r\n\r\n".to_owned();
-        (cabecalho, vec![b'0'], Duration::from_millis(200))
-    };
-    let mut enviados = 0;
-    let mut continua = conexao.write_all(cabecalho.as_bytes()).is_ok();
-    while continua && enviados < GIGANTE {
-        std::thread::sleep(pausa);
-        continua = conexao.write_all(&bloco).is_ok();
-        enviados += bloco.len();
+    let pedido = &pedido[..lidos];
+    pedidos.fetch_add(1, Ordering::Relaxed);
+    while segurar.load(Ordering::Relaxed) {
+        std::thread::sleep(Duration::from_millis(20));
     }
+    let comeco = Instant::now();
+    let gigante = pedido.starts_with(b"GET /gigante");
+    let inteiro = if pedido.starts_with(b"GET /lixo") {
+        Some(vec![b'l'; (1 << 20) - 1])
+    } else if pedido.starts_with(b"GET /pressa") {
+        Some(b"d8:intervali0e5:peers0:e".to_vec())
+    } else if pedido.starts_with(b"GET /enxame") {
+        Some(enxame(vez.fetch_add(1, Ordering::Relaxed)))
+    } else {
+        None
+    };
+    let enviados = if let Some(corpo) = inteiro {
+        let cabecalho = format!(
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            corpo.len()
+        );
+        conexao.write_all(cabecalho.as_bytes()).ok();
+        conexao.write_all(&corpo).ok();
+        corpo.len()
+    } else {
+        let (cabecalho, bloco, pausa) = if gigante {
+            let cabecalho = format!("HTTP/1.1 200 OK\r\nContent-Length: {GIGANTE}\r\n\r\n");
+            (cabecalho, vec![b'0'; 64 << 10], Duration::ZERO)
+        } else {
+            let cabecalho = "HTTP/1.1 200 OK\r\n\r\n".to_owned();
+            (cabecalho, vec![b'0'], Duration::from_millis(200))
+        };
+        let mut enviados = 0;
+        let mut continua = conexao.write_all(cabecalho.as_bytes()).is_ok();
+        while continua && enviados < GIGANTE {
+            std::thread::sleep(pausa);
+            continua = conexao.write_all(&bloco).is_ok();
+            enviados += bloco.len();
+        }
+        enviados
+    };
     Ataque {
         gigante,
         enviados,
         durou: comeco.elapsed(),
     }
+}
+
+/// Resposta válida, pouco abaixo de 1 MiB, com 170 mil endereços de `127.0.0.0/8` que não se repetem
+/// entre respostas. Nada sai desta máquina: a porta 4258 não tem ninguém, e `127.0.0.x` não é usado.
+fn enxame(vez: usize) -> Vec<u8> {
+    const POR_RESPOSTA: usize = 170_000;
+    let mut corpo = format!("d8:intervali1e5:peers{}:", POR_RESPOSTA * 6).into_bytes();
+    for i in 0..POR_RESPOSTA {
+        let n = 256 + (vez * POR_RESPOSTA + i) % 0x00FF_0000;
+        corpo.extend([127, (n >> 16) as u8, (n >> 8) as u8, n as u8]);
+        corpo.extend(4258u16.to_be_bytes());
+    }
+    corpo.push(b'e');
+    corpo
 }
 
 /// Roda o teste com o tracker no ar. O runtime morre antes do tracker, também em pânico,

@@ -102,6 +102,10 @@ impl Aberto {
         Self { processo, linhas }
     }
 
+    pub fn pid(&self) -> u32 {
+        self.processo.0.id()
+    }
+
     pub fn proximo(&self) -> Retrato {
         let linha = self.linhas.recv_timeout(PRAZO).unwrap();
         serde_json::from_str(&linha).unwrap_or_else(|erro| panic!("{erro}: {linha}"))
