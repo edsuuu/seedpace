@@ -230,6 +230,17 @@ pub fn copia_do_torrent(estado: &Path, id: Id) -> PathBuf {
     pasta_da_librqbit(estado).join(format!("{id}.torrent"))
 }
 
+/// Apaga o mapa de pedaços de um torrent só. Ver `apagar_mapas`.
+pub fn apagar_mapa(estado: &Path, id: Id) -> Result<(), Erro> {
+    let mapa = pasta_da_librqbit(estado).join(format!("{id}.bitv"));
+    match std::fs::remove_file(&mapa) {
+        Err(erro) if erro.kind() != ErrorKind::NotFound => {
+            Err(Erro::Disco(format!("{}: {erro}", mapa.display())))
+        }
+        _ => Ok(()),
+    }
+}
+
 /// Sem os mapas de pedaços, a librqbit confere cada arquivo por inteiro. Com eles, só uma amostra:
 /// pouco depois de uma queda, porque ela espera o disco gravar o mapa, mas não os dados.
 pub fn apagar_mapas(estado: &Path) -> Result<(), Erro> {

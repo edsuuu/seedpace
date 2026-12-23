@@ -128,6 +128,63 @@ fn pedido_guardado_que_o_destino_recusa_fica_com_erro_e_aceita_outra_pasta() {
     });
 }
 
+/// O magnet entrou antes, então ao reabrir ele vem antes do dono dos arquivos.
+#[test]
+fn magnet_recusado_por_destino_de_outro_continua_recusado_ao_reabrir() {
+    com_rede(|| async {
+        let mut cena = cenario().await;
+        let raiz = cena.destino.parent().unwrap().to_owned();
+        let pasta_final = cena.destino.join("fotos-da-serra");
+        let outra_origem = raiz.join("outra-origem/fotos-da-serra");
+        for (indice, arquivo) in cena.previa.arquivos.iter().enumerate() {
+            let caminho = outra_origem.join(&arquivo.caminho);
+            std::fs::create_dir_all(caminho.parent().unwrap()).unwrap();
+            std::fs::write(caminho, conteudo(90 + indice as u64, 150_000)).unwrap();
+        }
+        let outro = raiz.join("outro.torrent");
+        criar_torrent(&outra_origem, &outro).await;
+        let lido = cena.motor.previa(Fonte::Arquivo(outro.clone())).await;
+        let intruso = magnet(lido.unwrap().id);
+
+        let id = cena.previa.id;
+        let adicao = confirmando(&cena.destino);
+        let pedido = cena.motor.adicionar_magnet(intruso, adicao.clone());
+        let intruso = pedido.await.unwrap();
+        copiar(&cena.origem, &pasta_final);
+        cena.motor.adicionar(id, adicao).await.unwrap();
+        esperar_estado(&cena.motor, id, Estado::Semeando).await;
+        let semeador = semear(&raiz.join("semeador"), &outro, &raiz.join("outra-origem")).await;
+        esperar_estado(&cena.motor, intruso, Estado::ComErro).await;
+        let motivo = resumo(&cena.motor, intruso).erro;
+        assert!(motivo.as_ref().unwrap().contains(&id.to_string()));
+
+        // Na segunda volta o dono perdeu as duas cópias do `.torrent`: só o nome e a pasta dizem o que é dele.
+        for do_dono in [Estado::Semeando, Estado::ComErro] {
+            cena.motor.fechar().await.unwrap();
+            if do_dono == Estado::ComErro {
+                for pasta in ["torrents", "librqbit"] {
+                    let copia = cena.estado.join(pasta).join(format!("{id}.torrent"));
+                    std::fs::remove_file(copia).unwrap();
+                }
+            }
+            cena.motor = abrir(&cena.estado).await;
+            esperar_estado(&cena.motor, id, do_dono).await;
+            assert_eq!(resumo(&cena.motor, intruso).estado, Estado::ComErro);
+            if do_dono == Estado::Semeando {
+                assert_eq!(
+                    resumo(&cena.motor, intruso).erro,
+                    motivo,
+                    "aponta o arquivo"
+                );
+            }
+            assert!(cena.motor.retomar(intruso).await.is_err());
+            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+            assert_eq!(hashes(&pasta_final), hashes(&cena.origem));
+        }
+        semeador.fechar().await.unwrap();
+    });
+}
+
 #[test]
 fn cancelar_durante_a_busca_nao_deixa_nada() {
     com_rede(|| async {

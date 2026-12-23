@@ -173,6 +173,93 @@ fn verificar_com_a_pasta_sumida_fica_com_erro_e_retomar_recupera() {
     });
 }
 
+/// Completo e fechado direito, abriu "com erro" sem a pasta, e ela voltou com 100 KB zerados no meio.
+/// São 60 MB porque, com pouco, a amostra que a librqbit confere pega quase tudo e esconde a falha.
+async fn abriu_com_erro_e_a_pasta_voltou_estragada() -> Cenario {
+    let mut cena = cenario_de(20_000_000).await;
+    let id = cena.previa.id;
+    copiar(&cena.origem, &cena.destino.join("fotos-da-serra"));
+    let adicao = confirmando(&cena.destino);
+    cena.motor.adicionar(id, adicao).await.unwrap();
+    esperar_estado(&cena.motor, id, Estado::Semeando).await;
+    cena.motor.fechar().await.unwrap();
+
+    let guardada = cena.destino.with_file_name("guardada");
+    std::fs::rename(&cena.destino, &guardada).unwrap();
+    cena.motor = abrir(&cena.estado).await;
+    assert_eq!(resumo(&cena.motor, id).estado, Estado::ComErro);
+    std::fs::rename(&guardada, &cena.destino).unwrap();
+    let estragado = cena.destino.join("fotos-da-serra/trilha.raw");
+    let mut bytes = std::fs::read(&estragado).unwrap();
+    bytes[10_000_000..10_100_000].fill(0);
+    std::fs::write(&estragado, bytes).unwrap();
+    cena
+}
+
+async fn achou_o_estrago(cena: &Cenario) {
+    let id = cena.previa.id;
+    esperar(&cena.motor, id, "o fim da conferência", |retrato| {
+        matches!(
+            retrato.torrents[0].estado,
+            Estado::Semeando | Estado::Baixando
+        )
+    })
+    .await;
+    let conferido = resumo(&cena.motor, id);
+    assert_eq!(conferido.estado, Estado::Baixando);
+    assert!(conferido.baixado > 0 && conferido.baixado < cena.previa.total);
+}
+
+#[test]
+fn verificar_quem_abriu_com_erro_confere_cada_pedaco() {
+    com_rede(|| async {
+        let cena = abriu_com_erro_e_a_pasta_voltou_estragada().await;
+        cena.motor.verificar(cena.previa.id).await.unwrap();
+        achou_o_estrago(&cena).await;
+    });
+}
+
+#[test]
+fn retomar_quem_abriu_com_erro_confere_cada_pedaco() {
+    com_rede(|| async {
+        let cena = abriu_com_erro_e_a_pasta_voltou_estragada().await;
+        cena.motor.retomar(cena.previa.id).await.unwrap();
+        achou_o_estrago(&cena).await;
+    });
+}
+
+#[test]
+fn reabrir_depois_de_uma_abertura_com_erro_confere_cada_pedaco() {
+    com_rede(|| async {
+        let mut cena = abriu_com_erro_e_a_pasta_voltou_estragada().await;
+        cena.motor.fechar().await.unwrap();
+        cena.motor = abrir(&cena.estado).await;
+        achou_o_estrago(&cena).await;
+    });
+}
+
+#[test]
+fn remover_quem_abriu_com_erro_nao_deixa_rastro_e_adicionar_de_novo_confere_tudo() {
+    com_rede(|| async {
+        let cena = abriu_com_erro_e_a_pasta_voltou_estragada().await;
+        let id = cena.previa.id;
+        cena.motor.remover(id, false).await.unwrap();
+        // O `.torrent` pode trazer a chave pessoal do tracker.
+        for sobra in ["librqbit", "torrents"] {
+            let sobrou = hashes(&cena.estado.join(sobra))
+                .into_iter()
+                .any(|(nome, _)| nome.to_string_lossy().contains(&id.to_string()));
+            assert!(!sobrou, "sobrou arquivo do torrent em {sobra}");
+        }
+
+        let torrent = Fonte::Arquivo(cena.torrent.clone());
+        cena.motor.previa(torrent).await.unwrap();
+        let adicao = confirmando(&cena.destino);
+        cena.motor.adicionar(id, adicao).await.unwrap();
+        achou_o_estrago(&cena).await;
+    });
+}
+
 #[test]
 fn reabrir_com_a_pasta_sumida_nao_perde_o_torrent_nem_recria_a_pasta() {
     com_rede(|| async {

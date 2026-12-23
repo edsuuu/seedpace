@@ -569,6 +569,99 @@ fn pasta_sem_permissao_deixa_com_erro_sem_derrubar_os_outros() {
     });
 }
 
+/// A librqbit nunca aceitou o torrent: o que apareceu na pasta depois é da pessoa.
+#[cfg(unix)]
+#[test]
+fn tentar_de_novo_nao_escreve_em_arquivo_que_a_pessoa_pos_depois_sem_confirmar() {
+    com_rede(|| async {
+        let mut cena = cenario().await;
+        let raiz = cena.destino.parent().unwrap().to_owned();
+        let id = cena.previa.id;
+        let da_pessoa = cena.destino.join("fotos-da-serra/trilha.raw");
+        let sem_a_trilha = cena.previa.arquivos.iter();
+        let sem_a_trilha: Vec<_> = sem_a_trilha
+            .filter(|arquivo| arquivo.caminho != std::path::Path::new("trilha.raw"))
+            .map(|arquivo| arquivo.indice)
+            .collect();
+        let pedido = |usar_existentes| Adicao {
+            arquivos: Some(sem_a_trilha.clone()),
+            usar_existentes,
+            ..em(&cena.destino)
+        };
+        permitir(&cena.destino, 0o555);
+        assert!(cena.motor.adicionar(id, pedido(false)).await.is_err());
+        permitir(&cena.destino, 0o755);
+        std::fs::create_dir(cena.destino.join("fotos-da-serra")).unwrap();
+        std::fs::write(&da_pessoa, "da pessoa").unwrap();
+        let semeador = semear(&raiz.join("semeador"), &cena.torrent, &raiz.join("origem")).await;
+
+        let recusa = Err(Erro::DestinoOcupado {
+            existentes: vec![da_pessoa.clone()],
+        });
+        assert_eq!(cena.motor.retomar(id).await, recusa);
+        assert_eq!(cena.motor.verificar(id).await, recusa);
+        assert_eq!(cena.motor.adicionar(id, pedido(false)).await, recusa);
+        cena.motor.fechar().await.unwrap();
+        cena.motor = abrir(&cena.estado).await;
+        assert_eq!(resumo(&cena.motor, id).estado, Estado::ComErro);
+        assert_eq!(std::fs::read(&da_pessoa).unwrap(), b"da pessoa");
+
+        // O mesmo pedido com a confirmação segue, e o arquivo passa a contar como já existente.
+        cena.motor.adicionar(id, pedido(true)).await.unwrap();
+        esperar_estado(&cena.motor, id, Estado::Semeando).await;
+        cena.motor.remover(id, true).await.unwrap();
+        let ficaram = hashes(&cena.destino);
+        assert_eq!(ficaram.len(), 1);
+        assert!(da_pessoa.exists());
+        semeador.fechar().await.unwrap();
+    });
+}
+
+#[cfg(unix)]
+#[test]
+fn remover_apagando_poupa_arquivo_nao_confirmado_de_torrent_que_nunca_foi_aceito() {
+    com_rede(|| async {
+        let cena = cenario().await;
+        let id = cena.previa.id;
+        let pasta_final = cena.destino.join("fotos-da-serra");
+        permitir(&cena.destino, 0o555);
+        assert!(cena.motor.adicionar(id, em(&cena.destino)).await.is_err());
+        permitir(&cena.destino, 0o755);
+        std::fs::create_dir(&pasta_final).unwrap();
+        std::fs::write(pasta_final.join("trilha.raw"), "da pessoa").unwrap();
+        // Vazio pode ser sobra da librqbit: este sai.
+        std::fs::write(pasta_final.join("cachoeira.raw"), "").unwrap();
+        assert!(cena.motor.retomar(id).await.is_err());
+
+        cena.motor.remover(id, true).await.unwrap();
+
+        let ficou = std::fs::read(pasta_final.join("trilha.raw"));
+        assert_eq!(ficou.unwrap(), b"da pessoa");
+        assert_eq!(hashes(&pasta_final).len(), 1);
+    });
+}
+
+/// A tentativa que falhou no meio deixa arquivos vazios da própria librqbit: eles não pedem confirmação.
+#[cfg(unix)]
+#[test]
+fn sobra_vazia_da_tentativa_que_falhou_nao_impede_tentar_de_novo() {
+    com_rede(|| async {
+        let cena = cenario().await;
+        let id = cena.previa.id;
+        let presa = cena.destino.join("fotos-da-serra/dia 2");
+        std::fs::create_dir_all(&presa).unwrap();
+        permitir(&presa, 0o555);
+        let resultado = cena.motor.adicionar(id, em(&cena.destino)).await;
+        permitir(&presa, 0o755);
+        assert!(resultado.is_err());
+        let sobras = hashes(&cena.destino);
+        assert!(!sobras.is_empty(), "o cenário precisa deixar sobra");
+
+        cena.motor.retomar(id).await.unwrap();
+        esperar_estado(&cena.motor, id, Estado::Baixando).await;
+    });
+}
+
 /// Arquivo esparso de 16 GiB: a conferência demora o bastante para ser pega no meio, sem gastar disco.
 #[test]
 fn pausar_durante_a_conferencia_mostra_parado_e_retomar_volta_a_verificar() {

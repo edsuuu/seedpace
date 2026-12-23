@@ -9,19 +9,24 @@ use std::{
 
 use correnteza_nucleo::{ArquivoPrevia, Erro};
 
+/// Arquivo do torrent que já está no destino.
+pub struct Existente {
+    pub indice: usize,
+    pub vazio: bool,
+    caminho: PathBuf,
+}
+
 /// Vale para todos os arquivos do torrent, não só os escolhidos: a librqbit abre todos.
-/// Devolve os índices dos que já existem.
+/// Devolve os que já existem. Quem chama decide se eles precisam de confirmação.
 ///
 /// # Errors
-/// `CaminhoRecusado` se um link simbólico leva para fora de `pasta`, `ArquivoMaior` se algum seria cortado
-/// e `DestinoOcupado` se já existe arquivo e `usar_existentes` é falso.
+/// `CaminhoRecusado` se um link simbólico leva para fora de `pasta` e `ArquivoMaior` se algum seria cortado.
 pub fn conferir(
     pasta: &Path,
     destino: &Path,
     arquivos: &[ArquivoPrevia],
-    usar_existentes: bool,
-) -> Result<Vec<usize>, Erro> {
-    let (mut existentes, mut indices) = (Vec::new(), Vec::new());
+) -> Result<Vec<Existente>, Erro> {
+    let mut existentes = Vec::new();
     for arquivo in arquivos {
         let caminho = destino.join(&arquivo.caminho);
         recusar_link_para_fora(pasta, &caminho)?;
@@ -33,12 +38,25 @@ pub fn conferir(
         if dados.len() > arquivo.tamanho && dados.is_file() {
             return Err(Erro::ArquivoMaior { caminho });
         }
-        existentes.push(caminho);
-        indices.push(arquivo.indice);
+        existentes.push(Existente {
+            indice: arquivo.indice,
+            vazio: dados.len() == 0,
+            caminho,
+        });
     }
-    if existentes.is_empty() || usar_existentes {
-        return Ok(indices);
+    Ok(existentes)
+}
+
+/// # Errors
+/// `DestinoOcupado` se sobrou algum arquivo que a pessoa não confirmou.
+pub fn recusar_sem_confirmacao(existentes: Vec<Existente>) -> Result<(), Erro> {
+    if existentes.is_empty() {
+        return Ok(());
     }
+    let existentes = existentes
+        .into_iter()
+        .map(|existente| existente.caminho)
+        .collect();
     Err(Erro::DestinoOcupado { existentes })
 }
 

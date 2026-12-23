@@ -245,9 +245,13 @@ pub struct Cenario {
 }
 
 pub async fn cenario() -> Cenario {
+    cenario_de(100_000).await
+}
+
+pub async fn cenario_de(bytes_por_arquivo: usize) -> Cenario {
     let temporaria = pasta_temporaria();
     let raiz = temporaria.path();
-    let origem = gerar_arquivos(&raiz.join("origem"), "fotos-da-serra", 100_000);
+    let origem = gerar_arquivos(&raiz.join("origem"), "fotos-da-serra", bytes_por_arquivo);
     let torrent = raiz.join("fotos.torrent");
     criar_torrent(&origem, &torrent).await;
     let destino = raiz.join("destino");
@@ -270,6 +274,14 @@ pub fn em(pasta: &Path) -> Adicao {
     Adicao {
         pasta: pasta.to_owned(),
         ..Default::default()
+    }
+}
+
+/// Com a confirmação de que os arquivos que já estão lá são do torrent.
+pub fn confirmando(pasta: &Path) -> Adicao {
+    Adicao {
+        usar_existentes: true,
+        ..em(pasta)
     }
 }
 

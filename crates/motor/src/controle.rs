@@ -105,6 +105,11 @@ impl Item {
         Some(caminho::destino(pasta, previa))
     }
 
+    /// Onde caem todos os arquivos dele, conhecidos ou não: a subpasta do torrent ou o arquivo solto.
+    pub fn lugar(&self) -> Option<PathBuf> {
+        Some(self.registro.pasta.as_ref()?.join(&self.registro.nome))
+    }
+
     /// Caminho final de cada arquivo do torrent.
     pub fn caminhos(&self) -> Vec<PathBuf> {
         let (Some(previa), Some(destino)) = (&self.previa, self.destino()) else {

@@ -154,6 +154,12 @@ pub fn conflito<'a>(novos: &'a [PathBuf], ocupados: &[PathBuf]) -> Option<&'a Pa
         .map(PathBuf::as_path)
 }
 
+/// Se, para o disco, os dois são o mesmo lugar ou um fica dentro do outro.
+pub fn se_cruzam(um: &Path, outro: &Path) -> bool {
+    let (um, outro) = (PathBuf::from(chave(um)), PathBuf::from(chave(outro)));
+    um.starts_with(&outro) || outro.starts_with(&um)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -300,5 +306,20 @@ mod tests {
         let novos = [PathBuf::from("d/a/leia-me.txt")];
         let ocupados = [PathBuf::from("d/b/leia-me.txt")];
         assert_eq!(conflito(&novos, &ocupados), None);
+    }
+
+    #[test]
+    fn lugares_se_cruzam_quando_um_contem_o_outro_como_o_disco_ve() {
+        let casos = [
+            ("d/Fotos", "d/fotos", true),
+            ("d/fotos", "d/fotos/dia 1", true),
+            ("d/fotos/dia 1", "d/fotos", true),
+            ("d/fotos", "d/fotos-da-serra", false),
+            ("d/fotos", "e/fotos", false),
+        ];
+        for (um, outro, esperado) in casos {
+            let cruzam = se_cruzam(Path::new(um), Path::new(outro));
+            assert_eq!(cruzam, esperado, "{um} e {outro}");
+        }
     }
 }

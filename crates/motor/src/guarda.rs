@@ -144,14 +144,24 @@ impl Guarda {
         Ok(torrent)
     }
 
+    /// Apaga a nossa cópia e a da librqbit, que só apaga a dela se o torrent está na sessão.
     /// Uma cópia que sobra não atrapalha: só a lista diz quais torrents existem.
     pub fn apagar_torrent(&self, id: Id) {
-        let caminho = self.caminho_do_torrent(id);
-        if let Err(erro) = std::fs::remove_file(&caminho)
-            && erro.kind() != ErrorKind::NotFound
-        {
-            tracing::warn!(%id, %erro, "a cópia do .torrent não foi apagada");
+        for caminho in [
+            self.caminho_do_torrent(id),
+            rqbit::copia_do_torrent(&self.pasta, id),
+        ] {
+            if let Err(erro) = std::fs::remove_file(&caminho)
+                && erro.kind() != ErrorKind::NotFound
+            {
+                tracing::warn!(%id, %erro, "a cópia do .torrent não foi apagada");
+            }
         }
+    }
+
+    /// Obriga a librqbit a conferir cada pedaço na próxima vez que receber o torrent.
+    pub fn apagar_mapa(&self, id: Id) -> Result<(), Erro> {
+        rqbit::apagar_mapa(&self.pasta, id)
     }
 
     fn principal(&self) -> PathBuf {

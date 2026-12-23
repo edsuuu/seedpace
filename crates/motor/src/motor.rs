@@ -157,6 +157,7 @@ impl Motor {
     /// `NaoEncontrado` sem prévia; `Disco`, `DestinoDeOutro`, `CaminhoRecusado`, `ArquivoMaior` ou
     /// `DestinoOcupado` se o destino não serve. Em todos eles nada é gravado.
     /// Se o destino serve e a librqbit falha, o erro volta e o torrent fica na lista como "com erro".
+    /// Repetir o pedido com `usar_existentes` confirma os arquivos que apareceram depois da falha.
     pub async fn adicionar(&self, id: Id, adicao: Adicao) -> Result<(), Erro> {
         let _vez = self.interno.vez.lock().await;
         let resultado = self.interno.adicionar(id, &adicao).await;
@@ -210,7 +211,7 @@ impl Motor {
     }
 
     /// Tira da lista. Com `apagar_arquivos`, apaga só o que é do torrent: arquivo que já estava no
-    /// destino e não foi escolhido fica.
+    /// destino e não foi escolhido fica, e também o que espera a confirmação da pessoa.
     ///
     /// # Errors
     /// `NaoEncontrado`; `Disco` se a lista não pôde ser gravada, e aí nada muda; `NaoApagados` com o que
@@ -234,6 +235,7 @@ impl Motor {
         if let Some(punho) = &item.punho {
             interno.sessao.esquecer(punho).await;
         }
+        interno.apagar_mapa(id);
         trancar(&interno.guarda).apagar_torrent(id);
         interno.publicar();
         let restaram = if apagar_arquivos {
@@ -457,19 +459,23 @@ impl Interno {
             && registro.pasta.is_some()
         {
             conferir_repetido(registro, &previa, adicao)?;
-            return self.reaproveitar(id, lido.as_deref()).await;
+            return self
+                .reaproveitar(id, &previa, lido.as_deref(), adicao)
+                .await;
         }
 
         conferir_escolha(&previa, adicao.arquivos.as_deref())?;
         let pasta = destino::pasta_escolhida(&adicao.pasta)?;
         let pasta_final = caminho::destino(&pasta, &previa);
-        self.recusar_destino_de_outro(&previa, &pasta_final)?;
-        let ja_existiam = destino::conferir(
-            &pasta,
-            &pasta_final,
-            &previa.arquivos,
-            adicao.usar_existentes,
-        )?;
+        self.recusar_destino_de_outro(&previa, &pasta)?;
+        let existentes = destino::conferir(&pasta, &pasta_final, &previa.arquivos)?;
+        let ja_existiam = existentes
+            .iter()
+            .map(|existente| existente.indice)
+            .collect();
+        if !adicao.usar_existentes {
+            destino::recusar_sem_confirmacao(existentes)?;
+        }
 
         // Primeiro o registro: se o processo morrer durante a adição, o torrent continua na lista.
         if let Some(torrent) = &lido {
@@ -481,14 +487,42 @@ impl Interno {
     }
 
     /// O mesmo pedido de novo: nada a fazer, a não ser que o torrent esteja fora da librqbit.
-    async fn reaproveitar(&self, id: Id, lido: Option<&Torrent>) -> Result<(), Erro> {
+    async fn reaproveitar(
+        &self,
+        id: Id,
+        previa: &Previa,
+        lido: Option<&Torrent>,
+        adicao: &Adicao,
+    ) -> Result<(), Erro> {
         if self.com_item(id, |item| item.punho.is_some())? {
             return Ok(());
         }
         if let Some(torrent) = lido {
             trancar(&self.guarda).guardar_torrent(torrent)?;
         }
+        if adicao.usar_existentes {
+            self.confirmar_existentes(id, previa, &adicao.pasta)?;
+        }
         self.colocar(id).await
+    }
+
+    /// Enquanto a librqbit não aceitou o torrent, a confirmação vale também para o que apareceu depois.
+    fn confirmar_existentes(&self, id: Id, previa: &Previa, pasta: &Path) -> Result<(), Erro> {
+        let pasta = destino::pasta_escolhida(pasta)?;
+        let pasta_final = caminho::destino(&pasta, previa);
+        let mut existentes = destino::conferir(&pasta, &pasta_final, &previa.arquivos)?;
+        self.com_item(id, |item| {
+            let registro = &mut item.registro;
+            if registro.colocado {
+                return;
+            }
+            existentes.retain(|existente| e_da_pessoa(registro, existente.indice, existente.vazio));
+            registro
+                .ja_existiam
+                .extend(existentes.iter().map(|existente| existente.indice));
+        })?;
+        // Antes de a librqbit escrever: numa queda, "remover apagando" ainda sabe o que era da pessoa.
+        self.gravar()
     }
 
     /// Grava o pedido aceito. Se o disco falhar, a lista volta a ser o que era.
@@ -539,16 +573,24 @@ impl Interno {
         Err(erro)
     }
 
-    fn recusar_destino_de_outro(&self, previa: &Previa, destino: &Path) -> Result<(), Erro> {
+    fn recusar_destino_de_outro(&self, previa: &Previa, pasta: &Path) -> Result<(), Erro> {
+        let destino = caminho::destino(pasta, previa);
         let novos: Vec<_> = previa
             .arquivos
             .iter()
             .map(|arquivo| destino.join(&arquivo.caminho))
             .collect();
         for item in trancar(&self.itens).iter() {
-            if let Some(caminho) = caminho::conflito(&novos, &item.caminhos()) {
+            let ocupado = if item.previa().is_some() {
+                caminho::conflito(&novos, &item.caminhos()).map(Path::to_owned)
+            } else {
+                // Sem a cópia do `.torrent` não há lista de arquivos: o lugar inteiro é dele.
+                item.lugar()
+                    .filter(|lugar| caminho::se_cruzam(lugar, &pasta.join(&previa.nome)))
+            };
+            if let Some(caminho) = ocupado {
                 return Err(Erro::DestinoDeOutro {
-                    caminho: caminho.to_owned(),
+                    caminho,
                     de: item.registro.id,
                 });
             }
@@ -559,10 +601,21 @@ impl Interno {
     /// Põe na librqbit um torrent já registrado. A falha fica no item, que aparece "com erro".
     async fn colocar(&self, id: Id) -> Result<(), Erro> {
         let resultado = self.tentar_colocar(id).await;
+        if resultado.is_err() {
+            // O disco não está como ficou no último fechamento, e o mapa de pedaços vale só para aquele estado.
+            self.apagar_mapa(id);
+        }
         self.com_item(id, |item| {
             item.falha = resultado.as_ref().err().cloned();
         })?;
         resultado
+    }
+
+    /// Para quem não pode falhar por causa disto.
+    fn apagar_mapa(&self, id: Id) {
+        if let Err(erro) = trancar(&self.guarda).apagar_mapa(id) {
+            tracing::error!(%id, %erro, "o mapa de pedaços ficou; use \"Verificar de novo\"");
+        }
     }
 
     async fn tentar_colocar(&self, id: Id) -> Result<(), Erro> {
@@ -571,7 +624,8 @@ impl Interno {
             item.conhecer(torrent.previa.clone());
             item.registro.clone()
         })?;
-        let pasta = destino::pasta_escolhida(&registro.pasta.ok_or_else(falta_escolher)?)?;
+        let pasta = registro.pasta.as_deref().ok_or_else(falta_escolher)?;
+        let pasta = destino::pasta_escolhida(pasta)?;
         let pasta_final = caminho::destino(&pasta, &torrent.previa);
         if registro.colocado && !pasta_final.is_dir() {
             return Err(Erro::Disco(format!(
@@ -580,7 +634,9 @@ impl Interno {
             )));
         }
         // De novo, porque os arquivos podem ter mudado desde que o torrent entrou na lista.
-        destino::conferir(&pasta, &pasta_final, &torrent.previa.arquivos, true)?;
+        let mut existentes = destino::conferir(&pasta, &pasta_final, &torrent.previa.arquivos)?;
+        existentes.retain(|existente| e_da_pessoa(&registro, existente.indice, existente.vazio));
+        destino::recusar_sem_confirmacao(existentes)?;
         let punho = self
             .sessao
             .adicionar(&torrent, &pasta_final, registro.arquivos)
@@ -588,7 +644,14 @@ impl Interno {
         self.com_item(id, |item| {
             item.punho = Some(punho);
             item.registro.colocado = true;
-        })
+        })?;
+        // Já: numa queda antes da próxima gravação, o que foi baixado pareceria arquivo da pessoa.
+        if !registro.colocado
+            && let Err(erro) = self.gravar()
+        {
+            tracing::error!(%id, %erro, "o estado não foi gravado; nova tentativa em 30 s");
+        }
+        Ok(())
     }
 
     /// Esquece na librqbit e põe de novo, o que confere cada pedaço. O item não sai da lista.
@@ -604,6 +667,12 @@ impl Interno {
         if let Some(punho) = punho {
             self.sessao.esquecer(&punho).await;
         }
+        let apagado = trancar(&self.guarda).apagar_mapa(id);
+        if let Err(erro) = apagado {
+            // Com o mapa no lugar a conferência seria só uma amostra, e o resultado poderia ser falso.
+            self.com_item(id, |item| item.falha = Some(erro.clone()))?;
+            return Err(erro);
+        }
         self.colocar(id).await
     }
 
@@ -614,6 +683,14 @@ impl Interno {
             .map(|item| item.registro.id)
             .collect();
         let _vez = self.vez.lock().await;
+        // Todos antes do primeiro: quem volta pelo pedido guardado precisa saber de quem é cada arquivo.
+        for id in &ids {
+            let lido = trancar(&self.guarda).torrent(*id);
+            if let Ok(torrent) = lido {
+                self.com_item(*id, |item| item.conhecer(torrent.previa))
+                    .ok();
+            }
+        }
         for id in ids {
             if let Err(erro) = self.repor(id).await {
                 tracing::warn!(%id, %erro, "o torrent abriu com erro");
@@ -849,6 +926,12 @@ fn adotar(pasta_estado: &Path, guarda: &Guarda, torrents: &mut Vec<Registro>) {
     }
 }
 
+/// Depois que a librqbit aceitou o torrent, os arquivos são dele. Antes, arquivo que a pessoa não
+/// confirmou é dela, menos o vazio: a tentativa que falhou no meio deixa alguns, e não há o que perder.
+fn e_da_pessoa(registro: &Registro, indice: usize, vazio: bool) -> bool {
+    !registro.colocado && !vazio && !registro.ja_existiam.contains(&indice)
+}
+
 /// Devolve o que ficou, com o motivo. Magnet sem destino não tem o que apagar.
 fn apagar_do_disco(item: &Item) -> Vec<(PathBuf, String)> {
     let Some(pasta) = &item.registro.pasta else {
@@ -864,19 +947,20 @@ fn apagar_do_disco(item: &Item) -> Vec<(PathBuf, String)> {
         Err(erro) => return vec![(pasta_final, erro.to_string())],
     };
     let registro = &item.registro;
+    let pasta_final = caminho::destino(&pasta, previa);
     let do_torrent = previa.arquivos.iter().filter(|arquivo| {
+        let tem_conteudo = std::fs::metadata(pasta_final.join(&arquivo.caminho))
+            .is_ok_and(|dados| dados.len() > 0);
+        if e_da_pessoa(registro, arquivo.indice, !tem_conteudo) {
+            return false;
+        }
         let escolhido = registro
             .arquivos
             .as_ref()
             .is_none_or(|escolha| escolha.contains(&arquivo.indice));
         escolhido || !registro.ja_existiam.contains(&arquivo.indice)
     });
-    destino::apagar(
-        &pasta,
-        &caminho::destino(&pasta, previa),
-        do_torrent,
-        previa.raiz.is_none(),
-    )
+    destino::apagar(&pasta, &pasta_final, do_torrent, previa.raiz.is_none())
 }
 
 /// Só aceita o pedido que o item da lista já atende.
