@@ -7,5 +7,5 @@ mod motor;
 mod rqbit;
 
 pub use guarda::ultimo_retrato;
-pub use motor::{Motor, pasta_estado_padrao, previa_do_arquivo};
+pub use motor::{Motor, id_do_magnet, pasta_estado_padrao, previa_do_arquivo};
 pub use rqbit::criar;

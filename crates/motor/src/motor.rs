@@ -47,6 +47,14 @@ pub fn previa_do_arquivo(caminho: &Path) -> Result<Previa, Erro> {
     Ok(Torrent::ler(ler_com_teto(caminho)?, Regras::deste_sistema())?.previa)
 }
 
+/// O torrent que o magnet aponta, sem abrir nada: a janela pergunta antes de pôr na lista.
+///
+/// # Errors
+/// `TorrentInvalido` se não é um magnet com info hash v1.
+pub fn id_do_magnet(magnet: &str) -> Result<Id, Erro> {
+    Ok(Ima::ler(magnet)?.id)
+}
+
 pub struct Motor {
     interno: Arc<Interno>,
     laco: JoinHandle<()>,

@@ -42,8 +42,9 @@ impl Torrent {
     /// `CaminhoRecusado` se algum nome sai da pasta do torrent ou cai no mesmo arquivo de outro; `TorrentInvalido` para o resto.
     pub fn ler(bytes: Vec<u8>, regras: Regras) -> Result<Self, Erro> {
         let invalido = |motivo: &str| Erro::TorrentInvalido(motivo.to_owned());
+        // O texto da biblioteca é em inglês e fala do formato, não do que a pessoa fez.
         let meta = librqbit::torrent_from_bytes(&bytes)
-            .map_err(|erro| Erro::TorrentInvalido(erro.to_string()))?;
+            .map_err(|_| invalido("o arquivo não é um .torrent, ou está cortado ou estragado"))?;
         let id = Id(meta.info_hash.0);
         let mut vistos = HashSet::new();
         let trackers: Vec<_> = meta
@@ -122,7 +123,7 @@ impl Torrent {
         }
         let tamanho_pedaco = info.piece_length;
         info.validate()
-            .map_err(|erro| Erro::TorrentInvalido(erro.to_string()))?;
+            .map_err(|_| invalido("os nomes ou os tamanhos dentro dele não fazem sentido"))?;
 
         let ficha = Ficha {
             total_pedacos: (hashes / BYTES_POR_HASH) as u32,
@@ -202,8 +203,8 @@ impl Ima {
     /// `TorrentInvalido` se não é um magnet com info hash v1.
     pub fn ler(texto: &str) -> Result<Self, Erro> {
         let texto = sem_escolha_de_arquivos(texto);
-        let magnet =
-            Magnet::parse(&texto).map_err(|erro| Erro::TorrentInvalido(format!("{erro:#}")))?;
+        let magnet = Magnet::parse(&texto)
+            .map_err(|_| Erro::TorrentInvalido("o magnet está incompleto ou errado".to_owned()))?;
         let id = magnet.as_id20().ok_or_else(|| {
             Erro::TorrentInvalido("o magnet não traz info hash da versão 1".to_owned())
         })?;
