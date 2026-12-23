@@ -1,0 +1,44 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+exclude = ["terceiros"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97.1"
+license = "Apache-2.0"
+publish = false
+
+[workspace.dependencies]
+correnteza-nucleo = { path = "crates/nucleo" }
+correnteza-motor = { path = "crates/motor" }
+correnteza-tela = { path = "crates/tela" }
+
+librqbit = { version = "=9.1.0", default-features = false, features = ["rust-tls"] }
+tokio = { version = "=1.55.0", features = ["macros", "rt-multi-thread", "signal", "sync", "time"] }
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.157"
+tracing = "=0.1.45"
+tracing-subscriber = { version = "=0.3.24", features = ["env-filter"] }
+directories = "=6.0.0"
+clap = { version = "=4.6.10", features = ["derive"] }
+
+egui = { version = "=0.38.1", features = ["default_fonts"] }
+eframe = { version = "=0.38.1", default-features = false, features = ["accesskit", "clipboard", "wayland", "wgpu", "x11"] }
+rfd = "=0.18.0"
+image = { version = "=0.25.10", default-features = false, features = ["png"] }
+
+egui_kittest = { version = "=0.38.1", features = ["snapshot", "wgpu"] }
+sha2 = "=0.11.3"
+tempfile = "=3.27.0"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+unwrap_used = "warn"
+expect_used = "warn"
+
+[patch.crates-io]
+librqbit-tracker-comms = { path = "terceiros/librqbit-tracker-comms" }
