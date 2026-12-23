@@ -8,7 +8,8 @@ use std::{
 };
 
 use correnteza_nucleo::{
-    Adicao, Config, Detalhe, Erro, Estado as EstadoMostrado, Fonte, Id, Previa, Rede, Retrato,
+    Adicao, Config, Detalhe, Erro, Estado as EstadoMostrado, Fonte, Id, Previa, Rede, Resumo,
+    Retrato,
     caminho::{self, Regras},
     estado::{Intencao, Situacao},
     fila::{self, Acao},
@@ -36,6 +37,14 @@ pub fn pasta_estado_padrao() -> Result<PathBuf, Erro> {
     directories::ProjectDirs::from("", "", "Correnteza")
         .map(|pastas| pastas.data_dir().to_owned())
         .ok_or_else(|| Erro::Disco("não achei a pasta da pessoa; use --estado".to_owned()))
+}
+
+/// A prévia de um `.torrent` sem abrir o motor. Não escreve nada.
+///
+/// # Errors
+/// `Disco`, `TorrentInvalido` ou `CaminhoRecusado`.
+pub fn previa_do_arquivo(caminho: &Path) -> Result<Previa, Erro> {
+    Ok(Torrent::ler(ler_com_teto(caminho)?, Regras::deste_sistema())?.previa)
 }
 
 pub struct Motor {
@@ -499,17 +508,27 @@ impl Interno {
             .map(|(item, ordem)| item.resumir(ordem))
             .collect();
         let config = trancar(&self.ajustes).mostrada.clone();
+        let guarda = trancar(&self.guarda);
         self.retrato.send_if_modified(|atual| {
             if atual.serie > 0 && atual.torrents == torrents && atual.config == config {
                 return false;
             }
-            *atual = Arc::new(Retrato {
+            let situacoes =
+                |lista: &[Resumo]| -> Vec<_> { lista.iter().map(|t| (t.id, t.estado)).collect() };
+            let mudou_a_lista = situacoes(&atual.torrents) != situacoes(&torrents);
+            let novo = Retrato {
                 serie: atual.serie + 1,
                 descida: torrents.iter().map(|torrent| torrent.descida).sum(),
                 subida: torrents.iter().map(|torrent| torrent.subida).sum(),
                 torrents,
                 config,
-            });
+            };
+            // Lista e estados vão para o disco na hora, e antes de alguém ser avisado; progresso e
+            // velocidade, junto das gravações do estado.
+            if mudou_a_lista {
+                guarda.gravar_retrato(&novo);
+            }
+            *atual = Arc::new(novo);
             true
         });
     }
@@ -531,6 +550,23 @@ impl Interno {
             .iter()
             .map(|item| item.registro.clone())
             .collect();
+        let mut retrato = self.retrato.borrow().as_ref().clone();
+        if !sessao_aberta {
+            // Fechado, nada mais trafega.
+            (retrato.descida, retrato.subida) = (0, 0);
+            for torrent in &mut retrato.torrents {
+                (
+                    torrent.descida,
+                    torrent.subida,
+                    torrent.pares,
+                    torrent.resta,
+                ) = (0, 0, 0, None);
+            }
+        }
+        // Antes da primeira publicação o retrato está vazio e apagaria o gravado.
+        if retrato.serie > 0 {
+            guarda.gravar_retrato(&retrato);
+        }
         guarda.gravar(&Estado {
             sessao_aberta,
             config: trancar(&self.ajustes).guardada.clone(),
@@ -974,8 +1010,8 @@ impl Interno {
         laco.abort();
         for item in trancar(&self.itens).iter_mut() {
             item.busca = None;
-            item.resumir(0);
         }
+        self.publicar();
         // Já com os números finais: se o prazo estourar daqui em diante, só a marca fica para trás.
         let gravado = self.gravar();
         self.sessao.fechar().await;

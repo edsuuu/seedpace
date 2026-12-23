@@ -777,3 +777,25 @@ fn segunda_instancia_e_recusada_e_o_estado_fica_intacto() {
         assert_eq!(abrir(&cena.estado).await.retrato().torrents.len(), 1);
     });
 }
+
+#[test]
+fn o_ultimo_retrato_se_le_sem_abrir_o_motor() {
+    com_rede(|| async {
+        let cena = cenario().await;
+        assert_eq!(correnteza_motor::ultimo_retrato(&cena.estado), Ok(None));
+        let id = cena.previa.id;
+        cena.motor.adicionar(id, em(&cena.destino)).await.unwrap();
+        // Com o motor aberto, a lista já está lá: `ultimo_retrato` não pega a trava.
+        let aberto = correnteza_motor::ultimo_retrato(&cena.estado)
+            .unwrap()
+            .unwrap();
+        assert_eq!(aberto.torrents[0].id, id);
+        esperar_estado(&cena.motor, id, Estado::Baixando).await;
+        cena.motor.fechar().await.unwrap();
+        let fechado = correnteza_motor::ultimo_retrato(&cena.estado)
+            .unwrap()
+            .unwrap();
+        assert_eq!(fechado.torrents[0].estado, Estado::Baixando);
+        assert_eq!((fechado.descida, fechado.torrents[0].pares), (0, 0));
+    });
+}

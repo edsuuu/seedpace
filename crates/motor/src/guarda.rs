@@ -6,12 +6,29 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use correnteza_nucleo::{Adicao, Config, Erro, Id, caminho::Regras, estado::Intencao};
+use correnteza_nucleo::{Adicao, Config, Erro, Id, Retrato, caminho::Regras, estado::Intencao};
 use serde::{Deserialize, Serialize};
 
 use crate::rqbit::{self, Torrent};
 
 const MAX_TORRENT: u64 = 32 << 20;
+const RETRATO: &str = "retrato.json";
+
+/// O último retrato gravado em `pasta`, sem abrir o motor nem pegar a trava. `None` se nunca houve um.
+///
+/// # Errors
+/// `Disco` se o arquivo existe e não pode ser lido.
+pub fn ultimo_retrato(pasta: &Path) -> Result<Option<Retrato>, Erro> {
+    let caminho = pasta.join(RETRATO);
+    let bytes = match std::fs::read(&caminho) {
+        Ok(bytes) => bytes,
+        Err(erro) if erro.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(erro) => return Err(falha(&caminho, erro)),
+    };
+    serde_json::from_slice(&bytes)
+        .map(Some)
+        .map_err(|erro| Erro::Disco(format!("{}: {erro}", caminho.display())))
+}
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Estado {
@@ -112,6 +129,19 @@ impl Guarda {
         sincronizar_pasta(&self.pasta)?;
         self.ultimo = bytes;
         Ok(())
+    }
+
+    /// Cópia para `correnteza lista`. Não espera o disco: se estragar, o motor grava outra.
+    pub fn gravar_retrato(&self, retrato: &Retrato) {
+        let caminho = self.pasta.join(RETRATO);
+        let novo = caminho.with_added_extension("tmp");
+        let gravado = serde_json::to_vec(retrato)
+            .map_err(std::io::Error::from)
+            .and_then(|bytes| std::fs::write(&novo, bytes))
+            .and_then(|()| std::fs::rename(&novo, &caminho));
+        if let Err(erro) = gravado {
+            tracing::warn!(%erro, "o retrato não foi gravado");
+        }
     }
 
     pub fn guardar_torrent(&self, torrent: &Torrent) -> Result<(), Erro> {
