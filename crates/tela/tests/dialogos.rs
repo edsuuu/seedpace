@@ -9,7 +9,7 @@ use std::{
 
 use apoio::{Janela, abrir, detalhe, pedidos, previa, sessao, torrent};
 use correnteza_nucleo::{Adicao, Erro, Estado, Fonte, Id, Tema};
-use correnteza_tela::Pedido;
+use correnteza_tela::{JaExistiam, Pedido};
 use egui::{DroppedFile, Event, HoveredFile, Key, Modifiers, accesskit::Role};
 use egui_kittest::kittest::{NodeT, Queryable};
 
@@ -310,12 +310,47 @@ fn remover_apagando_mostra_o_que_fica_antes_de_deixar_confirmar() {
     let confirmar = janela.get_by_label("Remover e apagar");
     assert!(confirmar.accesskit_node().is_disabled());
 
-    janela.state_mut().ficam = Some(vec![PathBuf::from("Downloads/um/notas.txt")]);
+    janela.state_mut().ja_existiam = Some(JaExistiam {
+        saem: vec![],
+        ficam: vec![PathBuf::from("Downloads/um/notas.txt")],
+    });
     janela.run();
+    assert!(tem(&janela, "não foi escolhido e fica"));
     assert!(tem(&janela, "notas.txt"));
     janela.get_by_label("Remover e apagar").click();
     janela.run();
     assert_eq!(pedidos(&mut janela), [Pedido::Remover(id, true)]);
+}
+
+#[test]
+fn remover_apagando_avisa_o_que_ja_estava_na_pasta_e_tambem_sai() {
+    for (quantos, aviso) in [
+        (1, "1 arquivo que já estava na pasta também será apagado"),
+        (
+            3,
+            "3 arquivos que já estavam na pasta também serão apagados",
+        ),
+    ] {
+        let torrents = vec![torrent(1, "album", Estado::Semeando)];
+        let mut janela = abrir(torrents, Tema::Escuro, MINIMA, 1.0);
+        janela.key_press(Key::ArrowDown);
+        janela.key_press(Key::Delete);
+        janela.run();
+        janela.get_by_label("Apagar também os arquivos").click();
+        janela.run();
+        janela.state_mut().ja_existiam = Some(JaExistiam {
+            saem: (1..=quantos)
+                .map(|numero| PathBuf::from(format!("Downloads/album/meu-{numero}.txt")))
+                .collect(),
+            ficam: vec![],
+        });
+        janela.run();
+        assert!(tem(&janela, "Os arquivos deste torrent serão apagados"));
+        assert!(tem(&janela, aviso), "{aviso}");
+        assert!(tem(&janela, "meu-1.txt"));
+        assert!(!tem(&janela, "Correnteza baixou"));
+        assert!(!tem(&janela, "Os baixados"));
+    }
 }
 
 #[test]

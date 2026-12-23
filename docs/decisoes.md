@@ -242,7 +242,8 @@ Segunda revisão, os dois achados reproduzidos antes de corrigir:
 - **Adicionar e Ajustes só fecham por botão ou Esc.** Um clique fora não joga fora o que foi digitado.
 - **A pasta da pessoa aparece como `~`**, na tela e nas imagens.
 - **Painel de detalhe embaixo da lista, sempre presente quando ela tem itens**, para a lista não mudar de tamanho a cada seleção. Os dados ficam em duas colunas para caber em 960×600 sem rolar.
-- **Remover só libera o "Remover e apagar" depois que a lista do que fica chega.** Ela é calculada na ponte: o que já estava no destino e não foi escolhido.
+- **Remover só libera o "Remover e apagar" depois que a conferência do que já estava na pasta chega.** Ela é calculada na ponte: os escolhidos, que também são apagados, e os não escolhidos, que ficam.
+- **O diálogo avisa; o motor não mudou.** Arquivo que já existia e foi escolhido continua sendo apagado, porque é do torrent. A revisão da T5 mostrou que o texto antigo ("que o Correnteza baixou") mentia e a pessoa perdia os originais. Poupar tudo o que já existia mudaria o contrato do motor (T2). Cada lista mostra quatro linhas e rola com o mouse, com a contagem na frase.
 - **"Abrir pasta" de uma pasta com extensão só a mostra** (`open -R`): um torrent com uma pasta `x.app` seria executado.
 - **Uma ação por vez, na ordem pedida**, numa tarefa da ponte; a busca de metadados e o detalhe correm à parte.
 - **`--roteiro "passos"`** opera a própria janela (tecla, texto, colar, tema, tamanho, foto) para as evidências. `--fumaca` e `--print` são dois roteiros prontos. Entra por dentro do app, sem permissão de acessibilidade nem captura da tela. Nele a janela se desenha como focada, sem tomar o foco.
@@ -258,5 +259,6 @@ Segunda revisão, os dois achados reproduzidos antes de corrigir:
 - **Não testados:** Windows, Linux, rede pública.
 - **Numa execução, a primeira, uma janela passou de 90 s e o script desistiu.** Não se repetiu em 8 execuções completas nem em 25 ciclos de abrir e fechar com download em andamento. A causa não é conhecida; o script agora diz qual processo travou.
 - **A lista do que fica não prevê** arquivo que cresceu depois de baixado nem adição que falhou no meio. O motor não apaga nenhum dos dois.
+- **As listas de remover não rolam pelo teclado.** Acima de quatro arquivos, quem não usa mouse sabe o total pela frase, mas não lê os nomes restantes.
 - **No binário de debug o filme sai com poucos quadros**: numa execução, 5 em 2 s. O script grava 4 s e exige 5. Para o vídeo de demonstração, medir com `--release`, o que não foi feito.
 - **Seguem fora:** limite de arquivos abertos, trocar a porta sorteada quando está ocupada, fontes para chinês, japonês e coreano.

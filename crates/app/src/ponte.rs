@@ -1,14 +1,14 @@
 //! Liga a tela ao motor: cada pedido vira uma ação, e as respostas esperam o próximo quadro.
 
 use std::{
-    path::{Path, PathBuf},
+    path::Path,
     sync::{Arc, OnceLock, mpsc},
     time::Duration,
 };
 
 use correnteza_motor::{Motor, id_do_magnet};
 use correnteza_nucleo::{Detalhe, Erro, Fonte, Id, Previa, Retrato};
-use correnteza_tela::{Entrada, Pedido};
+use correnteza_tela::{Entrada, JaExistiam, Pedido};
 use eframe::egui::Context;
 use tokio::{
     runtime::Handle,
@@ -30,7 +30,7 @@ enum Evento {
     /// Com o número da busca: resposta de busca antiga não vale.
     Previa(u64, Result<Previa, Erro>),
     Resposta(Result<(), Erro>),
-    Ficam(Vec<PathBuf>),
+    JaExistiam(JaExistiam),
     Detalhe(Box<(Id, Detalhe)>),
     Aviso(String),
 }
@@ -73,7 +73,7 @@ pub struct Ponte {
     buscas: u64,
     previa: Option<Result<Previa, Erro>>,
     resposta: Option<Result<(), Erro>>,
-    ficam: Option<Vec<PathBuf>>,
+    ja_existiam: Option<JaExistiam>,
     detalhe: Option<(Id, Detalhe)>,
     avisos: Vec<String>,
 }
@@ -101,7 +101,7 @@ impl Ponte {
             buscas: 0,
             previa: None,
             resposta: None,
-            ficam: None,
+            ja_existiam: None,
             detalhe: None,
             avisos: Vec::new(),
         }
@@ -130,7 +130,7 @@ impl Ponte {
                 Evento::Previa(busca, previa) if busca == self.buscas => self.previa = Some(previa),
                 Evento::Previa(..) => {}
                 Evento::Resposta(resposta) => self.resposta = Some(resposta),
-                Evento::Ficam(ficam) => self.ficam = Some(ficam),
+                Evento::JaExistiam(ja_existiam) => self.ja_existiam = Some(ja_existiam),
                 Evento::Detalhe(detalhe) => self.detalhe = Some(*detalhe),
                 Evento::Aviso(aviso) => {
                     self.avisos.push(aviso);
@@ -147,7 +147,7 @@ impl Ponte {
             detalhe: self.detalhe.as_ref(),
             previa: self.previa.as_ref(),
             resposta: self.resposta.as_ref(),
-            ficam: self.ficam.as_deref(),
+            ja_existiam: self.ja_existiam.as_ref(),
             avisos: &self.avisos,
         }
     }
@@ -166,7 +166,7 @@ impl Ponte {
             pedido => {
                 match pedido {
                     Pedido::Adicionar(..) | Pedido::Configurar(_) => self.resposta = None,
-                    Pedido::ConferirRemocao(_) => self.ficam = None,
+                    Pedido::ConferirRemocao(_) => self.ja_existiam = None,
                     _ => {}
                 }
                 // O receptor só some depois de `fechar`.
@@ -279,8 +279,8 @@ async fn atender(motor: &Motor, pedido: Pedido, correio: &Correio) {
             return correio.mandar(Evento::Resposta(resposta));
         }
         Pedido::ConferirRemocao(ids) => {
-            let ficam = o_que_fica(motor, &ids).await;
-            return correio.mandar(Evento::Ficam(ficam));
+            let ja_existiam = o_que_ja_existia(motor, &ids).await;
+            return correio.mandar(Evento::JaExistiam(ja_existiam));
         }
         Pedido::Pausar(id) => (id, motor.pausar(id).await),
         Pedido::Retomar(id) => (id, motor.retomar(id).await),
@@ -316,25 +316,27 @@ fn nome(motor: &Motor, id: Id) -> String {
     torrent.map_or_else(|| id.to_string(), |torrent| torrent.nome.clone())
 }
 
-/// Os arquivos que "remover apagando" deixa: já estavam na pasta e não foram escolhidos.
+/// Dos arquivos que já estavam na pasta, "remover apagando" leva os escolhidos e deixa os outros.
 // ponytail: não prevê arquivo que cresceu depois de baixado nem adição que falhou no meio; o motor
 // não apaga nenhum dos dois e avisa o primeiro. Para listar antes, o motor teria de simular a remoção.
-async fn o_que_fica(motor: &Motor, ids: &[Id]) -> Vec<PathBuf> {
+async fn o_que_ja_existia(motor: &Motor, ids: &[Id]) -> JaExistiam {
     let retrato = motor.retrato();
-    let mut ficam = Vec::new();
+    let mut ja_existiam = JaExistiam::default();
     for torrent in retrato.torrents.iter().filter(|t| ids.contains(&t.id)) {
+        // Só falha se o torrent saiu da lista, e aí não há o que apagar.
         let Ok(detalhe) = motor.detalhe(torrent.id).await else {
             continue;
         };
-        ficam.extend(
-            detalhe
-                .arquivos
-                .iter()
-                .filter(|arquivo| arquivo.ja_existia && !arquivo.escolhido)
-                .map(|arquivo| torrent.pasta.join(&arquivo.caminho)),
-        );
+        for arquivo in detalhe.arquivos.iter().filter(|a| a.ja_existia) {
+            let lista = if arquivo.escolhido {
+                &mut ja_existiam.saem
+            } else {
+                &mut ja_existiam.ficam
+            };
+            lista.push(torrent.pasta.join(&arquivo.caminho));
+        }
     }
-    ficam
+    ja_existiam
 }
 
 /// Lê o detalhe do selecionado e só avisa a janela quando ele muda.
@@ -426,6 +428,9 @@ mod tests {
         fs::write(origem.join("b.bin"), vec![2; 40_000])?;
         // Já está no destino antes do torrent, e não vai ser escolhido.
         fs::write(destino.join("fotos/b.bin"), b"meu")?;
+        // Este também já estava, e vai ser escolhido: "remover apagando" o leva junto.
+        fs::write(origem.join("c.bin"), vec![3; 40_000])?;
+        fs::write(destino.join("fotos/c.bin"), vec![3; 40_000])?;
 
         let runtime = Runtime::new()?;
         let torrent = raiz.join("fotos.torrent");
@@ -441,16 +446,16 @@ mod tests {
         esperar(&mut ponte, "a prévia", |ponte| ponte.previa.is_some());
         let previa = ponte.previa.clone().ok_or("sem prévia")??;
         let id = previa.id;
-        let so_o_a = previa
+        let sem_o_b = previa
             .arquivos
             .iter()
-            .filter(|arquivo| arquivo.caminho == Path::new("a.bin"))
+            .filter(|arquivo| arquivo.caminho != Path::new("b.bin"))
             .map(|arquivo| arquivo.indice)
             .collect();
 
         let adicao = Adicao {
             pasta: destino.clone(),
-            arquivos: Some(so_o_a),
+            arquivos: Some(sem_o_b),
             parado: true,
             usar_existentes: true,
             ..Adicao::default()
@@ -463,8 +468,17 @@ mod tests {
         esperar(&mut ponte, "o detalhe", |ponte| ponte.detalhe.is_some());
 
         ponte.pedir(Pedido::ConferirRemocao(vec![id]));
-        esperar(&mut ponte, "o que fica", |ponte| ponte.ficam.is_some());
-        assert_eq!(ponte.ficam, Some(vec![destino.join("fotos").join("b.bin")]));
+        esperar(&mut ponte, "o que já existia", |ponte| {
+            ponte.ja_existiam.is_some()
+        });
+        let no_destino = |nome: &str| vec![destino.join("fotos").join(nome)];
+        assert_eq!(
+            ponte.ja_existiam,
+            Some(JaExistiam {
+                saem: no_destino("c.bin"),
+                ficam: no_destino("b.bin"),
+            })
+        );
 
         ponte.pedir(Pedido::Remover(id, true));
         esperar(&mut ponte, "sair da lista", |ponte| {
@@ -493,6 +507,8 @@ mod tests {
 
         runtime.block_on(ponte.fechar())?;
         assert_eq!(fs::read(destino.join("fotos/b.bin"))?, b"meu");
+        // O aviso diz a verdade: o que estava em `saem` saiu.
+        assert!(!destino.join("fotos/c.bin").exists());
         Ok(())
     }
 }

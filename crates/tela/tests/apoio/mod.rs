@@ -7,7 +7,7 @@ use correnteza_nucleo::{
     ArquivoDetalhe, ArquivoPrevia, Config, Detalhe, Erro, Estado, Id, Previa, Rede, Resumo,
     Retrato, Tema,
 };
-use correnteza_tela::{Entrada, Pedido, Tela, canal::CELULAS};
+use correnteza_tela::{Entrada, JaExistiam, Pedido, Tela, canal::CELULAS};
 use egui::{UiBuilder, accesskit::Role};
 use egui_kittest::{
     Harness,
@@ -20,7 +20,7 @@ pub struct Caso {
     pub detalhe: Option<(Id, Detalhe)>,
     pub previa: Option<Result<Previa, Erro>>,
     pub resposta: Option<Result<(), Erro>>,
-    pub ficam: Option<Vec<PathBuf>>,
+    pub ja_existiam: Option<JaExistiam>,
     pub avisos: Vec<String>,
     /// Tudo que a tela pediu desde a última leitura.
     pub pedidos: Vec<Pedido>,
@@ -254,7 +254,7 @@ pub fn abrir(torrents: Vec<Resumo>, tema: Tema, tamanho: [f32; 2], escala: f32) 
         detalhe: None,
         previa: None,
         resposta: None,
-        ficam: None,
+        ja_existiam: None,
         avisos: vec![],
         pedidos: vec![],
     };
@@ -268,7 +268,7 @@ pub fn abrir(torrents: Vec<Resumo>, tema: Tema, tamanho: [f32; 2], escala: f32) 
                     detalhe: caso.detalhe.as_ref(),
                     previa: caso.previa.as_ref(),
                     resposta: caso.resposta.as_ref(),
-                    ficam: caso.ficam.as_deref(),
+                    ja_existiam: caso.ja_existiam.as_ref(),
                     avisos: &caso.avisos,
                 };
                 // O kittest deixa uma margem em volta; a janela de verdade não tem.

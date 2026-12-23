@@ -132,17 +132,13 @@ for tema in escuro claro; do
 done
 janela "$casa" "$lista"
 
-# Remover apagando: dos três que já estavam na pasta, só um é escolhido, e a lista diz os dois que ficam.
+# Remover apagando: os três já estavam na pasta. Os dois escolhidos também saem, o outro fica.
 casa=$(nova_casa remover)
 cp -R "$pasta/origem/fotos-da-serra" "$casa/Downloads/"
-cli "$casa" baixar "$pasta/fotos-da-serra.torrent" --so 0 --usar-existentes --sair-ao-concluir > /dev/null
+cli "$casa" baixar "$pasta/fotos-da-serra.torrent" --so 0,1 --usar-existentes --sair-ao-concluir > /dev/null
 # Do "Cancelar", Shift+Tab duas vezes chega em "Apagar também os arquivos".
-remover="espera 1.5;"
-for tema in escuro claro; do
-    remover="${remover}tema $tema;tecla ArrowDown;tecla Delete;espera 0.4;tecla shift+Tab;tecla shift+Tab;tecla Space;espera 0.6;"
-    remover="${remover}foto $imagens/janela-remover-$tema-1280x800.png;tecla Escape;espera 0.3;"
-done
-janela "$casa" "$remover"
+remover="espera 1.5;tecla ArrowDown;tecla Delete;espera 0.4;tecla shift+Tab;tecla shift+Tab;tecla Space;espera 0.6;"
+janela "$casa" "$remover$(fotos remover 960x600 1280x800 1440x900)"
 
 # Adicionar: a prévia com a pasta final e os arquivos.
 casa=$(nova_casa adicionar)

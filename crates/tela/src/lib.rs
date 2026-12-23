@@ -37,9 +37,18 @@ pub struct Entrada<'a> {
     pub previa: Option<&'a Result<Previa, Erro>>,
     /// Resposta do último `Pedido::Adicionar` ou `Pedido::Configurar`. `None` enquanto não chega.
     pub resposta: Option<&'a Result<(), Erro>>,
-    /// Resposta do último `Pedido::ConferirRemocao`: o que "remover apagando" deixa no disco.
-    pub ficam: Option<&'a [PathBuf]>,
+    /// Resposta do último `Pedido::ConferirRemocao`. `None` enquanto não chega.
+    pub ja_existiam: Option<&'a JaExistiam>,
     pub avisos: &'a [String],
+}
+
+/// Arquivos dos torrents a remover que já estavam na pasta, pelo que "remover apagando" faz com eles.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct JaExistiam {
+    /// Escolhidos: são apagados junto com o resto.
+    pub saem: Vec<PathBuf>,
+    /// Fora da escolha: continuam no disco.
+    pub ficam: Vec<PathBuf>,
 }
 
 /// O que a pessoa pediu. Quem atende é o `app`.

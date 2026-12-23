@@ -192,7 +192,8 @@ pub struct ArquivoDetalhe {
     pub tamanho: u64,
     pub baixado: u64,
     pub escolhido: bool,
-    /// Já estava no destino antes de adicionar. Fora da escolha, "remover apagando" não toca nele.
+    /// Já estava no destino antes de adicionar. "Remover apagando" o leva se estiver escolhido e não
+    /// toca nele se estiver fora da escolha.
     pub ja_existia: bool,
 }
 

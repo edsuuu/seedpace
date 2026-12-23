@@ -9,6 +9,7 @@ use std::path::PathBuf;
 
 use apoio::{Janela, abrir, detalhe, muitos, previa, sessao};
 use correnteza_nucleo::{ArquivoPrevia, Erro, Estado, Fonte, Resumo, Tema};
+use correnteza_tela::JaExistiam;
 use egui::{Event, Key, Modifiers, accesskit::Role};
 use egui_kittest::kittest::Queryable;
 use egui_kittest::{SnapshotOptions, SnapshotResults};
@@ -267,11 +268,17 @@ fn remover_apagando() {
         janela.key_press(Key::Delete);
         janela.run();
         janela.get_by_label("Apagar também os arquivos").click();
-        janela.state_mut().ficam = Some(
+        let nove = |nome: &str| {
             (1..=9)
-                .map(|numero| PathBuf::from(format!("Downloads/fotos-da-serra/notas-{numero}.txt")))
-                .collect(),
-        );
+                .map(|numero| {
+                    PathBuf::from(format!("Downloads/fotos-da-serra/{nome}-{numero}.txt"))
+                })
+                .collect()
+        };
+        janela.state_mut().ja_existiam = Some(JaExistiam {
+            saem: nove("roteiro"),
+            ficam: nove("notas"),
+        });
     });
 }
 

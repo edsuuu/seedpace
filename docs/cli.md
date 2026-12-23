@@ -17,7 +17,7 @@ cargo build --release --locked -p correnteza-cli   # gera target/release/corrent
 | `correnteza pausar <id>` | pausa |
 | `correnteza retomar <id>` | retoma, ou tenta de novo o que está com erro |
 | `correnteza verificar <id>` | confere cada pedaço no disco e espera terminar |
-| `correnteza remover <id> [--apagar-arquivos]` | tira da lista e, se pedido, apaga os arquivos do torrent |
+| `correnteza remover <id> [--apagar-arquivos]` | tira da lista e, se pedido, apaga os arquivos do torrent, inclusive os escolhidos que já estavam na pasta |
 | `correnteza fila <id> <posição>` | muda o lugar na fila; 1 é o topo |
 | `correnteza limite [--descida N] [--subida N]` | mostra ou muda os limites globais; `500K`, `2M`; 0 tira o limite; o menor é 16 KiB/s |
 | `correnteza criar <caminho> --tracker URL -o arquivo.torrent` | cria um `.torrent` |

@@ -10,7 +10,7 @@ use egui::{
 };
 
 use crate::{
-    Entrada, Pedido, Tela,
+    Entrada, JaExistiam, Pedido, Tela,
     arvore::{Arvore, LINHA},
     caminhos::{curto, por_extenso},
     componentes::{self, Peso, botao, caixa, entrada},
@@ -336,11 +336,11 @@ impl Tela {
         if marcou && *apagar {
             pedidos.push(Pedido::ConferirRemocao(ids.clone()));
         }
-        // No quadro do clique, `ficam` ainda é a resposta de antes.
-        let ficam = entrada.ficam.filter(|_| !marcou);
+        // No quadro do clique, `ja_existiam` ainda é a resposta de antes.
+        let ja_existiam = entrada.ja_existiam.filter(|_| !marcou);
         if *apagar {
             ui.add_space(8.0);
-            mostrar_o_que_fica(ui, tokens, casa, ficam);
+            avisar_do_apagar(ui, tokens, casa, ja_existiam);
         }
         ui.add_space(24.0);
         let confirmar = if *apagar {
@@ -348,8 +348,8 @@ impl Tela {
         } else {
             "Remover"
         };
-        // Apagar só depois de a pessoa poder ver o que fica.
-        let pronto = !*apagar || ficam.is_some();
+        // Apagar só depois de a pessoa poder ver o que sai e o que fica.
+        let pronto = !*apagar || ja_existiam.is_some();
         let (remover, cancelar) = rodape_do_dialogo(ui, tokens, icones::REMOVER, confirmar, pronto);
         if remover {
             self.recado = None;
@@ -359,40 +359,53 @@ impl Tela {
     }
 }
 
-fn mostrar_o_que_fica(
+fn avisar_do_apagar(
     ui: &mut Ui,
     tokens: &Tokens,
     casa: Option<&Path>,
-    ficam: Option<&[PathBuf]>,
+    ja_existiam: Option<&JaExistiam>,
 ) {
-    let Some(ficam) = ficam else {
-        ui.label(RichText::new("Conferindo o que fica…").color(tokens.texto_2));
+    let Some(JaExistiam { saem, ficam }) = ja_existiam else {
+        ui.label(RichText::new("Conferindo os arquivos da pasta…").color(tokens.texto_2));
         return;
     };
-    let explicacao = match ficam.len() {
-        0 => "Os arquivos que o Correnteza baixou serão apagados do disco. Não dá para desfazer."
-            .to_owned(),
-        quantos => {
-            let ficam = if quantos == 1 {
-                "1 arquivo já estava na pasta, não foi escolhido e fica:".to_owned()
-            } else {
-                format!("{quantos} arquivos já estavam na pasta, não foram escolhidos e ficam:")
-            };
-            format!("Os baixados serão apagados do disco e não dá para desfazer. {ficam}")
-        }
-    };
-    ui.label(RichText::new(explicacao).color(tokens.verificando));
-    if ficam.is_empty() {
+    let aviso = "Os arquivos deste torrent serão apagados do disco. Não dá para desfazer.";
+    ui.label(RichText::new(aviso).color(tokens.verificando));
+    let frases = [
+        "arquivo que já estava na pasta também será apagado",
+        "arquivos que já estavam na pasta também serão apagados",
+    ];
+    listar(ui, tokens, casa, saem, frases, tokens.erro);
+    let frases = [
+        "arquivo que já estava na pasta não foi escolhido e fica",
+        "arquivos que já estavam na pasta não foram escolhidos e ficam",
+    ];
+    listar(ui, tokens, casa, ficam, frases, tokens.texto_2);
+}
+
+/// A contagem com a frase e os caminhos. Nada se a lista for vazia.
+fn listar(
+    ui: &mut Ui,
+    tokens: &Tokens,
+    casa: Option<&Path>,
+    arquivos: &[PathBuf],
+    [um, varios]: [&str; 2],
+    cor: egui::Color32,
+) {
+    if arquivos.is_empty() {
         return;
     }
-    ui.add_space(6.0);
-    // Altura em linhas inteiras: nada aparece pela metade.
+    let frase = if arquivos.len() == 1 { um } else { varios };
+    ui.add_space(8.0);
+    ui.label(RichText::new(format!("{} {frase}:", arquivos.len())).color(cor));
+    ui.add_space(4.0);
+    // Altura em linhas inteiras: nada aparece pela metade. Quatro, para as duas listas caberem.
     ScrollArea::vertical()
-        .id_salt("ficam")
-        .max_height(5.0 * 18.0)
+        .id_salt(um)
+        .max_height(4.0 * 18.0)
         .auto_shrink([false, true])
-        .show_rows(ui, 18.0, ficam.len(), |ui, visiveis| {
-            for arquivo in &ficam[visiveis] {
+        .show_rows(ui, 18.0, arquivos.len(), |ui, visiveis| {
+            for arquivo in &arquivos[visiveis] {
                 ui.allocate_ui(Vec2::new(ui.available_width(), 18.0), |ui| {
                     ui.set_height(18.0);
                     linha_cortada(ui, &curto(casa, arquivo), tema::numero(), tokens.texto);
