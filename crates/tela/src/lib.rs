@@ -1,24 +1,30 @@
 //! Interface do Correnteza: função do [`Retrato`] que devolve [`Pedido`]s.
 
+mod arvore;
+mod caminhos;
 pub mod canal;
 pub mod componentes;
+mod detalhe;
+mod dialogos;
 pub mod icones;
 mod lista;
 pub mod tema;
 
-use std::path::PathBuf;
+use std::{collections::VecDeque, path::PathBuf};
 
 use correnteza_nucleo::{
     Adicao, Config, Detalhe, Erro, Estado, Fonte, Id, Previa, Resumo, Retrato, Tema, formato,
 };
 use egui::{
-    Align, Event, FocusDirection, Frame, Key, Layout, Modal, Modifiers, Panel, RichText,
-    ScrollArea, Sense, Ui, UiBuilder, UiKind, Vec2, ViewportCommand, WidgetInfo, accesskit::Role,
+    Align, Event, FocusDirection, Frame, Key, LayerId, Layout, Modifiers, Order, Panel, RichText,
+    ScrollArea, Sense, Ui, UiBuilder, Vec2, ViewportCommand, WidgetInfo, accesskit::Role,
     containers::scroll_area,
 };
 
 use canal::Canais;
-use componentes::{Peso, aba, aviso, botao, caixa, campo};
+use componentes::{Peso, aba, aviso, botao, campo};
+use detalhe::Painel;
+use dialogos::{Ajustes, Dialogo};
 use lista::{Linha, Ordem, Selecao};
 use tema::{ALTURA, Tokens};
 
@@ -26,11 +32,13 @@ use tema::{ALTURA, Tokens};
 pub struct Entrada<'a> {
     pub retrato: &'a Retrato,
     /// Do torrent pedido por `Pedido::Detalhar`.
-    pub detalhe: Option<&'a Detalhe>,
-    /// Resposta do último `Pedido::Previa`.
+    pub detalhe: Option<&'a (Id, Detalhe)>,
+    /// Resposta do último `Pedido::Previa`. `None` enquanto não chega.
     pub previa: Option<&'a Result<Previa, Erro>>,
-    /// Erro do último `Pedido::Adicionar`.
-    pub recusa: Option<&'a Erro>,
+    /// Resposta do último `Pedido::Adicionar` ou `Pedido::Configurar`. `None` enquanto não chega.
+    pub resposta: Option<&'a Result<(), Erro>>,
+    /// Resposta do último `Pedido::ConferirRemocao`: o que "remover apagando" deixa no disco.
+    pub ficam: Option<&'a [PathBuf]>,
     pub avisos: &'a [String],
 }
 
@@ -38,11 +46,15 @@ pub struct Entrada<'a> {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Pedido {
     Previa(Fonte),
+    /// A pessoa cancelou o que pediu em `Previa`: um magnet novo sai da lista.
+    Desistir(Fonte),
     Adicionar(Id, Adicao),
     Pausar(Id),
     Retomar(Id),
     /// Verdadeiro apaga também os arquivos.
     Remover(Id, bool),
+    ConferirRemocao(Vec<Id>),
+    LimparAvisos,
     EscolherArquivos(Id, Vec<usize>),
     Verificar(Id),
     MoverNaFila(Id, u32),
@@ -56,6 +68,8 @@ pub enum Pedido {
 /// Só o que é da interface: seleção, ordenação, filtro e diálogo aberto.
 #[derive(Debug, Default)]
 pub struct Tela {
+    /// Pasta da pessoa, mostrada e aceita como `~`.
+    pub casa: Option<PathBuf>,
     fontes_prontas: bool,
     /// Tema e "reduzir movimento" já aplicados ao egui.
     vestida: Option<(Tema, bool)>,
@@ -69,15 +83,18 @@ pub struct Tela {
     dialogo: Option<Dialogo>,
     /// O diálogo fechou e o foco ainda não voltou para a lista.
     dialogo_fechou: bool,
+    tamanho_do_dialogo: Vec2,
     /// Recado da própria tela, até a próxima ação.
     recado: Option<String>,
-}
-
-#[derive(Debug)]
-enum Dialogo {
-    Remover,
-    /// Cópia do que a pessoa já mudou, enquanto o motor não publica.
-    Ajustes(Config),
+    /// Torrents à espera do diálogo de adicionar, um de cada vez.
+    fila: VecDeque<Fonte>,
+    /// Qual está aberto e quantos vieram juntos.
+    lote: (usize, usize),
+    /// A última pasta escolhida vale para o próximo.
+    pasta_usada: Option<String>,
+    /// O último `Pedido::Detalhar`.
+    detalhado: Option<Id>,
+    detalhe: Painel,
 }
 
 /// Lista filtrada e ordenada. Só é refeita quando a chave muda: ordenar 10.000 nomes a cada
@@ -98,6 +115,9 @@ struct Rolagem {
     /// Linha que o teclado levou para fora da vista.
     mostrar: Option<usize>,
 }
+
+/// Abaixo disto o painel de detalhe não cabe junto com a lista.
+const JANELA_BAIXA: f32 = 420.0;
 
 /// Abaixo disto a lateral mostra só ícone e conta, para o nome do torrent caber.
 const JANELA_LARGA: f32 = 1100.0;
@@ -133,9 +153,29 @@ fn pode_retomar(torrent: &Resumo) -> bool {
 }
 
 impl Tela {
+    /// Põe na fila do diálogo de adicionar: arquivos escolhidos, soltos, colados ou passados ao abrir.
+    pub fn abrir(&mut self, fontes: impl IntoIterator<Item = Fonte>) {
+        for fonte in fontes {
+            if !self.fila.contains(&fonte) {
+                self.fila.push_back(fonte);
+                self.lote.1 += 1;
+            }
+        }
+    }
+
+    /// A resposta de `Pedido::EscolherPasta`.
+    pub fn escolher_pasta(&mut self, pasta: PathBuf) {
+        let pasta = caminhos::curto(self.casa.as_deref(), &pasta);
+        match &mut self.dialogo {
+            Some(Dialogo::Adicionar(dialogo)) => dialogo.escolher_pasta(pasta),
+            Some(Dialogo::Ajustes(dialogo)) => dialogo.escolher_pasta(pasta),
+            _ => {}
+        }
+    }
+
     pub fn desenhar(&mut self, ui: &mut Ui, entrada: &Entrada) -> Vec<Pedido> {
         let config = match &self.dialogo {
-            Some(Dialogo::Ajustes(config)) => config.clone(),
+            Some(Dialogo::Ajustes(ajustes)) => ajustes.config.clone(),
             _ => entrada.retrato.config.clone(),
         };
         let vestida = (config.tema, config.reduzir_movimento);
@@ -154,6 +194,7 @@ impl Tela {
 
         let tokens = tema::tokens(config.tema);
         let mut pedidos = Vec::new();
+        self.receber_soltos(ui);
         self.atualizar_vista(entrada.retrato);
         // O egui só libera o foco atrás do diálogo um quadro depois de ele sumir.
         if self.dialogo_fechou && ui.ctx().memory(|m| m.top_modal_layer().is_none()) {
@@ -196,12 +237,59 @@ impl Tela {
             .resizable(false)
             .frame(Frame::new().fill(tokens.fundo).inner_margin(8))
             .show(ui, |ui| self.lateral(ui, tokens, !larga));
+        // Sempre presente com a lista cheia, para ela não pular de tamanho a cada seleção.
+        if !entrada.retrato.torrents.is_empty() && area.height() >= JANELA_BAIXA {
+            Panel::bottom("detalhe")
+                .exact_size((area.height() * 0.38).clamp(248.0, 304.0))
+                .resizable(false)
+                .show_separator_line(false)
+                .frame(
+                    Frame::new()
+                        .fill(tokens.fundo)
+                        .inner_margin(tema::margem(12, 8)),
+                )
+                .show(ui, |ui| self.painel(ui, tokens, entrada, &mut pedidos));
+        }
         egui::CentralPanel::default()
             .frame(Frame::new().fill(tokens.superficie))
             .show(ui, |ui| self.centro(ui, tokens, entrada, &mut pedidos));
 
-        self.dialogos(ui, tokens, entrada.retrato, &mut pedidos);
+        self.dialogos(ui, tokens, entrada, &mut pedidos);
+        self.pedir_detalhe(&mut pedidos);
+        mostrar_onde_soltar(ui, tokens);
         pedidos
+    }
+
+    fn pedir_detalhe(&mut self, pedidos: &mut Vec<Pedido>) {
+        let um = self.selecao.ids.iter().next().copied();
+        let alvo = um.filter(|_| self.selecao.ids.len() == 1);
+        if alvo != self.detalhado {
+            self.detalhado = alvo;
+            pedidos.push(Pedido::Detalhar(alvo));
+        }
+    }
+
+    fn receber_soltos(&mut self, ui: &Ui) {
+        let soltos: Vec<PathBuf> = ui.input(|i| {
+            i.raw
+                .dropped_files
+                .iter()
+                .map(|arquivo| arquivo.path().to_owned())
+                .collect()
+        });
+        if soltos.is_empty() {
+            return;
+        }
+        let (torrents, outros): (Vec<_>, Vec<_>) = soltos.into_iter().partition(|caminho| {
+            caminho
+                .extension()
+                .is_some_and(|extensao| extensao.eq_ignore_ascii_case("torrent"))
+        });
+        self.recado = outros.first().map(|caminho| {
+            let nome = caminho.file_name().unwrap_or_default().to_string_lossy();
+            format!("“{nome}” não é um arquivo .torrent e ficou de fora.")
+        });
+        self.abrir(torrents.into_iter().map(Fonte::Arquivo));
     }
 
     fn atualizar_vista(&mut self, retrato: &Retrato) {
@@ -242,7 +330,7 @@ impl Tela {
             pedidos.push(Pedido::EscolherTorrents);
         }
         if comando(Key::Comma) {
-            self.dialogo = Some(Dialogo::Ajustes(retrato.config.clone()));
+            self.abrir_ajustes(retrato);
             return;
         }
         if comando(Key::F) {
@@ -259,7 +347,7 @@ impl Tela {
             })
         });
         if let Some(texto) = colado {
-            self.colar(&texto, pedidos);
+            self.colar(&texto);
         }
         if comando(Key::A) {
             self.selecao.tudo(&self.vista.ids);
@@ -269,7 +357,7 @@ impl Tela {
                 || i.consume_key(Modifiers::NONE, Key::Backspace)
         });
         if apagar && !self.selecao.ids.is_empty() {
-            self.dialogo = Some(Dialogo::Remover);
+            self.confirmar_remover();
             return;
         }
         // Com o foco num botão, espaço e setas são dele.
@@ -352,21 +440,30 @@ impl Tela {
         });
     }
 
-    fn colar(&mut self, texto: &str, pedidos: &mut Vec<Pedido>) {
-        let antes = pedidos.len();
-        pedidos.extend(
-            texto
-                .lines()
-                .map(str::trim)
-                .filter(|linha| {
-                    linha
-                        .get(..8)
-                        .is_some_and(|inicio| inicio.eq_ignore_ascii_case("magnet:?"))
-                })
-                .map(|magnet| Pedido::Previa(Fonte::Magnet(magnet.to_owned()))),
-        );
-        self.recado = (pedidos.len() == antes)
+    fn colar(&mut self, texto: &str) {
+        let magnets: Vec<Fonte> = texto
+            .lines()
+            .map(str::trim)
+            .filter(|linha| {
+                linha
+                    .get(..8)
+                    .is_some_and(|inicio| inicio.eq_ignore_ascii_case("magnet:?"))
+            })
+            .map(|magnet| Fonte::Magnet(magnet.to_owned()))
+            .collect();
+        self.recado = magnets
+            .is_empty()
             .then(|| "O que está copiado não é um magnet. Copie o link e tente de novo.".into());
+        self.abrir(magnets);
+    }
+
+    fn abrir_ajustes(&mut self, retrato: &Retrato) {
+        let ajustes = Ajustes::novo(&retrato.config, self.casa.as_deref());
+        self.dialogo = Some(Dialogo::Ajustes(Box::new(ajustes)));
+    }
+
+    fn confirmar_remover(&mut self) {
+        self.dialogo = Some(Dialogo::Remover { apagar: false });
     }
 
     fn selecionados<'a>(&'a self, retrato: &'a Retrato) -> impl Iterator<Item = &'a Resumo> {
@@ -450,12 +547,12 @@ impl Tela {
                 }
                 let tem_selecao = !self.selecao.ids.is_empty();
                 if discreto(ui, tem_selecao, icones::REMOVER, "Remover") {
-                    self.dialogo = Some(Dialogo::Remover);
+                    self.confirmar_remover();
                 }
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if botao(ui, tokens, Peso::Discreto, icones::AJUSTES, "Ajustes", true).clicked() {
-                    self.dialogo = Some(Dialogo::Ajustes(retrato.config.clone()));
+                    self.abrir_ajustes(retrato);
                 }
                 if !retrato.torrents.is_empty() {
                     let largura = ui.available_width().min(260.0);
@@ -767,170 +864,59 @@ impl Tela {
                     }
                 }
                 [um] => {
-                    aviso(ui, tokens, um);
+                    if aviso(ui, tokens, um).clicked() {
+                        self.abrir_avisos(entrada);
+                    }
                 }
                 [ultimo, ref outros @ ..] => {
-                    aviso(ui, tokens, &format!("{ultimo} (e mais {})", outros.len()));
+                    let texto = format!("{ultimo} (e mais {})", outros.len());
+                    if aviso(ui, tokens, &texto).clicked() {
+                        self.abrir_avisos(entrada);
+                    }
                 }
             }
         });
     }
 
-    fn dialogos(
-        &mut self,
-        ui: &mut Ui,
-        tokens: &Tokens,
-        retrato: &Retrato,
-        pedidos: &mut Vec<Pedido>,
-    ) {
-        let Some(mut dialogo) = self.dialogo.take() else {
-            return;
-        };
-        let moldura = Frame::new()
-            .fill(tokens.superficie)
-            .stroke((1.0, tokens.borda_controle))
-            .corner_radius(tema::RAIO)
-            .inner_margin(24);
-        let janela = Modal::new(egui::Id::unique("dialogo"))
-            .backdrop_color(tema::CORTINA)
-            .frame(moldura)
-            .show(ui.ctx(), |ui| {
-                ui.set_width(380.0);
-                ui.spacing_mut().item_spacing = Vec2::new(8.0, 0.0);
-                match &mut dialogo {
-                    Dialogo::Remover => self.confirmar_remocao(ui, tokens, retrato, pedidos),
-                    Dialogo::Ajustes(config) => ajustes(ui, tokens, config, pedidos),
-                }
-            });
-        if janela.should_close() || janela.inner {
-            self.dialogo_fechou = true;
-            ui.ctx().request_repaint();
-        } else {
-            self.dialogo = Some(dialogo);
+    /// O recado da própria tela não vai para a lista: ele some na próxima ação.
+    fn abrir_avisos(&mut self, entrada: &Entrada) {
+        if !entrada.avisos.is_empty() {
+            self.dialogo = Some(Dialogo::Avisos);
         }
     }
-
-    /// Devolve se o diálogo terminou.
-    fn confirmar_remocao(
-        &mut self,
-        ui: &mut Ui,
-        tokens: &Tokens,
-        retrato: &Retrato,
-        pedidos: &mut Vec<Pedido>,
-    ) -> bool {
-        let escolhidos: Vec<&Resumo> = self.selecionados(retrato).collect();
-        // Quem estava selecionado pode ter saído da lista com o diálogo aberto.
-        let Some(primeiro) = escolhidos.first() else {
-            return true;
-        };
-        let pergunta = match escolhidos.len() {
-            1 => "Remover este torrent?".to_owned(),
-            quantos => format!("Remover {quantos} torrents?"),
-        };
-        titulo_do_dialogo(ui, tokens, &pergunta);
-        ui.add_space(12.0);
-        if escolhidos.len() == 1 {
-            let largura = ui.available_width();
-            let nome = componentes::texto_cortado(
-                ui,
-                &primeiro.nome,
-                tema::enfase(),
-                tokens.texto,
-                largura,
-            );
-            ui.label(nome);
-            ui.add_space(6.0);
-        }
-        let sai = if escolhidos.len() == 1 {
-            "Ele sai"
-        } else {
-            "Eles saem"
-        };
-        let explicacao = format!("{sai} da lista. Os arquivos já baixados ficam na pasta.");
-        ui.label(RichText::new(explicacao).color(tokens.texto_2));
-        ui.add_space(24.0);
-        let ids: Vec<Id> = escolhidos.iter().map(|torrent| torrent.id).collect();
-        let (remover, cancelar) = rodape_do_dialogo(ui, tokens, icones::REMOVER, "Remover");
-        if remover {
-            self.recado = None;
-            pedidos.extend(ids.into_iter().map(|id| Pedido::Remover(id, false)));
-        }
-        remover || cancelar
-    }
 }
 
-/// Devolve se o diálogo terminou.
-fn ajustes(ui: &mut Ui, tokens: &Tokens, config: &mut Config, pedidos: &mut Vec<Pedido>) -> bool {
-    titulo_do_dialogo(ui, tokens, "Ajustes");
-    ui.add_space(16.0);
-    let mut claro = config.tema == Tema::Claro;
-    let mut mudou = caixa(ui, tokens, &mut claro, "Tema claro").changed();
-    config.tema = if claro { Tema::Claro } else { Tema::Escuro };
-    ui.add_space(4.0);
-    mudou |= caixa(
-        ui,
-        tokens,
-        &mut config.reduzir_movimento,
-        "Reduzir movimento",
-    )
-    .changed();
-    if mudou {
-        pedidos.push(Pedido::Configurar(config.clone()));
-    }
-    ui.add_space(24.0);
-    let mut fechou = false;
-    ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-        let fechar = botao(ui, tokens, Peso::Comum, icones::LIMPAR, "Fechar", false);
-        focar_ao_abrir(ui, &fechar);
-        fechou = fechar.clicked();
-    });
-    fechou
-}
-
-fn titulo_do_dialogo(ui: &mut Ui, tokens: &Tokens, texto: &str) {
-    // O papel de diálogo é do egui, no nó de fora; faltam o nome e o aviso de que o resto espera.
-    let janela = ui
-        .stack()
-        .iter()
-        .find(|camada| camada.kind() == Some(UiKind::Modal))
-        .map(|camada| camada.unique_id);
-    if let Some(janela) = janela {
-        ui.ctx().accesskit_node_builder(janela, |no| {
-            no.set_label(texto);
-            no.set_modal();
-        });
-    }
-    titulo(ui, tokens, texto);
-}
-
-/// Devolve se a pessoa confirmou e se cancelou.
-fn rodape_do_dialogo(ui: &mut Ui, tokens: &Tokens, icone: char, confirmar: &str) -> (bool, bool) {
-    ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-        let sim = botao(ui, tokens, Peso::Principal, icone, confirmar, false);
-        let nao = botao(ui, tokens, Peso::Comum, icones::LIMPAR, "Cancelar", false);
-        focar_ao_abrir(ui, &nao);
-        (sim.clicked(), nao.clicked())
-    })
-    .inner
-}
-
-/// Põe o teclado dentro do diálogo. Enter sem querer não pode confirmar nada.
-fn focar_ao_abrir(ui: &Ui, resposta: &egui::Response) {
-    let foco = ui.memory(|memoria| memoria.focused());
-    let dentro = foco
-        .and_then(|foco| ui.ctx().read_response(foco))
-        .is_some_and(|resposta| resposta.layer_id == ui.layer_id());
-    if !dentro {
-        resposta.request_focus();
-    }
-}
-
-fn titulo(ui: &mut Ui, tokens: &Tokens, texto: &str) {
+pub(crate) fn titulo(ui: &mut Ui, tokens: &Tokens, texto: &str) {
     ui.label(
         RichText::new(texto)
             .font(tema::titulo())
             .color(tokens.texto),
     );
+}
+
+/// Enquanto a pessoa arrasta um arquivo por cima da janela.
+fn mostrar_onde_soltar(ui: &Ui, tokens: &Tokens) {
+    if ui.input(|i| i.raw.hovered_files.is_empty()) {
+        return;
+    }
+    let camada = LayerId::new(Order::Foreground, egui::Id::unique("soltar"));
+    let pintor = ui.ctx().layer_painter(camada);
+    let area = ui.ctx().content_rect();
+    pintor.rect_filled(area, 0.0, tema::CORTINA);
+    let galley = pintor.layout_no_wrap(
+        "Solte o .torrent para adicionar".to_owned(),
+        tema::titulo(),
+        tokens.texto,
+    );
+    let caixa = egui::Rect::from_center_size(area.center(), galley.size() + Vec2::new(48.0, 32.0));
+    pintor.rect(
+        caixa,
+        tema::RAIO,
+        tokens.superficie,
+        (2.0, tokens.turquesa_texto),
+        egui::StrokeKind::Inside,
+    );
+    pintor.galley(caixa.min + Vec2::new(24.0, 16.0), galley, tokens.texto);
 }
 
 /// Coluna centrada na área que sobra. `altura` é a do conteúdo.

@@ -46,7 +46,8 @@ impl eframe::App for Janela {
             retrato: &retrato,
             detalhe: None,
             previa: None,
-            recusa: None,
+            resposta: None,
+            ficam: None,
             avisos: &self.avisos,
         };
         let pedidos = self.tela.desenhar(ui, &entrada);

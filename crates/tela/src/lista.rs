@@ -14,7 +14,7 @@ use egui::{
 };
 
 use crate::{
-    canal::{CELULAS, Canais},
+    canal::{CELULAS, Canais, celulas},
     componentes, icones,
     tema::{self, ALTURA, Tokens},
 };
@@ -439,7 +439,15 @@ pub fn linha(
             pedacos.center().y + 7.0,
         ),
     );
-    canais.desenhar(ui.painter(), canal, torrent, tokens, reduzir_movimento);
+    let agua = celulas(torrent);
+    canais.desenhar(
+        ui.painter(),
+        canal,
+        torrent,
+        &agua,
+        tokens,
+        reduzir_movimento,
+    );
 
     let conhecido = torrent.estado != Estado::BuscandoMetadados;
     let numero = |trilho: Rect, texto: Option<String>| {

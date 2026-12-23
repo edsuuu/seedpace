@@ -81,9 +81,9 @@ fn setas_home_end_e_paginas_andam_e_mantem_a_linha_a_vista() {
     ir(Key::ArrowDown, "-09999");
     ir(Key::Home, "-00000");
     ir(Key::ArrowUp, "-00000");
-    ir(Key::PageDown, "-00023");
-    ir(Key::PageDown, "-00046");
-    ir(Key::PageUp, "-00023");
+    ir(Key::PageDown, "-00012");
+    ir(Key::PageDown, "-00024");
+    ir(Key::PageUp, "-00012");
 }
 
 #[test]
@@ -163,7 +163,7 @@ fn delete_confirma_antes_e_esc_desiste() {
 
     janela.key_press(Key::Delete);
     janela.run();
-    janela.key_press(Key::Tab);
+    janela.key_press_modifiers(Modifiers::SHIFT, Key::Tab);
     janela.run();
     janela.key_press(Key::Enter);
     janela.run();
@@ -216,6 +216,8 @@ fn filtro_pelo_teclado_solta_quem_sumiu_e_esc_volta_para_a_lista() {
 #[test]
 fn colar_aceita_magnet_e_explica_quando_nao_e() {
     let mut janela = abrir(vec![], Tema::Escuro, JANELA, 1.0);
+    // O diálogo de um magnet gira enquanto busca, e pediria quadro novo para sempre.
+    janela.state_mut().retrato.config.reduzir_movimento = true;
     let magnet = "magnet:?xt=urn:btih:00ff4a5b6c7d8e9f000102030405060708090a0b";
     janela.event(Event::Paste(format!(" {magnet}\n")));
     janela.run();
@@ -223,6 +225,9 @@ fn colar_aceita_magnet_e_explica_quando_nao_e() {
         pedidos(&mut janela),
         [Pedido::Previa(Fonte::Magnet(magnet.into()))]
     );
+    // "Deixar buscando" fecha o diálogo sem cancelar.
+    janela.get_by_label("Deixar buscando").click();
+    janela.run();
     janela.event(Event::Paste("çççççççççç".into()));
     janela.run();
     assert_eq!(pedidos(&mut janela), []);
@@ -244,6 +249,9 @@ fn botoes_atalhos_e_ajustes_pedem_ao_app() {
     janela.key_press_modifiers(Modifiers::COMMAND, Key::Comma);
     janela.run();
     janela.get_by_label("Tema claro").click();
+    janela.run();
+    assert_eq!(pedidos(&mut janela), [], "nada vale antes de salvar");
+    janela.get_by_label("Salvar").click();
     janela.run();
     let mut esperada = janela.state().retrato.config.clone();
     esperada.tema = Tema::Claro;
@@ -427,7 +435,7 @@ fn leitor_de_tela_que_foca_uma_linha_passa_a_agir_nela() {
     janela.key_press(Key::Delete);
     janela.run();
     assert!(janela.query_by_role(Role::Dialog).is_some());
-    janela.key_press(Key::Tab);
+    janela.key_press_modifiers(Modifiers::SHIFT, Key::Tab);
     janela.run();
     janela.key_press(Key::Enter);
     janela.run();

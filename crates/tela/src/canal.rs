@@ -53,16 +53,17 @@ impl Canais {
         self.antes = std::mem::take(&mut self.agora);
     }
 
+    /// `celulas` são as do canal da linha ([`celulas`]) ou as do mapa grande do detalhe.
     pub fn desenhar(
         &mut self,
         pintor: &Painter,
         area: Rect,
         torrent: &Resumo,
+        celulas: &[u8],
         tokens: &Tokens,
         reduzir_movimento: bool,
     ) {
         let agora = pintor.ctx().input(|entrada| entrada.time);
-        let celulas = celulas(torrent);
         let completo = matches!(torrent.estado, Estado::Semeando | Estado::Concluido);
         let mut agua = self.antes.remove(&torrent.id).unwrap_or_else(|| Agua {
             anterior: celulas.to_vec(),
@@ -71,7 +72,7 @@ impl Canais {
             completo,
             completou_em: f64::NEG_INFINITY,
         });
-        if agua.atual != *celulas {
+        if agua.atual != celulas {
             agua.anterior = std::mem::replace(&mut agua.atual, celulas.to_vec());
             agua.chegou_em = agora;
         }

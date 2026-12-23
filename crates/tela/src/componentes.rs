@@ -149,7 +149,7 @@ pub fn aba(
     resposta
 }
 
-/// Campo de uma linha com ícone e, quando há texto, o botão de limpar.
+/// Campo do filtro: com ícone e, quando há texto, o botão de limpar.
 pub fn campo(
     ui: &mut Ui,
     tokens: &Tokens,
@@ -166,35 +166,14 @@ pub fn campo(
     miolo.min.x += 28.0;
     miolo.max.x -= if com_texto { ALTURA } else { 8.0 };
 
-    let em_foco = ui.memory(|memoria| memoria.has_focus(id));
-    let borda = if em_foco {
-        Stroke::new(2.0, tokens.turquesa_texto)
-    } else {
-        Stroke::new(1.0, tokens.borda_controle)
-    };
-    ui.painter()
-        .rect(area, RAIO, tokens.superficie, borda, StrokeKind::Inside);
+    moldura_do_campo(ui, tokens, id, area);
     desenhar_icone(
         ui,
         pos2(area.left() + 16.0, area.center().y),
         icone,
         tokens.texto_2,
     );
-    let resposta = ui
-        .put(
-            miolo,
-            TextEdit::singleline(texto)
-                .id(id)
-                .frame(egui::Frame::NONE)
-                .margin(0)
-                .font(tema::corpo())
-                .text_color(tokens.texto)
-                .hint_text(egui::RichText::new(nome).color(tokens.texto_2))
-                .align(Align2::LEFT_CENTER)
-                .min_size(miolo.size())
-                .desired_width(miolo.width()),
-        )
-        .accessible_name(nome);
+    let resposta = texto_do_campo(ui, tokens, id, miolo, (nome, nome), texto);
     if com_texto {
         let resposta_limpar = ui.interact(limpar, id.with("limpar"), Sense::click());
         resposta_limpar.widget_info(|| WidgetInfo::labeled(Role::Button, true, "Limpar filtro"));
@@ -213,6 +192,58 @@ pub fn campo(
     resposta
 }
 
+/// Campo de formulário. `nome` é o que o leitor de tela diz; `dica` aparece enquanto está vazio.
+pub fn entrada(
+    ui: &mut Ui,
+    tokens: &Tokens,
+    nome: &str,
+    dica: &str,
+    texto: &mut String,
+    largura: f32,
+) -> Response {
+    let id = ui.unique_id().with(nome);
+    let (area, _) = ui.allocate_exact_size(Vec2::new(largura, ALTURA), Sense::hover());
+    moldura_do_campo(ui, tokens, id, area);
+    let miolo = area.shrink2(Vec2::new(8.0, 0.0));
+    texto_do_campo(ui, tokens, id, miolo, (nome, dica), texto)
+}
+
+fn moldura_do_campo(ui: &Ui, tokens: &Tokens, id: Id, area: Rect) {
+    let borda = if ui.memory(|memoria| memoria.has_focus(id)) {
+        Stroke::new(2.0, tokens.turquesa_texto)
+    } else {
+        Stroke::new(1.0, tokens.borda_controle)
+    };
+    ui.painter()
+        .rect(area, RAIO, tokens.superficie, borda, StrokeKind::Inside);
+}
+
+fn texto_do_campo(
+    ui: &mut Ui,
+    tokens: &Tokens,
+    id: Id,
+    miolo: Rect,
+    (nome, dica): (&str, &str),
+    texto: &mut String,
+) -> Response {
+    // Num filho, para o cursor de quem chamou não parar na borda de dentro do campo.
+    ui.new_child(egui::UiBuilder::new().max_rect(miolo))
+        .put(
+            miolo,
+            TextEdit::singleline(texto)
+                .id(id)
+                .frame(egui::Frame::NONE)
+                .margin(0)
+                .font(tema::corpo())
+                .text_color(tokens.texto)
+                .hint_text(egui::RichText::new(dica).color(tokens.texto_2))
+                .align(Align2::LEFT_CENTER)
+                .min_size(miolo.size())
+                .desired_width(miolo.width()),
+        )
+        .accessible_name(nome)
+}
+
 pub fn caixa(ui: &mut Ui, tokens: &Tokens, marcada: &mut bool, texto: &str) -> Response {
     let resposta = ui.checkbox(marcada, texto);
     foco_por_fora(ui, tokens, &resposta);
@@ -220,9 +251,10 @@ pub fn caixa(ui: &mut Ui, tokens: &Tokens, marcada: &mut bool, texto: &str) -> R
 }
 
 /// Mensagem que apareceu sozinha: o leitor de tela anuncia sem a pessoa ir até ela.
+/// Clicar (ou Enter) abre os avisos por inteiro, porque a barra corta o que não cabe.
 pub fn aviso(ui: &mut Ui, tokens: &Tokens, texto: &str) -> Response {
     let linha = texto.split_whitespace().collect::<Vec<_>>().join(" ");
-    let (area, resposta) = ui.allocate_exact_size(ui.available_size(), Sense::hover());
+    let (area, resposta) = ui.allocate_exact_size(ui.available_size(), Sense::click());
     resposta.widget_info(|| WidgetInfo::labeled(Role::Alert, true, &linha));
     ui.ctx().accesskit_node_builder(resposta.id, |no| {
         no.set_live(accesskit::Live::Assertive);
@@ -242,6 +274,7 @@ pub fn aviso(ui: &mut Ui, tokens: &Tokens, texto: &str) -> Response {
         tokens.erro,
     );
     texto_centrado(ui, x, area, recorte, tokens.erro);
+    foco(ui, tokens, &resposta);
     resposta.on_hover_text(texto)
 }
 
@@ -251,7 +284,7 @@ pub fn foco(ui: &Ui, tokens: &Tokens, resposta: &Response) {
 }
 
 /// Anel de foco solto do botão: por cima do turquesa ele não apareceria.
-fn foco_por_fora(ui: &Ui, tokens: &Tokens, resposta: &Response) {
+pub fn foco_por_fora(ui: &Ui, tokens: &Tokens, resposta: &Response) {
     anel(ui, tokens, resposta, resposta.rect.expand(3.0));
 }
 

@@ -3,7 +3,10 @@
 
 use std::{path::PathBuf, time::Duration};
 
-use correnteza_nucleo::{Config, Estado, Id, Rede, Resumo, Retrato, Tema};
+use correnteza_nucleo::{
+    ArquivoDetalhe, ArquivoPrevia, Config, Detalhe, Erro, Estado, Id, Previa, Rede, Resumo,
+    Retrato, Tema,
+};
 use correnteza_tela::{Entrada, Pedido, Tela, canal::CELULAS};
 use egui::{UiBuilder, accesskit::Role};
 use egui_kittest::{
@@ -14,6 +17,10 @@ use egui_kittest::{
 pub struct Caso {
     pub tela: Tela,
     pub retrato: Retrato,
+    pub detalhe: Option<(Id, Detalhe)>,
+    pub previa: Option<Result<Previa, Erro>>,
+    pub resposta: Option<Result<(), Erro>>,
+    pub ficam: Option<Vec<PathBuf>>,
     pub avisos: Vec<String>,
     /// Tudo que a tela pediu desde a última leitura.
     pub pedidos: Vec<Pedido>,
@@ -205,6 +212,8 @@ pub fn sessao() -> Vec<Resumo> {
     ];
     torrents[3].pares = 0;
     torrents[13].aguarda_escolha = true;
+    // Sem escolha ainda não há pasta.
+    torrents[13].pasta = PathBuf::new();
     torrents[13].tamanho = 18 * MIB;
     torrents[14].erro = Some("erro de disco: a pasta de destino não existe mais".into());
     torrents
@@ -242,6 +251,10 @@ pub fn abrir(torrents: Vec<Resumo>, tema: Tema, tamanho: [f32; 2], escala: f32) 
     let caso = Caso {
         tela: Tela::default(),
         retrato: retrato(torrents, tema),
+        detalhe: None,
+        previa: None,
+        resposta: None,
+        ficam: None,
         avisos: vec![],
         pedidos: vec![],
     };
@@ -252,9 +265,10 @@ pub fn abrir(torrents: Vec<Resumo>, tema: Tema, tamanho: [f32; 2], escala: f32) 
             |ui, caso: &mut Caso| {
                 let entrada = Entrada {
                     retrato: &caso.retrato,
-                    detalhe: None,
-                    previa: None,
-                    recusa: None,
+                    detalhe: caso.detalhe.as_ref(),
+                    previa: caso.previa.as_ref(),
+                    resposta: caso.resposta.as_ref(),
+                    ficam: caso.ficam.as_deref(),
                     avisos: &caso.avisos,
                 };
                 // O kittest deixa uma margem em volta; a janela de verdade não tem.
@@ -292,6 +306,64 @@ pub fn selecionadas(janela: &Janela) -> Vec<String> {
         .collect()
 }
 
+/// O que foi pedido desde a última leitura. O pedido de detalhe segue a seleção e tem teste próprio.
 pub fn pedidos(janela: &mut Janela) -> Vec<Pedido> {
-    std::mem::take(&mut janela.state_mut().pedidos)
+    let mut pedidos = std::mem::take(&mut janela.state_mut().pedidos);
+    pedidos.retain(|pedido| !matches!(pedido, Pedido::Detalhar(_)));
+    pedidos
+}
+
+/// Três arquivos, um deles dentro de uma pasta.
+pub fn previa() -> Previa {
+    let arquivo = |indice, caminho: &str| ArquivoPrevia {
+        indice,
+        caminho: PathBuf::from(caminho),
+        tamanho: 4 << 20,
+    };
+    Previa {
+        id: Id([0xAB; 20]),
+        nome: "fotos-da-serra".into(),
+        total: 12 << 20,
+        raiz: Some("fotos-da-serra".into()),
+        arquivos: vec![
+            arquivo(0, "cachoeira.raw"),
+            arquivo(1, "trilha.raw"),
+            arquivo(2, "dia 2/mirante.raw"),
+        ],
+    }
+}
+
+/// Os arquivos de [`previa`] e um mapa de 160 pedaços, cheio até onde o torrent chegou.
+pub fn detalhe(torrent: &Resumo) -> Detalhe {
+    let sem_lista = torrent.estado == Estado::BuscandoMetadados;
+    let sem_mapa = sem_lista || matches!(torrent.estado, Estado::Verificando | Estado::ComErro);
+    let completo = matches!(torrent.estado, Estado::Semeando | Estado::Concluido);
+    let arquivos = previa().arquivos.into_iter().map(|arquivo| ArquivoDetalhe {
+        indice: arquivo.indice,
+        caminho: arquivo.caminho,
+        tamanho: arquivo.tamanho,
+        baixado: if completo {
+            arquivo.tamanho
+        } else {
+            (arquivo.tamanho as f64 * f64::from(torrent.progresso())) as u64
+        },
+        escolhido: true,
+        ja_existia: false,
+    });
+    let chegaram = (160.0 * f64::from(torrent.progresso())).round() as u32;
+    let pedacos = (0..160)
+        .map(|pedaco| if pedaco < chegaram { 255 } else { 0 })
+        .collect();
+    Detalhe {
+        arquivos: if sem_lista {
+            vec![]
+        } else {
+            arquivos.collect()
+        },
+        pedacos: if sem_mapa { vec![] } else { pedacos },
+        total_pedacos: if sem_lista { 0 } else { 160 },
+        tamanho_pedaco: 256 << 10,
+        trackers: 1,
+        magnet: format!("magnet:?xt=urn:btih:{}", torrent.id),
+    }
 }
