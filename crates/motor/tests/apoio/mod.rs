@@ -1,0 +1,234 @@
+//! Apoio dos testes e da demonstração: tracker HTTP, arquivos gerados e a trava das portas 4250 a 4259.
+#![allow(dead_code, reason = "cada teste e o exemplo usam uma parte")]
+#![allow(clippy::unwrap_used, clippy::expect_used, reason = "código de teste")]
+
+use std::{
+    collections::HashMap,
+    io::{Read, Write},
+    net::{TcpListener, TcpStream},
+    path::{Path, PathBuf},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread::JoinHandle,
+    time::{Duration, Instant},
+};
+
+use correnteza_motor::Motor;
+use correnteza_nucleo::{Adicao, Fonte, Id, Rede, Retrato};
+use sha2::{Digest, Sha256};
+
+pub const PORTA_TRACKER: u16 = 4250;
+pub const PORTA_SEMEADOR: u16 = 4251;
+pub const PORTA_CLIENTE: u16 = 4252;
+pub const PRAZO: Duration = Duration::from_secs(60);
+
+/// Pedaços pequenos para o mapa ter o que mostrar com poucos megabytes.
+pub const PEDACO: u32 = 64 << 10;
+
+/// Tracker HTTP mínimo: guarda as portas anunciadas e responde sempre com 127.0.0.1.
+pub struct Tracker {
+    parar: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Tracker {
+    /// Espera a porta 4250 ficar livre. Quem tem o tracker tem as portas do projeto:
+    /// é a trava única entre testes, inclusive de processos diferentes.
+    pub fn iniciar() -> Self {
+        let comeco = Instant::now();
+        let escuta = loop {
+            match TcpListener::bind(("127.0.0.1", PORTA_TRACKER)) {
+                Ok(escuta) => break escuta,
+                Err(erro) if comeco.elapsed() > 5 * PRAZO => {
+                    panic!("porta {PORTA_TRACKER}: {erro}")
+                }
+                Err(_) => std::thread::sleep(Duration::from_millis(100)),
+            }
+        };
+        let parar = Arc::new(AtomicBool::new(false));
+        let thread = std::thread::spawn({
+            let parar = parar.clone();
+            move || atender(&escuta, &parar)
+        });
+        Self {
+            parar,
+            thread: Some(thread),
+        }
+    }
+
+    pub fn url() -> String {
+        format!("http://127.0.0.1:{PORTA_TRACKER}/announce")
+    }
+}
+
+impl Drop for Tracker {
+    fn drop(&mut self) {
+        self.parar.store(true, Ordering::Relaxed);
+        // Acorda o `accept` para a thread ver o aviso e soltar a porta.
+        drop(TcpStream::connect(("127.0.0.1", PORTA_TRACKER)));
+        if let Some(thread) = self.thread.take() {
+            thread.join().ok();
+        }
+    }
+}
+
+fn atender(escuta: &TcpListener, parar: &AtomicBool) {
+    let mut pares: HashMap<String, Vec<u16>> = HashMap::new();
+    for conexao in escuta.incoming() {
+        if parar.load(Ordering::Relaxed) {
+            return;
+        }
+        let Ok(mut conexao) = conexao else { continue };
+        conexao.set_read_timeout(Some(Duration::from_secs(2))).ok();
+        let mut pedido = [0; 4096];
+        let lidos = conexao.read(&mut pedido).unwrap_or(0);
+        let pedido = String::from_utf8_lossy(&pedido[..lidos]);
+        let consulta = pedido.split([' ', '?']).nth(2).unwrap_or_default();
+        let campo = |nome: &str| {
+            consulta
+                .split('&')
+                .filter_map(|par| par.split_once('='))
+                .find(|(chave, _)| *chave == nome)
+                .map_or("", |(_, valor)| valor)
+        };
+        let portas = pares.entry(campo("info_hash").to_lowercase()).or_default();
+        if let Ok(porta) = campo("port").parse()
+            && !portas.contains(&porta)
+        {
+            portas.push(porta);
+        }
+        let mut corpo = format!("d8:intervali1e5:peers{}:", portas.len() * 6).into_bytes();
+        for porta in portas {
+            corpo.extend([127, 0, 0, 1]);
+            corpo.extend(porta.to_be_bytes());
+        }
+        corpo.push(b'e');
+        let cabecalho = format!(
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            corpo.len()
+        );
+        conexao.write_all(cabecalho.as_bytes()).ok();
+        conexao.write_all(&corpo).ok();
+    }
+}
+
+/// Roda o teste com o tracker no ar. O runtime morre antes do tracker, também em pânico,
+/// então as portas dos clientes já estão livres quando o próximo teste entra.
+pub fn com_rede<Teste: Future<Output = ()>>(teste: impl FnOnce() -> Teste) {
+    let _tracker = Tracker::iniciar();
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    runtime.block_on(teste());
+}
+
+pub fn pasta_temporaria() -> tempfile::TempDir {
+    let do_mac = Path::new("/private/tmp");
+    let base = if do_mac.is_dir() {
+        do_mac.to_owned()
+    } else {
+        std::env::temp_dir()
+    };
+    tempfile::Builder::new()
+        .prefix("correnteza-")
+        .tempdir_in(base)
+        .unwrap()
+}
+
+/// Bytes pseudoaleatórios que dependem só da semente.
+pub fn conteudo(semente: u64, tamanho: usize) -> Vec<u8> {
+    let mut estado = 0x9E37_79B9_7F4A_7C15 ^ semente;
+    let mut bytes = Vec::with_capacity(tamanho + 8);
+    while bytes.len() < tamanho {
+        estado ^= estado << 13;
+        estado ^= estado >> 7;
+        estado ^= estado << 17;
+        bytes.extend(estado.to_le_bytes());
+    }
+    bytes.truncate(tamanho);
+    bytes
+}
+
+/// Cria `<pasta>/<nome>` com três arquivos, um deles em subpasta, e devolve o caminho.
+pub fn gerar_arquivos(pasta: &Path, nome: &str, bytes_por_arquivo: usize) -> PathBuf {
+    let raiz = pasta.join(nome);
+    std::fs::create_dir_all(raiz.join("dia 2")).unwrap();
+    for (semente, arquivo) in ["cachoeira.raw", "trilha.raw", "dia 2/mirante.raw"]
+        .iter()
+        .enumerate()
+    {
+        // Tamanhos quebrados: a divisa entre arquivos cai no meio de um pedaço.
+        let tamanho = bytes_por_arquivo + 1000 * (semente + 1);
+        std::fs::write(raiz.join(arquivo), conteudo(semente as u64 + 1, tamanho)).unwrap();
+    }
+    raiz
+}
+
+/// SHA-256 de cada arquivo da pasta, com caminho relativo e em ordem.
+pub fn hashes(raiz: &Path) -> Vec<(PathBuf, String)> {
+    let mut lista = Vec::new();
+    let mut pastas = vec![raiz.to_owned()];
+    while let Some(pasta) = pastas.pop() {
+        for entrada in std::fs::read_dir(pasta).unwrap() {
+            let caminho = entrada.unwrap().path();
+            if caminho.is_dir() {
+                pastas.push(caminho);
+                continue;
+            }
+            lista.push((
+                caminho.strip_prefix(raiz).unwrap().to_owned(),
+                sha256(&caminho),
+            ));
+        }
+    }
+    lista.sort();
+    lista
+}
+
+pub fn sha256(arquivo: &Path) -> String {
+    let resumo = Sha256::digest(std::fs::read(arquivo).unwrap());
+    resumo.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// Cria `<saida>` a partir de `raiz`, com o tracker de teste.
+pub async fn criar_torrent(raiz: &Path, saida: &Path) {
+    let bytes = correnteza_motor::criar(raiz, vec![Tracker::url()], Some(PEDACO))
+        .await
+        .unwrap();
+    std::fs::write(saida, bytes).unwrap();
+}
+
+/// Semeia em 4251 o que já está em `<pasta>/<nome do torrent>`.
+pub async fn semear(estado: &Path, torrent: &Path, pasta: &Path) -> Motor {
+    let motor = Motor::abrir(estado, Some(Rede::so_local(PORTA_SEMEADOR)))
+        .await
+        .unwrap();
+    let id = motor
+        .previa(Fonte::Arquivo(torrent.to_owned()))
+        .await
+        .unwrap()
+        .id;
+    let adicao = Adicao {
+        pasta: pasta.to_owned(),
+        usar_existentes: true,
+        ..Default::default()
+    };
+    motor.adicionar(id, adicao).await.unwrap();
+    esperar(&motor, id, "semear", |retrato| {
+        retrato
+            .torrents
+            .iter()
+            .any(|torrent| torrent.concluido_em.is_some())
+    })
+    .await;
+    motor
+}
+
+/// Espera o retrato cumprir a condição; em 60 s desiste mostrando o último.
+pub async fn esperar(motor: &Motor, id: Id, o_que: &str, condicao: impl Fn(&Retrato) -> bool) {
+    let mut retratos = motor.assinar();
+    let chegou = tokio::time::timeout(PRAZO, retratos.wait_for(|retrato| condicao(retrato))).await;
+    if chegou.is_err() {
+        panic!("{id} não chegou a {o_que}: {:#?}", motor.retrato().torrents);
+    }
+}
