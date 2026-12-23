@@ -129,7 +129,7 @@ O plano foi reprovado com 12 pontos. Cada um foi conferido no código da librqbi
 ### Provas
 
 - **As imagens são comparadas só no macOS**, porque a suavização do texto muda entre sistemas. Quem muda a tela de propósito roda com `UPDATE_SNAPSHOTS=1` e olha o resultado.
-- **O teto de 4 ms por quadro vale no `--release`.** Medido: 0,26 ms parado, 0,52 ms com tudo selecionado, 1,33 ms com retrato novo a cada quadro. É o tempo de montar a tela, sem a placa de vídeo. Em debug o teste aceita 200 ms, só para pegar travamento.
+- **O teto de 4 ms por quadro vale no `--release`.** Medido: 0,26 ms parado, 0,52 ms com tudo selecionado, 1,33 ms com retrato novo a cada quadro. É o tempo de montar a tela, sem a placa de vídeo. Em debug o teste aceita 2 s, só para pegar travamento: os 200 ms de antes estouravam com a máquina disputada (199 a 349 ms com carga perto de 115). Quem prova que só as linhas à vista são desenhadas é a contagem delas, que não depende de relógio.
 
 ### Não testado na T3
 

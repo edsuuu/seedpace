@@ -476,6 +476,12 @@ fn a_agua_so_pede_quadro_novo_enquanto_algo_muda() {
 #[test]
 fn dez_mil_linhas_custam_menos_de_4_ms_por_quadro() {
     let mut janela = abrir(muitos(10_000), Tema::Escuro, [1600.0, 1000.0], 1.0);
+    // Só as linhas à vista são desenhadas. Contar não depende da carga da máquina; cronometrar depende.
+    let desenhadas = janela.query_all_by_role(Role::Row).count();
+    assert!(
+        (1..100).contains(&desenhadas),
+        "{desenhadas} linhas desenhadas"
+    );
     let medir = |janela: &mut apoio::Janela, novo_retrato: bool| {
         let inicio = Instant::now();
         for _ in 0..100 {
@@ -492,8 +498,8 @@ fn dez_mil_linhas_custam_menos_de_4_ms_por_quadro() {
     println!(
         "10.000 linhas, por quadro: {parado:?}; tudo selecionado: {tudo_selecionado:?}; retrato novo: {retrato_novo:?}"
     );
-    // Sem otimização o mesmo código é dezenas de vezes mais lento; o teto que vale é o do release.
-    let teto = Duration::from_millis(if cfg!(debug_assertions) { 200 } else { 4 });
+    // O teto que vale é o do release. Em debug, com a máquina disputada, um quadro já levou 350 ms: só pega travamento.
+    let teto = Duration::from_millis(if cfg!(debug_assertions) { 2000 } else { 4 });
     let pior = parado.max(tudo_selecionado).max(retrato_novo);
     assert!(pior < teto, "{pior:?}");
 }
