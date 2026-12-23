@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Correnteza: design system</title>
+  <!-- O CSS é o da página; os tokens vêm de crates/tela/src/tema.rs e os tempos de crates/tela/src/canal.rs. -->
+  <link rel="stylesheet" href="../site/estilo.css">
+  <style>
+    .amostras { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 0.75rem 1.5rem; }
+    .amostras i { display: block; width: 8rem; height: 3rem; border: 1px solid var(--borda-controle); border-radius: var(--raio); }
+    p .mini { display: inline-block; width: 12rem; vertical-align: middle; }
+  </style>
+</head>
+<body>
+  <main class="coluna">
+    <section>
+      <h2>Tokens</h2>
+      <p>
+        <button type="button" class="botao" onclick="document.documentElement.dataset.theme='light'">Claro</button>
+        <button type="button" class="botao" onclick="document.documentElement.dataset.theme='dark'">Escuro</button>
+        <button type="button" class="botao" onclick="delete document.documentElement.dataset.theme">Do sistema</button>
+      </p>
+      <ul class="amostras">
+      <li><i style="background:var(--fundo)"></i><code>--fundo</code></li>
+      <li><i style="background:var(--superficie)"></i><code>--superficie</code></li>
+      <li><i style="background:var(--superficie-2)"></i><code>--superficie-2</code></li>
+      <li><i style="background:var(--borda)"></i><code>--borda</code></li>
+      <li><i style="background:var(--borda-controle)"></i><code>--borda-controle</code></li>
+      <li><i style="background:var(--texto)"></i><code>--texto</code></li>
+      <li><i style="background:var(--texto-2)"></i><code>--texto-2</code></li>
+      <li><i style="background:var(--turquesa)"></i><code>--turquesa</code></li>
+      <li><i style="background:var(--sobre-turquesa)"></i><code>--sobre-turquesa</code></li>
+      <li><i style="background:var(--turquesa-texto)"></i><code>--turquesa-texto</code></li>
+      <li><i style="background:var(--canal)"></i><code>--canal</code></li>
+      <li><i style="background:var(--semeando)"></i><code>--semeando</code></li>
+      <li><i style="background:var(--verificando)"></i><code>--verificando</code></li>
+      <li><i style="background:var(--erro)"></i><code>--erro</code></li>
+      </ul>
+    </section>
+    <section>
+      <h2>Tipografia</h2>
+      <h1>Correnteza</h1>
+      <p>Bricolage Grotesque nos títulos, Instrument Sans no texto, <code>mono do sistema 12,0 MiB</code> nos números.</p>
+    </section>
+    <section>
+      <h2>Botões e links</h2>
+      <p>
+        <button type="button" class="botao principal">Principal</button>
+        <button type="button" class="botao">Comum</button>
+        <button type="button" class="botao" disabled>Desligado</button>
+        <a href="#">Link</a>
+      </p>
+    </section>
+    <section>
+      <h2>Canal por estado</h2>
+      <p class="estado-metadados"><span class="mini" aria-hidden="true" style="--cheio:0%"></span> <b style="color:var(--agua)">metadados</b></p>
+      <p class="estado-fila"><span class="mini" aria-hidden="true" style="--cheio:18%"></span> <b style="color:var(--agua)">fila</b></p>
+      <p class="estado-baixando"><span class="mini" aria-hidden="true" style="--cheio:62%"></span> <b style="color:var(--agua)">baixando</b></p>
+      <p class="estado-verificando"><span class="mini" aria-hidden="true" style="--cheio:55%"></span> <b style="color:var(--agua)">verificando</b></p>
+      <p class="estado-parado"><span class="mini" aria-hidden="true" style="--cheio:40%"></span> <b style="color:var(--agua)">parado</b></p>
+      <p class="estado-semeando"><span class="mini" aria-hidden="true" style="--cheio:100%"></span> <b style="color:var(--agua)">semeando</b></p>
+      <p class="estado-concluido"><span class="mini" aria-hidden="true" style="--cheio:100%"></span> <b style="color:var(--agua)">concluido</b></p>
+      <p class="estado-erro"><span class="mini" aria-hidden="true" style="--cheio:27%"></span> <b style="color:var(--agua)">erro</b></p>
+    </section>
+    <section>
+      <h2>Canal vivo</h2>
+      <p>A água sobe em 250 ms; ao completar, uma crista passa em 700 ms. Com “reduzir movimento”, fica o último retrato.</p>
+    <figure class="fluxo estado-semeando" data-fluxo>
+      <dl>
+        <div><dt>Nome</dt><dd>fotos-da-serra</dd></div>
+        <div><dt>Estado</dt><dd class="estado" data-campo="estado">semeando</dd></div>
+        <div><dt>Baixado</dt><dd data-campo="baixado">12,0 de 12,0 MiB</dd></div>
+        <div><dt>Descida</dt><dd data-campo="descida">–</dd></div>
+        <div><dt>Resta</dt><dd data-campo="resta">–</dd></div>
+      </dl>
+      <div class="canal" role="progressbar" aria-label="Pedaços de fotos-da-serra" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      <figcaption>
+        <span>Um download de verdade, de um torrent de exemplo, refeito a partir do que <code>correnteza --json baixar</code> registrou.</span>
+        <button type="button" class="botao" hidden>Repetir</button>
+      </figcaption>
+    </figure>
+
+    </section>
+  </main>
+  <script src="../site/dados.js"></script>
+  <script src="../site/canal.js"></script>
+</body>
+</html>
