@@ -1,63 +1,120 @@
-//! Ponte entre o motor, que publica retratos, e a tela, que devolve pedidos.
+//! A janela: desenha a tela com o que a ponte sabe e resolve o que é do sistema.
 
-use std::sync::Arc;
+use std::{path::Path, process::Command, sync::Arc};
 
-use correnteza_nucleo::Retrato;
-use correnteza_tela::{Entrada, Tela};
+use correnteza_tela::{Pedido, Tela};
 use eframe::egui;
-use tokio::{runtime::Runtime, sync::watch};
 
-use crate::prova::Prova;
+use crate::{
+    ponte::{Ponte, fonte},
+    prova::Prova,
+};
 
-pub struct Janela {
+pub struct Janela<'a> {
     tela: Tela,
-    retratos: watch::Receiver<Arc<Retrato>>,
-    avisos: Vec<String>,
+    ponte: &'a mut Ponte,
     prova: Option<Prova>,
 }
 
-impl Janela {
+impl<'a> Janela<'a> {
     pub fn nova(
         contexto: &egui::Context,
-        runtime: &Runtime,
-        retratos: watch::Receiver<Arc<Retrato>>,
+        ponte: &'a mut Ponte,
+        fontes: &[String],
         prova: Option<Prova>,
     ) -> Self {
-        // Só retrato novo ou entrada da pessoa redesenha a janela.
-        let (contexto, mut novidades) = (contexto.clone(), retratos.clone());
-        runtime.spawn(async move {
-            while novidades.changed().await.is_ok() {
-                contexto.request_repaint();
+        ponte.ligar(contexto);
+        let mut tela = Tela::default();
+        tela.casa = std::env::home_dir().and_then(|casa| casa.canonicalize().ok());
+        tela.abrir(fontes.iter().map(|texto| fonte(texto)));
+        Self { tela, ponte, prova }
+    }
+
+    fn atender(&mut self, pedido: Pedido) {
+        // Com roteiro não há quem responda a um diálogo do sistema.
+        let sozinha = self.prova.as_ref().is_some_and(Prova::sozinha);
+        match pedido {
+            Pedido::EscolherTorrents if !sozinha => {
+                let escolhidos = rfd::FileDialog::new()
+                    .add_filter("Torrent", &["torrent"])
+                    .pick_files()
+                    .unwrap_or_default();
+                self.tela.abrir(
+                    escolhidos
+                        .into_iter()
+                        .map(correnteza_nucleo::Fonte::Arquivo),
+                );
             }
-        });
-        Self {
-            tela: Tela::default(),
-            retratos,
-            avisos: Vec::new(),
-            prova,
+            Pedido::EscolherPasta if !sozinha => {
+                if let Some(pasta) = rfd::FileDialog::new().pick_folder() {
+                    self.tela.escolher_pasta(pasta);
+                }
+            }
+            Pedido::AbrirPasta(pasta) if !sozinha => {
+                if let Err(erro) = abrir_pasta(&pasta) {
+                    self.ponte.avisar(erro);
+                }
+            }
+            pedido => self.ponte.pedir(pedido),
         }
     }
 }
 
-impl eframe::App for Janela {
+/// Mostra a pasta no gerenciador de arquivos.
+fn abrir_pasta(pasta: &Path) -> Result<(), String> {
+    if !pasta.is_dir() {
+        return Err(format!("a pasta {} não existe", pasta.display()));
+    }
+    let mut comando = if cfg!(target_os = "macos") {
+        let mut comando = Command::new("open");
+        // O nome vem do torrent: uma pasta "x.app" seria executada. Com extensão, só é mostrada.
+        if pasta.extension().is_some() {
+            comando.arg("-R");
+        }
+        comando
+    } else if cfg!(windows) {
+        Command::new("explorer")
+    } else {
+        Command::new("xdg-open")
+    };
+    let mut filho = comando
+        .arg(pasta)
+        .spawn()
+        .map_err(|erro| format!("não deu para abrir a pasta: {erro}"))?;
+    // Sem esperar aqui, para não travar a janela, e sem deixar o processo zumbi.
+    std::thread::spawn(move || filho.wait());
+    Ok(())
+}
+
+impl eframe::App for Janela<'_> {
+    fn raw_input_hook(&mut self, _: &egui::Context, entrada: &mut egui::RawInput) {
+        if let Some(prova) = &mut self.prova {
+            prova.entrada(entrada);
+        }
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
-        let retrato = self.retratos.borrow_and_update().clone();
-        let entrada = Entrada {
-            retrato: &retrato,
-            detalhe: None,
-            previa: None,
-            resposta: None,
-            ficam: None,
-            avisos: &self.avisos,
-        };
-        let pedidos = self.tela.desenhar(ui, &entrada);
+        self.ponte.receber();
+        let mut retrato = self.ponte.retrato();
+        if let Some(tema) = self.prova.as_ref().and_then(|prova| prova.tema) {
+            Arc::make_mut(&mut retrato).config.tema = tema;
+        }
+        let pedidos = self.tela.desenhar(ui, &self.ponte.entrada(&retrato));
+        if !pedidos.is_empty() {
+            // O que a tela pediu pode ter mudado o que ela mostra.
+            ui.ctx().request_repaint();
+        }
         for pedido in pedidos {
-            self.avisos = vec![format!(
-                "esta ação ainda não está ligada ao motor: {pedido:?}"
-            )];
+            self.atender(pedido);
         }
         if let Some(prova) = &mut self.prova {
             prova.quadro(ui.ctx());
+        }
+    }
+
+    fn on_exit(&mut self) {
+        if let Some(prova) = &mut self.prova {
+            prova.terminar();
         }
     }
 }

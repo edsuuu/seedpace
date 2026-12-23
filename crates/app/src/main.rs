@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod janela;
+mod ponte;
 mod prova;
 
 use std::{path::PathBuf, process::ExitCode};
@@ -11,12 +12,19 @@ use correnteza_motor::{Motor, pasta_estado_padrao};
 use correnteza_nucleo::{Erro, Rede};
 use eframe::egui::ViewportBuilder;
 
-use crate::{janela::Janela, prova::Prova};
+use crate::{
+    janela::Janela,
+    ponte::Ponte,
+    prova::{Filme, Prova, ler_roteiro},
+};
 
 /// Janela do Correnteza.
 #[derive(Parser)]
 #[command(name = "correnteza-app", version)]
 struct Opcoes {
+    /// Arquivos .torrent ou magnets para adicionar ao abrir
+    #[arg(value_name = "TORRENT")]
+    fontes: Vec<String>,
     /// Pasta onde o Correnteza guarda a lista de torrents
     #[arg(long, value_name = "PASTA")]
     estado: Option<PathBuf>,
@@ -24,11 +32,17 @@ struct Opcoes {
     #[arg(long, value_name = "PORTA")]
     so_local: Option<u16>,
     /// Desenha 60 quadros e sai
-    #[arg(long)]
+    #[arg(long, conflicts_with_all = ["print", "roteiro"])]
     fumaca: bool,
     /// Grava uma imagem da própria janela e sai
-    #[arg(long, value_name = "ARQUIVO.PNG")]
+    #[arg(long, value_name = "ARQUIVO.PNG", conflicts_with = "roteiro")]
     print: Option<PathBuf>,
+    /// Opera a janela sozinho: passos como "tecla Delete; espera 1; foto a.png"
+    #[arg(long, value_name = "PASSOS")]
+    roteiro: Option<String>,
+    /// Grava a própria janela, quadro a quadro, nesta pasta
+    #[arg(long, value_name = "PASTA")]
+    filme: Option<PathBuf>,
 }
 
 fn main() -> ExitCode {
@@ -43,39 +57,62 @@ fn main() -> ExitCode {
 }
 
 fn rodar(opcoes: Opcoes) -> Result<(), Erro> {
+    let prova = montar_prova(&opcoes).map_err(Erro::Motor)?;
+    let sozinha = prova.as_ref().is_some_and(Prova::sozinha);
     let estado = match opcoes.estado {
         Some(estado) => estado,
         None => pasta_estado_padrao()?,
     };
     let runtime = tokio::runtime::Runtime::new().map_err(|erro| Erro::Motor(erro.to_string()))?;
-    let motor = runtime.block_on(Motor::abrir(&estado, opcoes.so_local.map(Rede::so_local)))?;
-    let prova = Prova::nova(opcoes.fumaca, opcoes.print);
+    let motor = runtime.block_on(Motor::abrir(&estado, opcoes.so_local.map(Rede::so_local)));
+    if matches!(motor, Err(Erro::EstadoEmUso)) && !sozinha {
+        // Quem abriu pelo ícone não vê o terminal.
+        rfd::MessageDialog::new()
+            .set_title("Correnteza")
+            .set_description("O Correnteza já está aberto.")
+            .show();
+    }
+    let mut ponte = Ponte::nova(motor?, runtime.handle());
     let resultado_da_prova = prova.as_ref().map(Prova::resultado);
 
     let janela = ViewportBuilder::default()
         .with_inner_size([1280.0, 800.0])
         .with_min_inner_size([960.0, 600.0])
         // Em prova, não tira o foco de quem está usando a máquina.
-        .with_active(prova.is_none());
+        .with_active(!sozinha);
     let nativas = eframe::NativeOptions {
         viewport: janela,
         ..Default::default()
     };
-    let retratos = motor.assinar();
+    let (da_janela, fontes) = (&mut ponte, &opcoes.fontes);
     let janela = eframe::run_native(
         "Correnteza",
         nativas,
-        Box::new(|criacao| {
+        Box::new(move |criacao| {
             Ok(Box::new(Janela::nova(
                 &criacao.egui_ctx,
-                &runtime,
-                retratos,
+                da_janela,
+                fontes,
                 prova,
             )))
         }),
     );
-    let fechado = runtime.block_on(motor.fechar());
+    let fechado = runtime.block_on(ponte.fechar());
     janela.map_err(|erro| Erro::Motor(format!("a janela não abriu: {erro}")))?;
     fechado?;
     resultado_da_prova.map_or(Ok(()), |resultado| resultado.conferir())
+}
+
+fn montar_prova(opcoes: &Opcoes) -> Result<Option<Prova>, String> {
+    let roteiro = if opcoes.fumaca {
+        Some("quadros 60".to_owned())
+    } else if let Some(arquivo) = &opcoes.print {
+        // Dá tempo de a janela ter o tamanho final, as fontes prontas e o detalhe lido.
+        Some(format!("espera 1;foto {}", arquivo.display()))
+    } else {
+        opcoes.roteiro.clone()
+    };
+    let roteiro = roteiro.as_deref().map(ler_roteiro).transpose()?;
+    let filme = opcoes.filme.as_deref().map(Filme::novo).transpose()?;
+    Ok(Prova::nova(roteiro, filme))
 }

@@ -14,7 +14,11 @@ correnteza-nucleo.workspace = true
 correnteza-tela.workspace = true
 eframe.workspace = true
 image.workspace = true
+rfd.workspace = true
 tokio.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
 
 [lints]
 workspace = true
