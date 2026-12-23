@@ -2,7 +2,8 @@
 """Lista as dependências e as licenças delas a partir do `cargo metadata`.
 
 python3 scripts/licencas.py             regrava licencas-terceiros.md
-python3 scripts/licencas.py --confere   falha se o arquivo está velho ou há licença fora do deny.toml
+python3 scripts/licencas.py --confere   falha se o arquivo está velho, há licença fora do deny.toml ou faltam
+                                        nos textos as licenças das fontes do egui
 python3 scripts/licencas.py --textos A  junta em A os textos de licença, para acompanhar os binários
 """
 import json
@@ -13,6 +14,10 @@ from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parent.parent
 LISTA = RAIZ / "licencas-terceiros.md"
+
+NOME_DE_LICENCA = re.compile(r"(?i)^(licen[cs]e|copying|copyright|notice|unlicense|ofl|ufl|third.?party)|licen[cs]e.*\.txt$")
+# Textos de licença cujo nome não diz que são.
+OUTROS_TEXTOS = {"epaint_default_fonts": ["fonts/Hack-Regular.txt", "fonts/egui-icons.txt"]}
 
 CABECALHO = """# Licenças de terceiros
 
@@ -84,6 +89,13 @@ def conferir_a_conta() -> None:
     assert not aceita("Apache-2.0", lista)
 
 
+def conferir_os_textos(texto: str) -> None:
+    """As fontes de reserva do egui vão dentro da janela e têm as licenças numa subpasta da crate."""
+    faltam = [trecho for trecho in ("UBUNTU FONT LICENCE", "Bitstream Vera", "John Slegers") if trecho not in texto]
+    if faltam or re.search(r"^epaint_default_fonts ", texto, re.M):
+        sys.exit(f"licencas: textos sem as licenças das fontes do egui; faltam: {', '.join(faltam)}")
+
+
 def dependencias() -> list[dict]:
     saida = subprocess.run(
         ["cargo", "metadata", "--format-version", "1", "--locked"],
@@ -104,18 +116,26 @@ def gerar(pacotes: list[dict]) -> str:
     return CABECALHO + "\n".join(linhas) + "\n"
 
 
+def arquivos_de_licenca(crate: str, pasta: Path) -> list[Path]:
+    """Procura na crate inteira: fontes e código C de terceiros trazem a licença em subpasta."""
+    achados = [a for a in pasta.rglob("*")
+               if a.is_file() and a.suffix != ".rs" and (NOME_DE_LICENCA.search(a.name) or a.parent.name == "LICENSES")]
+    return sorted(achados + [pasta / outro for outro in OUTROS_TEXTOS.get(crate, [])])
+
+
 def textos(pacotes: list[dict]) -> str:
     quem: dict[str, list[str]] = {}
     sem_texto = []
     for p in pacotes:
         pasta = Path(p["manifest_path"]).parent
-        arquivos = [a for a in sorted(pasta.iterdir())
-                    if a.is_file() and re.match(r"(?i)(licen[cs]e|copying|notice|unlicense)", a.name)]
+        arquivos = arquivos_de_licenca(p["name"], pasta)
         nome = f"{p['name']} {p['version']}"
         if not arquivos:
             sem_texto.append(f"{nome} ({p['license']})")
         for arquivo in arquivos:
-            quem.setdefault(arquivo.read_text(encoding="utf-8", errors="replace").strip(), []).append(nome)
+            nomes = quem.setdefault(arquivo.read_text(encoding="utf-8", errors="replace").strip(), [])
+            if nome not in nomes:
+                nomes.append(nome)
     blocos = [f"Usado por: {', '.join(nomes)}\n\n{texto}" for texto, nomes in quem.items()]
     blocos.append("Publicadas sem arquivo de licença:\n\n" + "\n".join(sem_texto))
     for arquivo in sorted(RAIZ.glob("assets/*/*.txt")):
@@ -135,6 +155,7 @@ def main() -> None:
             if not p["license"] or not aceita(p["license"], lista)]
     if fora:
         sys.exit("licencas: fora da lista do deny.toml:\n" + "\n".join(fora))
+    conferir_os_textos(textos(pacotes))
     novo = gerar(pacotes)
     if not opcao:
         LISTA.write_bytes(novo.encode("utf-8"))

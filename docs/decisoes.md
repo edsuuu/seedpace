@@ -279,7 +279,7 @@ Segunda revisão, os dois achados reproduzidos antes de corrigir:
 ### Licenças, CI e README
 
 - **Uma lista de licenças permitidas**, em `deny.toml`, lida pelo `cargo-deny` e por `scripts/licencas.py`.
-- **Os binários do CI saem com os textos de licença** (`licencas.py --textos`), porque a MIT pede o aviso em cada cópia. Crates publicadas sem arquivo de licença aparecem só com o nome e a licença declarada.
+- **Os binários do CI saem com os textos de licença** (`licencas.py --textos`), porque a MIT pede o aviso em cada cópia. Crates publicadas sem arquivo de licença aparecem só com o nome e a licença declarada. A busca vale para a crate inteira, porque as fontes do egui e o código C de terceiros trazem a licença em subpasta. Os textos das fontes sem "license" no nome são citados um a um, e `--confere` falha se os das fontes do egui sumirem.
 - **`clippy` no CI sem `--all-targets`**, que é o que as tarefas anteriores conferiram.
 - **O exemplo do README usa `--so-local`**: sem ele o cliente ligaria DHT e descoberta local.
 - **`--pasta` que não existe falha** com "No such file or directory". Apareceu ao seguir o README; o README manda criar a pasta, e o conserto está em `docs/primeiras-tarefas.md`.
