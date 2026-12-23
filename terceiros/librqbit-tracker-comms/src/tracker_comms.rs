@@ -1,12 +1,16 @@
-// Changed by the Correnteza project from librqbit-tracker-comms 9.1.0: the HTTP tracker response has a size cap
-// and each request has a deadline. See ALTERACOES.md.
+// Changed by the Correnteza project from librqbit-tracker-comms 9.1.0: the HTTP tracker response has a size cap,
+// each request has a deadline, the
+// announce interval has a floor and each tracker has a quota of peer addresses. See ALTERACOES.md.
 
 use std::collections::HashSet;
 use std::net::SocketAddr;
 use std::net::SocketAddrV4;
 use std::net::SocketAddrV6;
 use std::sync::Arc;
+use std::sync::Mutex;
+use std::sync::PoisonError;
 use std::time::Duration;
+use std::time::Instant;
 
 use anyhow::Context;
 use anyhow::bail;
@@ -87,6 +91,33 @@ type Sender = tokio::sync::mpsc::Sender<SocketAddr>;
 
 const HTTP_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_HTTP_RESPONSE_BYTES: usize = 1 << 20;
+const MAX_PEERS_PER_WINDOW: usize = 1_000;
+const PEER_WINDOW: Duration = Duration::from_secs(600);
+
+// The session keeps every new address it is given, so a tracker that invents addresses grows the process
+// without end. Repeated addresses are free; the window reopens because the session may drop a dead peer
+// and count on the tracker to bring it back. The quota is per tracker: many hostile ones still add up.
+struct Quota {
+    since: Instant,
+    sent: HashSet<SocketAddr>,
+}
+
+impl Quota {
+    fn new() -> Mutex<Self> {
+        Mutex::new(Self {
+            since: Instant::now(),
+            sent: HashSet::new(),
+        })
+    }
+
+    fn admit(&mut self, peer: SocketAddr) -> bool {
+        if self.since.elapsed() >= PEER_WINDOW {
+            self.since = Instant::now();
+            self.sent.clear();
+        }
+        self.sent.len() < MAX_PEERS_PER_WINDOW && self.sent.insert(peer)
+    }
+}
 
 enum SupportedTracker {
     Udp(Url),
@@ -211,6 +242,23 @@ impl TrackerComms {
         Some(s.boxed())
     }
 
+    async fn send_peers(
+        &self,
+        quota: &Mutex<Quota>,
+        peers: impl Iterator<Item = SocketAddr>,
+    ) -> anyhow::Result<()> {
+        for peer in peers {
+            let admitted = quota
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .admit(peer);
+            if admitted {
+                self.tx.send(peer).await.context("rx closed")?;
+            }
+        }
+        Ok(())
+    }
+
     fn add_tracker(
         &self,
         url: SupportedTracker,
@@ -244,9 +292,10 @@ impl TrackerComms {
     async fn task_single_tracker_monitor_http(&self, tracker_url: Url) -> anyhow::Result<()> {
         trace!(url=%tracker_url, "starting monitor");
         let mut event = Some(tracker_comms_http::TrackerRequestEvent::Started);
+        let quota = Quota::new();
 
         loop {
-            let interval = (|| self.tracker_one_request_http(&tracker_url, event))
+            let interval = (|| self.tracker_one_request_http(&tracker_url, event, &quota))
                 .retry(
                     ExponentialBuilder::new()
                         .without_max_times()
@@ -270,6 +319,7 @@ impl TrackerComms {
         &self,
         tracker_url: &Url,
         event: Option<tracker_comms_http::TrackerRequestEvent>,
+        quota: &Mutex<Quota>,
     ) -> anyhow::Result<Duration> {
         let stats = self.stats.get();
         let request = tracker_comms_http::TrackerRequest {
@@ -328,11 +378,10 @@ impl TrackerComms {
             })?
             .0;
 
-        for peer in response.iter_peers() {
-            self.tx.send(peer).await?;
-        }
+        self.send_peers(quota, response.iter_peers()).await?;
+        // A zero interval would have this task calling the tracker in a busy loop.
         Ok(Duration::from_secs(
-            response.min_interval.unwrap_or(response.interval),
+            response.min_interval.unwrap_or(response.interval).max(1),
         ))
     }
 
@@ -349,6 +398,7 @@ impl TrackerComms {
             url.port().context("missing port")?,
         );
 
+        let quota = Quota::new();
         let mut sleep_interval: Option<Duration> = None;
         let mut prev_addrs: Option<UdpTrackerResolveResult> = None;
         loop {
@@ -379,7 +429,7 @@ impl TrackerComms {
             match addrs {
                 UdpTrackerResolveResult::One(addr) => {
                     match self
-                        .tracker_one_request_udp(addr, &client)
+                        .tracker_one_request_udp(addr, &client, &quota)
                         .instrument(trace_span!("udp request", ?addr))
                         .await
                     {
@@ -391,9 +441,9 @@ impl TrackerComms {
                 }
                 UdpTrackerResolveResult::Two(v4, v6) => {
                     let (r4, r6) = tokio::join!(
-                        self.tracker_one_request_udp(v4.into(), &client)
+                        self.tracker_one_request_udp(v4.into(), &client, &quota)
                             .instrument(trace_span!("udp request", addr=?v4)),
-                        self.tracker_one_request_udp(v6.into(), &client)
+                        self.tracker_one_request_udp(v6.into(), &client, &quota)
                             .instrument(trace_span!("udp request", addr=?v6))
                     );
                     sleep_interval = Some(
@@ -411,6 +461,7 @@ impl TrackerComms {
         &self,
         addr: SocketAddr,
         client: &UdpTrackerClient,
+        quota: &Mutex<Quota>,
     ) -> anyhow::Result<Duration> {
         use tracker_comms_udp::*;
 
@@ -440,9 +491,7 @@ impl TrackerComms {
         match client.announce(addr, request).await {
             Ok(response) => {
                 trace!(len = response.addrs.len(), "received announce response");
-                for addr in response.addrs {
-                    self.tx.send(addr).await.context("rx closed")?;
-                }
+                self.send_peers(quota, response.addrs.into_iter()).await?;
                 let sleep = response.interval.max(5);
                 let sleep = Duration::from_secs(sleep as u64);
                 Ok(sleep)
