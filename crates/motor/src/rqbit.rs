@@ -1,9 +1,12 @@
 //! Único arquivo que fala com a librqbit.
 
 use std::{
+    collections::HashMap,
+    io::ErrorKind,
     net::SocketAddr,
     path::{Path, PathBuf},
     sync::Arc,
+    time::Duration,
 };
 
 use correnteza_nucleo::{
@@ -12,12 +15,15 @@ use correnteza_nucleo::{
     estado::Situacao,
 };
 use librqbit::{
-    AddTorrent, AddTorrentOptions, CreateTorrentOptions, DhtSessionConfig, ListenerOptions,
-    ManagedTorrent, Session, SessionOptions, SessionPersistenceConfig, TorrentStatsState,
-    dht::DhtPersistenceConfig, spawn_utils::BlockingSpawner,
+    AddTorrent, AddTorrentOptions, AddTorrentResponse, CreateTorrentOptions, DhtSessionConfig,
+    ListenerOptions, Magnet, ManagedTorrent, Session, SessionOptions, SessionPersistenceConfig,
+    TorrentStatsState, dht::DhtPersistenceConfig, spawn_utils::BlockingSpawner,
 };
 
 const BYTES_POR_HASH: usize = 20;
+/// A librqbit tenta cada par uma vez só por busca. Recomeçar é o que acha quem estava fora do ar.
+const PRAZO_DA_BUSCA: Duration = Duration::from_secs(120);
+const MAX_NOME: usize = 200;
 
 /// Um `.torrent` lido e com todos os nomes conferidos.
 pub struct Torrent {
@@ -113,6 +119,72 @@ impl Torrent {
         };
         Ok(Self { previa, bytes })
     }
+
+    pub fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+}
+
+/// Um magnet conferido.
+pub struct Ima {
+    pub id: Id,
+    /// O que o magnet diz. Só vale até os metadados chegarem.
+    pub nome: String,
+    pub texto: String,
+    pub tem_tracker: bool,
+}
+
+impl Ima {
+    /// # Errors
+    /// `TorrentInvalido` se não é um magnet com info hash v1.
+    pub fn ler(texto: &str) -> Result<Self, Erro> {
+        let texto = sem_escolha_de_arquivos(texto);
+        let magnet =
+            Magnet::parse(&texto).map_err(|erro| Erro::TorrentInvalido(format!("{erro:#}")))?;
+        let id = magnet.as_id20().ok_or_else(|| {
+            Erro::TorrentInvalido("o magnet não traz info hash da versão 1".to_owned())
+        })?;
+        let id = Id(id.0);
+        let nome: String = magnet
+            .name
+            .unwrap_or_default()
+            .chars()
+            .filter(|letra| !letra.is_control())
+            .take(MAX_NOME)
+            .collect();
+        Ok(Self {
+            id,
+            nome: if nome.is_empty() {
+                id.to_string()
+            } else {
+                nome
+            },
+            tem_tracker: !magnet.trackers.is_empty(),
+            texto,
+        })
+    }
+}
+
+/// Tira o `so=`: quem escolhe arquivos é a pessoa, e a librqbit monta na memória a faixa inteira
+/// antes de conferir (`so=0-9999999999` esgotaria a memória).
+fn sem_escolha_de_arquivos(magnet: &str) -> String {
+    // A leitura de URL ignora quebra de linha e tabulação: "s\no=" também seria `so=`.
+    let magnet: String = magnet
+        .trim()
+        .chars()
+        .filter(|letra| !letra.is_control())
+        .collect();
+    let Some((esquema, campos)) = magnet.split_once('?') else {
+        return magnet;
+    };
+    let campos: Vec<_> = campos
+        .split('&')
+        .filter(|campo| {
+            let nome = campo.split('=').next().unwrap_or_default();
+            nome != "so" && !nome.contains('%')
+        })
+        .collect();
+    format!("{esquema}?{}", campos.join("&"))
 }
 
 /// Lê a pasta ou o arquivo e devolve os bytes do `.torrent`.
@@ -149,11 +221,87 @@ pub async fn criar(
     Ok(Torrent::ler(bytes, Regras::deste_sistema())?.bytes)
 }
 
+fn pasta_da_librqbit(estado: &Path) -> PathBuf {
+    estado.join("librqbit")
+}
+
+/// Onde a librqbit guarda o `.torrent` enquanto ele está na sessão dela.
+pub fn copia_do_torrent(estado: &Path, id: Id) -> PathBuf {
+    pasta_da_librqbit(estado).join(format!("{id}.torrent"))
+}
+
+/// Sem os mapas de pedaços, a librqbit confere cada arquivo por inteiro. Com eles, só uma amostra:
+/// pouco depois de uma queda, porque ela espera o disco gravar o mapa, mas não os dados.
+pub fn apagar_mapas(estado: &Path) -> Result<(), Erro> {
+    let pasta = pasta_da_librqbit(estado);
+    let falha = |erro: std::io::Error| Erro::Disco(format!("{}: {erro}", pasta.display()));
+    let entradas = match std::fs::read_dir(&pasta) {
+        Ok(entradas) => entradas,
+        Err(erro) if erro.kind() == ErrorKind::NotFound => return Ok(()),
+        Err(erro) => return Err(falha(erro)),
+    };
+    for entrada in entradas {
+        let caminho = entrada.map_err(falha)?.path();
+        if caminho
+            .extension()
+            .is_some_and(|extensao| extensao == "bitv")
+        {
+            std::fs::remove_file(&caminho).map_err(falha)?;
+        }
+    }
+    Ok(())
+}
+
+/// Um torrent da lista que a librqbit gravou.
+#[derive(serde::Deserialize)]
+pub struct Gravado {
+    #[serde(rename = "info_hash")]
+    pub id: Id,
+    #[serde(rename = "output_folder")]
+    pub destino: PathBuf,
+    #[serde(rename = "only_files")]
+    pub arquivos: Option<Vec<usize>>,
+}
+
+/// A lista da librqbit só serve para recuperar o que a nossa perdeu.
+pub fn lista_gravada(estado: &Path) -> Vec<Gravado> {
+    #[derive(serde::Deserialize)]
+    struct Lista {
+        torrents: HashMap<usize, Gravado>,
+    }
+    let Ok(bytes) = std::fs::read(pasta_da_librqbit(estado).join("session.json")) else {
+        return Vec::new();
+    };
+    match serde_json::from_slice::<Lista>(&bytes) {
+        Ok(lista) => {
+            let mut torrents: Vec<_> = lista.torrents.into_iter().collect();
+            torrents.sort_by_key(|(numero, _)| *numero);
+            torrents.into_iter().map(|(_, torrent)| torrent).collect()
+        }
+        Err(erro) => {
+            tracing::warn!(%erro, "a lista da librqbit está ilegível");
+            Vec::new()
+        }
+    }
+}
+
+/// Tira a lista da librqbit do caminho. Se ela mesma restaurasse os torrents, recriaria a pasta que
+/// sumiu, cortaria arquivo que cresceu e ficaria presa buscando o `.torrent` que faltasse.
+pub fn guardar_lista_a_parte(estado: &Path) -> Result<(), Erro> {
+    let lista = pasta_da_librqbit(estado).join("session.json");
+    match std::fs::rename(&lista, lista.with_added_extension("anterior")) {
+        Err(erro) if erro.kind() != ErrorKind::NotFound => {
+            Err(Erro::Disco(format!("{}: {erro}", lista.display())))
+        }
+        _ => Ok(()),
+    }
+}
+
 pub struct Sessao(Arc<Session>);
 
 impl Sessao {
     pub async fn abrir(estado: &Path, pasta_padrao: PathBuf, rede: Rede) -> Result<Self, Erro> {
-        let estado = estado.join("librqbit");
+        let estado = pasta_da_librqbit(estado);
         let dht = rede.dht.then(|| DhtSessionConfig {
             persistence: Some(DhtPersistenceConfig {
                 config_filename: Some(estado.join("dht.json")),
@@ -187,21 +335,18 @@ impl Sessao {
     }
 
     /// `destino` já vem montado e conferido por `destino::conferir`: aqui a librqbit pode abrir o que existe.
+    /// Entra sempre parado: confere os arquivos e espera quem manda iniciar.
     pub async fn adicionar(
         &self,
         torrent: &Torrent,
         destino: &Path,
         arquivos: Option<Vec<usize>>,
-        parado: bool,
     ) -> Result<Punho, Erro> {
-        let destino = destino.to_str().ok_or_else(|| {
-            Erro::Disco(format!("{} não é um caminho em UTF-8", destino.display()))
-        })?;
         let opcoes = AddTorrentOptions {
-            paused: parado,
+            paused: true,
             only_files: arquivos,
             overwrite: true,
-            output_folder: Some(destino.to_owned()),
+            output_folder: Some(destino.to_string_lossy().into_owned()),
             ..Default::default()
         };
         self.0
@@ -213,12 +358,49 @@ impl Sessao {
             .ok_or_else(|| Erro::Motor("a librqbit não devolveu o torrent".to_owned()))
     }
 
-    pub fn torrents(&self) -> Vec<Punho> {
-        self.0.with_torrents(|torrents| {
-            torrents
-                .map(|(_, torrent)| Punho(torrent.clone()))
-                .collect()
-        })
+    /// Busca os metadados nos pares até achar. Soltar o futuro cancela.
+    pub async fn buscar(&self, magnet: &str) -> Result<Vec<u8>, Erro> {
+        loop {
+            let opcoes = AddTorrentOptions {
+                list_only: true,
+                ..Default::default()
+            };
+            let busca = self
+                .0
+                .add_torrent(AddTorrent::from_url(magnet), Some(opcoes));
+            let Ok(resposta) = tokio::time::timeout(PRAZO_DA_BUSCA, busca).await else {
+                continue;
+            };
+            return match resposta.map_err(do_motor)? {
+                AddTorrentResponse::ListOnly(lista) => Ok(lista.torrent_bytes.to_vec()),
+                _ => Err(Erro::Motor(
+                    "a librqbit não devolveu os metadados".to_owned(),
+                )),
+            };
+        }
+    }
+
+    /// Tira da librqbit sem tocar nos arquivos baixados. Apaga o `.torrent` e o mapa de pedaços dela.
+    pub async fn esquecer(&self, punho: &Punho) {
+        // Sem apagar arquivos, ela só falha se o torrent já não está lá.
+        if let Err(erro) = self.0.delete(punho.0.id().into(), false).await {
+            tracing::warn!("a librqbit não esqueceu o torrent: {erro:#}");
+        }
+    }
+
+    pub async fn pausar(&self, punho: &Punho) -> Result<(), Erro> {
+        self.0.pause(&punho.0).await.map_err(do_motor)
+    }
+
+    pub async fn iniciar(&self, punho: &Punho) -> Result<(), Erro> {
+        self.0.unpause(&punho.0).await.map_err(do_motor)
+    }
+
+    pub async fn escolher(&self, punho: &Punho, arquivos: &[usize]) -> Result<(), Erro> {
+        self.0
+            .update_only_files(&punho.0, &arquivos.iter().copied().collect())
+            .await
+            .map_err(do_motor)
     }
 
     pub async fn fechar(&self) {
@@ -227,6 +409,7 @@ impl Sessao {
 }
 
 /// Um torrent dentro da librqbit.
+#[derive(Clone)]
 pub struct Punho(Arc<ManagedTorrent>);
 
 /// O que a librqbit informa sobre um torrent agora.
@@ -240,6 +423,21 @@ pub struct Leitura {
     pub descida: u64,
     pub subida: u64,
     pub pares: u32,
+}
+
+impl Leitura {
+    /// De quem não está na librqbit.
+    pub fn de_fora(situacao: Situacao) -> Self {
+        Self {
+            situacao,
+            concluido: false,
+            baixado: 0,
+            enviado: None,
+            descida: 0,
+            subida: 0,
+            pares: 0,
+        }
+    }
 }
 
 impl Punho {
@@ -261,27 +459,6 @@ impl Punho {
             subida: vivo.map_or(0, |vivo| vivo.upload_speed.as_bytes()),
             pares: vivo.map_or(0, |vivo| vivo.snapshot.peer_stats.live),
         }
-    }
-
-    /// Relê o torrent a partir da cópia que a librqbit guarda.
-    pub fn torrent(&self) -> Result<Torrent, Erro> {
-        let bytes = self
-            .0
-            .with_metadata(|dados| dados.torrent_bytes.to_vec())
-            .map_err(do_motor)?;
-        Torrent::ler(bytes, Regras::deste_sistema())
-    }
-
-    pub fn destino(&self) -> &Path {
-        self.0.output_folder()
-    }
-
-    pub fn arquivos(&self) -> Option<Vec<usize>> {
-        self.0.only_files()
-    }
-
-    pub fn pausado(&self) -> bool {
-        self.0.is_paused()
     }
 }
 
@@ -410,6 +587,47 @@ mod tests {
         ] {
             let erro = ler(ruim).unwrap_err();
             assert!(matches!(erro, Erro::TorrentInvalido(_)), "{erro}");
+        }
+    }
+
+    const HASH: &str = "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f";
+
+    #[test]
+    fn magnet_traz_id_nome_e_trackers() {
+        let ima = Ima::ler(&format!(
+            " magnet:?xt=urn:btih:{HASH}&dn=fotos+da%0Aserra&tr=http://127.0.0.1:4250/announce%3Fa%3D1\n"
+        ))
+        .unwrap();
+        assert_eq!(ima.id.to_string(), HASH);
+        assert_eq!(ima.nome, "fotos daserra", "sem a quebra de linha");
+        assert!(ima.tem_tracker);
+    }
+
+    #[test]
+    fn magnet_sem_nome_mostra_o_info_hash() {
+        let ima = Ima::ler(&format!("magnet:?xt=urn:btih:{HASH}")).unwrap();
+        assert_eq!((ima.nome.as_str(), ima.tem_tracker), (HASH, false));
+    }
+
+    #[test]
+    fn faixa_de_arquivos_gigante_no_magnet_nao_esgota_a_memoria() {
+        for nome in ["so", "s\no", "%73o", "s%6F"] {
+            let ima = Ima::ler(&format!(
+                "magnet:?{nome}=0-18446744073709551614&xt=urn:btih:{HASH}"
+            ))
+            .unwrap();
+            assert_eq!(ima.texto, format!("magnet:?xt=urn:btih:{HASH}"));
+        }
+    }
+
+    #[test]
+    fn magnet_malformado_ou_so_da_versao_2_e_recusado() {
+        let v2 = format!("magnet:?xt=urn:btmh:1220{}", "0f".repeat(32));
+        for ruim in ["", "magnet:", "magnet:?dn=x", "http://exemplo.test/a", &v2] {
+            assert!(
+                matches!(Ima::ler(ruim), Err(Erro::TorrentInvalido(_))),
+                "{ruim}"
+            );
         }
     }
 }

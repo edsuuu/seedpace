@@ -1,13 +1,16 @@
 //! Confere o destino antes de a librqbit abrir qualquer arquivo: ela corta e sobrescreve sem avisar.
 
 use std::{
+    collections::HashSet,
     io::ErrorKind,
     path::{Path, PathBuf},
+    time::SystemTime,
 };
 
 use correnteza_nucleo::{ArquivoPrevia, Erro};
 
 /// Vale para todos os arquivos do torrent, não só os escolhidos: a librqbit abre todos.
+/// Devolve os índices dos que já existem.
 ///
 /// # Errors
 /// `CaminhoRecusado` se um link simbólico leva para fora de `pasta`, `ArquivoMaior` se algum seria cortado
@@ -17,8 +20,8 @@ pub fn conferir(
     destino: &Path,
     arquivos: &[ArquivoPrevia],
     usar_existentes: bool,
-) -> Result<(), Erro> {
-    let mut existentes = Vec::new();
+) -> Result<Vec<usize>, Erro> {
+    let (mut existentes, mut indices) = (Vec::new(), Vec::new());
     for arquivo in arquivos {
         let caminho = destino.join(&arquivo.caminho);
         recusar_link_para_fora(pasta, &caminho)?;
@@ -31,9 +34,10 @@ pub fn conferir(
             return Err(Erro::ArquivoMaior { caminho });
         }
         existentes.push(caminho);
+        indices.push(arquivo.indice);
     }
     if existentes.is_empty() || usar_existentes {
-        return Ok(());
+        return Ok(indices);
     }
     Err(Erro::DestinoOcupado { existentes })
 }
@@ -64,10 +68,67 @@ fn recusar_link_para_fora(pasta: &Path, caminho: &Path) -> Result<(), Erro> {
     Ok(())
 }
 
+/// Apaga os arquivos dados e as pastas do torrent que ficarem vazias. Devolve o que não saiu, com o motivo.
+/// `solto` é o torrent de um arquivo só: o destino dele é a pasta da pessoa e nunca é apagado.
+pub fn apagar<'a>(
+    pasta: &Path,
+    destino: &Path,
+    arquivos: impl Iterator<Item = &'a ArquivoPrevia>,
+    solto: bool,
+) -> Vec<(PathBuf, String)> {
+    let mut restaram = Vec::new();
+    let mut pastas = HashSet::new();
+    for arquivo in arquivos {
+        let caminho = destino.join(&arquivo.caminho);
+        // A pasta pode ter virado um link depois que o torrent entrou na lista.
+        let apagado = recusar_link_para_fora(pasta, &caminho).and_then(|()| {
+            match std::fs::remove_file(&caminho) {
+                Err(erro) if !nao_existe(&erro) => Err(Erro::Disco(erro.to_string())),
+                _ => Ok(()),
+            }
+        });
+        match apagado {
+            Ok(()) => pastas.extend(arquivo.caminho.ancestors().skip(1)),
+            Err(Erro::Disco(motivo) | Erro::CaminhoRecusado { motivo, .. }) => {
+                restaram.push((caminho, motivo));
+            }
+            Err(erro) => restaram.push((caminho, erro.to_string())),
+        }
+    }
+    let mut pastas: Vec<_> = pastas
+        .into_iter()
+        .filter(|relativa| !solto || !relativa.as_os_str().is_empty())
+        .collect();
+    pastas.sort_by_key(|relativa| std::cmp::Reverse(relativa.components().count()));
+    for relativa in pastas {
+        // `remove_dir` recusa pasta com conteúdo: o que é da pessoa fica.
+        std::fs::remove_dir(destino.join(relativa)).ok();
+    }
+    restaram
+}
+
+/// Espera o disco confirmar os arquivos escritos desde `inicio`. A librqbit só faz isso com o mapa de pedaços.
+pub fn sincronizar(caminhos: &[PathBuf], inicio: SystemTime) -> std::io::Result<()> {
+    for caminho in caminhos {
+        // Pasta que sumiu ou arquivo apagado por fora: não há o que confirmar.
+        let Ok(dados) = std::fs::metadata(caminho) else {
+            continue;
+        };
+        if dados.modified()? >= inicio {
+            // O Windows só confirma arquivo aberto para escrita.
+            std::fs::OpenOptions::new()
+                .write(true)
+                .open(caminho)?
+                .sync_all()?;
+        }
+    }
+    Ok(())
+}
+
 /// Caminho absoluto e sem links da pasta escolhida.
 ///
 /// # Errors
-/// `Disco` se ela não existe ou não é pasta.
+/// `Disco` se ela não existe, não é pasta ou não dá para escrever em UTF-8, que é como a librqbit a recebe.
 pub fn pasta_escolhida(pasta: &Path) -> Result<PathBuf, Erro> {
     let falha = |motivo: String| Erro::Disco(format!("{}: {motivo}", pasta.display()));
     let real = pasta
@@ -75,6 +136,9 @@ pub fn pasta_escolhida(pasta: &Path) -> Result<PathBuf, Erro> {
         .map_err(|erro| falha(erro.to_string()))?;
     if !real.is_dir() {
         return Err(falha("não é uma pasta".to_owned()));
+    }
+    if real.to_str().is_none() {
+        return Err(falha("não é um caminho em UTF-8".to_owned()));
     }
     Ok(real)
 }

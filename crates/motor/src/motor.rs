@@ -2,28 +2,31 @@
 
 use std::{
     collections::HashMap,
-    fs::File,
-    io::Read,
     path::{Path, PathBuf},
     sync::{Arc, Mutex, MutexGuard, PoisonError},
-    time::Duration,
+    time::{Duration, SystemTime},
 };
 
 use correnteza_nucleo::{
-    Adicao, Config, Erro, Fonte, Id, Previa, Rede, Retrato,
+    Adicao, Config, Erro, Estado as EstadoMostrado, Fonte, Id, Previa, Rede, Retrato,
     caminho::{self, Regras},
+    estado::{Intencao, Situacao},
+    fila::{self, Acao},
 };
 use tokio::{sync::watch, task::JoinHandle};
 
 use crate::{
-    controle::{Item, escolhidos},
+    controle::{Busca, Item, escolhidos},
     destino,
-    rqbit::{Sessao, Torrent},
+    guarda::{Estado, Guarda, Registro, ler_com_teto},
+    rqbit::{self, Ima, Sessao, Torrent},
 };
 
-const MAX_TORRENT: u64 = 32 << 20;
 const CICLO: Duration = Duration::from_millis(500);
+const CICLOS_ENTRE_GRAVACOES: u32 = 60;
 const PRAZO_PARA_FECHAR: Duration = Duration::from_secs(5);
+/// Há discos que guardam a hora do arquivo com 2 segundos de precisão.
+const FOLGA_DO_RELOGIO: Duration = Duration::from_secs(5);
 
 /// Pasta de estado usada quando ninguém escolhe outra.
 ///
@@ -45,25 +48,55 @@ struct Interno {
     itens: Mutex<Vec<Item>>,
     /// Torrents já lidos por `previa`, à espera de `adicionar`.
     previas: Mutex<HashMap<Id, Arc<Torrent>>>,
+    guarda: Mutex<Guarda>,
+    /// A que vai para o disco. A do retrato pode ter a rede trocada só nesta sessão.
+    config_guardada: Config,
     config: Config,
     retrato: watch::Sender<Arc<Retrato>>,
-    /// Uma adição por vez: duas ao mesmo tempo passariam as duas pela conferência do destino.
-    adicionando: tokio::sync::Mutex<()>,
+    /// Uma mudança por vez: duas adições ao mesmo tempo passariam as duas pela conferência do destino,
+    /// e uma remoção no meio de uma verificação traria o torrent de volta.
+    vez: tokio::sync::Mutex<()>,
+    aberto_em: SystemTime,
 }
 
 impl Motor {
-    /// Abre a sessão guardada em `pasta_estado` e começa a publicar retratos.
-    /// Sem `rede`, usa a pública com porta sorteada.
+    /// Abre a sessão guardada em `pasta_estado` e começa a publicar retratos. Se a sessão anterior
+    /// não fechou direito, confere todos os torrents por inteiro.
+    /// Sem `rede`, usa a guardada; no primeiro uso, a pública com porta sorteada.
     ///
     /// # Errors
-    /// `Disco` se a pasta não pode ser criada; `Motor` se a porta está ocupada ou o estado é ilegível.
+    /// `EstadoEmUso` se outro Correnteza usa a pasta; `Disco` se ela não serve; `Motor` se a porta está ocupada.
     pub async fn abrir(pasta_estado: &Path, rede: Option<Rede>) -> Result<Self, Erro> {
-        std::fs::create_dir_all(pasta_estado)
-            .map_err(|erro| Erro::Disco(format!("{}: {erro}", pasta_estado.display())))?;
-        let rede = rede.unwrap_or_else(|| Rede::publica(0));
-        let config = Config::nova(pasta_de_downloads(), rede);
-        let sessao = Sessao::abrir(pasta_estado, config.pasta_padrao.clone(), rede).await?;
-        let itens = adotar(&sessao);
+        let (mut guarda, estado) = Guarda::abrir(pasta_estado)?;
+        let caiu = estado.as_ref().is_none_or(|estado| estado.sessao_aberta);
+        let mut estado = estado.unwrap_or_else(|| Estado {
+            sessao_aberta: true,
+            config: Config::nova(pasta_de_downloads(), Rede::publica(0)),
+            torrents: Vec::new(),
+        });
+        adotar(pasta_estado, &guarda, &mut estado.torrents);
+        if caiu {
+            rqbit::apagar_mapas(pasta_estado)?;
+        }
+        estado.sessao_aberta = true;
+        guarda.gravar(&estado)?;
+        rqbit::guardar_lista_a_parte(pasta_estado)?;
+
+        let config = Config {
+            rede: rede.unwrap_or(estado.config.rede),
+            ..estado.config.clone()
+        };
+        let aberto_em = SystemTime::now() - FOLGA_DO_RELOGIO;
+        let sessao =
+            match Sessao::abrir(pasta_estado, config.pasta_padrao.clone(), config.rede).await {
+                Ok(sessao) => sessao,
+                Err(erro) => {
+                    // Nada foi escrito: a próxima abertura não precisa conferir tudo.
+                    estado.sessao_aberta = false;
+                    guarda.gravar(&estado)?;
+                    return Err(erro);
+                }
+            };
         let vazio = Retrato {
             serie: 0,
             torrents: Vec::new(),
@@ -73,40 +106,48 @@ impl Motor {
         };
         let interno = Arc::new(Interno {
             sessao,
-            itens: Mutex::new(itens),
+            itens: Mutex::new(estado.torrents.into_iter().map(Item::guardado).collect()),
             previas: Mutex::default(),
+            guarda: Mutex::new(guarda),
+            config_guardada: estado.config,
             config,
             retrato: watch::Sender::new(Arc::new(vazio)),
-            adicionando: tokio::sync::Mutex::default(),
+            vez: tokio::sync::Mutex::default(),
+            aberto_em,
         });
+        interno.recolocar_todos().await;
         interno.publicar();
-        let laco = tokio::spawn({
-            let interno = interno.clone();
-            async move {
-                let mut relogio = tokio::time::interval(CICLO);
-                loop {
-                    relogio.tick().await;
-                    interno.publicar();
-                }
-            }
-        });
+        let laco = tokio::spawn(interno.clone().controlar());
         Ok(Self { interno, laco })
     }
 
-    /// Lê e confere o torrent. Não escreve nada em disco.
+    /// Lê e confere o torrent. Não escreve nada na pasta de destino.
+    ///
+    /// Magnet entra na lista na hora e só volta quando os metadados chegam. Soltar este futuro
+    /// não cancela a busca; quem cancela é `remover`.
     ///
     /// # Errors
-    /// `Disco`, `TorrentInvalido` ou `CaminhoRecusado`.
+    /// `Disco`, `TorrentInvalido`, `CaminhoRecusado`, ou `NaoEncontrado` se o magnet foi removido.
     pub async fn previa(&self, fonte: Fonte) -> Result<Previa, Erro> {
-        let Fonte::Arquivo(caminho) = fonte else {
-            return Err(Erro::Motor(
-                "magnet ainda não é aceito nesta versão".to_owned(),
-            ));
+        let id = match fonte {
+            Fonte::Arquivo(caminho) => {
+                let torrent = Torrent::ler(ler_com_teto(&caminho)?, Regras::deste_sistema())?;
+                let previa = torrent.previa.clone();
+                trancar(&self.interno.previas).insert(previa.id, Arc::new(torrent));
+                return Ok(previa);
+            }
+            Fonte::Magnet(magnet) => self.interno.registrar_magnet(&magnet, None).await?,
+            Fonte::Pendente(id) => {
+                return self.interno.com_item(id, |item| {
+                    item.previa()
+                        .map(|previa| previa.as_ref().clone())
+                        .ok_or_else(|| {
+                            Erro::Motor("os metadados do magnet ainda não chegaram".to_owned())
+                        })
+                })?;
+            }
         };
-        let torrent = Torrent::ler(ler_com_teto(&caminho)?, Regras::deste_sistema())?;
-        let previa = torrent.previa.clone();
-        trancar(&self.interno.previas).insert(previa.id, Arc::new(torrent));
-        Ok(previa)
+        self.esperar_metadados(id).await
     }
 
     /// Põe na lista um torrent que passou por `previa`. Repetir o mesmo pedido não duplica.
@@ -115,47 +156,143 @@ impl Motor {
     /// `Motor` se o torrent já está na lista com outra pasta ou outros arquivos: o item fica como estava.
     /// `NaoEncontrado` sem prévia; `Disco`, `DestinoDeOutro`, `CaminhoRecusado`, `ArquivoMaior` ou
     /// `DestinoOcupado` se o destino não serve. Em todos eles nada é gravado.
+    /// Se o destino serve e a librqbit falha, o erro volta e o torrent fica na lista como "com erro".
     pub async fn adicionar(&self, id: Id, adicao: Adicao) -> Result<(), Erro> {
-        let _vez = self.interno.adicionando.lock().await;
-        if let Some(item) = trancar(&self.interno.itens)
-            .iter()
-            .find(|item| item.previa.id == id)
-        {
-            return conferir_repetido(item, &adicao);
-        }
-        let torrent = trancar(&self.interno.previas)
-            .get(&id)
-            .cloned()
-            .ok_or(Erro::NaoEncontrado(id))?;
-        let previa = &torrent.previa;
-        conferir_escolha(previa, adicao.arquivos.as_deref())?;
-
-        let pasta = destino::pasta_escolhida(&adicao.pasta)?;
-        let destino = caminho::destino(&pasta, previa);
-        self.recusar_destino_de_outro(previa, &destino)?;
-        destino::conferir(&pasta, &destino, &previa.arquivos, adicao.usar_existentes)?;
-
-        let punho = self
-            .interno
-            .sessao
-            .adicionar(&torrent, &destino, adicao.arquivos.clone(), adicao.parado)
-            .await?;
-        let item = Item::novo(
-            punho,
-            previa.clone(),
-            destino,
-            adicao.arquivos.as_deref(),
-            adicao.parado,
-        );
-        let posicao = if adicao.no_topo { 0 } else { usize::MAX };
-        {
-            let mut itens = trancar(&self.interno.itens);
-            let posicao = posicao.min(itens.len());
-            itens.insert(posicao, item);
-        }
-        trancar(&self.interno.previas).remove(&id);
+        let _vez = self.interno.vez.lock().await;
+        let resultado = self.interno.adicionar(id, &adicao).await;
         self.interno.publicar();
-        Ok(())
+        resultado
+    }
+
+    /// Põe o magnet na lista e volta na hora. `adicao` vale quando os metadados chegarem, mesmo depois
+    /// de reabrir. Se o destino for recusado, o torrent fica "com erro" com o motivo.
+    ///
+    /// # Errors
+    /// `TorrentInvalido` se não é um magnet; `Disco` se a pasta não serve; e, se os metadados já
+    /// chegaram antes, os mesmos de `adicionar`.
+    pub async fn adicionar_magnet(&self, magnet: String, adicao: Adicao) -> Result<Id, Erro> {
+        if adicao.arquivos.as_ref().is_some_and(Vec::is_empty) {
+            return Err(sem_arquivos());
+        }
+        let adicao = Adicao {
+            // Caminho relativo mudaria de lugar se o app reabrisse em outra pasta.
+            pasta: destino::pasta_escolhida(&adicao.pasta)?,
+            ..adicao
+        };
+        self.interno.registrar_magnet(&magnet, Some(adicao)).await
+    }
+
+    /// # Errors
+    /// `NaoEncontrado`, `Motor` ou `Disco`.
+    pub async fn pausar(&self, id: Id) -> Result<(), Erro> {
+        let _vez = self.interno.vez.lock().await;
+        self.interno.pausar(id).await?;
+        self.interno.gravar_e_publicar()
+    }
+
+    /// Também é o "tentar de novo" de quem está com erro.
+    ///
+    /// # Errors
+    /// `NaoEncontrado`; `Motor` se falta escolher a pasta; ou o motivo de continuar com erro.
+    pub async fn retomar(&self, id: Id) -> Result<(), Erro> {
+        let _vez = self.interno.vez.lock().await;
+        let regras = self.interno.regras();
+        self.interno.com_item(id, |item| {
+            let (fatos, _) = item.fatos();
+            item.registro.intencao = fila::ao_retomar(&fatos, &regras);
+            if let Some(adicao) = &mut item.registro.adicao {
+                adicao.parado = false;
+            }
+        })?;
+        let resultado = self.interno.iniciar(id).await;
+        self.interno.gravar_e_publicar()?;
+        resultado
+    }
+
+    /// Tira da lista. Com `apagar_arquivos`, apaga só o que é do torrent: arquivo que já estava no
+    /// destino e não foi escolhido fica.
+    ///
+    /// # Errors
+    /// `NaoEncontrado`; `Disco` se a lista não pôde ser gravada, e aí nada muda; `NaoApagados` com o que
+    /// ficou no disco, e aí o torrent já saiu da lista.
+    pub async fn remover(&self, id: Id, apagar_arquivos: bool) -> Result<(), Erro> {
+        let _vez = self.interno.vez.lock().await;
+        let interno = &self.interno;
+        let (posicao, item) = {
+            let mut itens = trancar(&interno.itens);
+            let posicao = itens
+                .iter()
+                .position(|item| item.registro.id == id)
+                .ok_or(Erro::NaoEncontrado(id))?;
+            (posicao, itens.remove(posicao))
+        };
+        // Primeiro a lista: se o processo morrer depois daqui, o torrent não volta para baixar o que foi apagado.
+        if let Err(erro) = interno.gravar() {
+            trancar(&interno.itens).insert(posicao, item);
+            return Err(erro);
+        }
+        if let Some(punho) = &item.punho {
+            interno.sessao.esquecer(punho).await;
+        }
+        trancar(&interno.guarda).apagar_torrent(id);
+        interno.publicar();
+        let restaram = if apagar_arquivos {
+            apagar_do_disco(&item)
+        } else {
+            Vec::new()
+        };
+        if restaram.is_empty() {
+            return Ok(());
+        }
+        Err(Erro::NaoApagados { restaram })
+    }
+
+    /// Troca os arquivos que serão baixados.
+    ///
+    /// # Errors
+    /// `NaoEncontrado`; `Motor` se o índice não existe, se nada foi escolhido, se falta escolher a pasta ou
+    /// se os arquivos estão sendo conferidos.
+    pub async fn escolher_arquivos(&self, id: Id, arquivos: Vec<usize>) -> Result<(), Erro> {
+        let _vez = self.interno.vez.lock().await;
+        let punho = self.interno.com_item(id, |item| {
+            let previa = item.previa().ok_or_else(falta_escolher)?;
+            conferir_escolha(previa, Some(&arquivos))?;
+            if item.registro.pasta.is_none() {
+                return Err(falta_escolher());
+            }
+            if item.punho.is_some()
+                && matches!(
+                    item.ler().situacao,
+                    Situacao::Conferindo | Situacao::ConferenciaInterrompida
+                )
+            {
+                return Err(Erro::Motor(
+                    "espere a verificação terminar para mudar os arquivos".to_owned(),
+                ));
+            }
+            Ok(item.punho.clone())
+        })??;
+        if let Some(punho) = punho {
+            self.interno.sessao.escolher(&punho, &arquivos).await?;
+        }
+        self.interno
+            .com_item(id, |item| item.escolher(Some(arquivos)))?;
+        self.interno.gravar_e_publicar()
+    }
+
+    /// Confere de novo cada pedaço no disco. Se a pasta sumiu, o torrent fica "com erro" e continua na lista.
+    ///
+    /// # Errors
+    /// `NaoEncontrado`; `Motor` se falta escolher a pasta; `Disco` ou `ArquivoMaior` se não deu para conferir.
+    pub async fn verificar(&self, id: Id) -> Result<(), Erro> {
+        let _vez = self.interno.vez.lock().await;
+        self.interno.com_item(id, |item| {
+            let tem_pasta = item.registro.pasta.is_some();
+            tem_pasta.then_some(()).ok_or_else(falta_escolher)
+        })??;
+        let resultado = self.interno.recolocar(id).await;
+        self.interno.gravar_e_publicar()?;
+        resultado
     }
 
     pub fn retrato(&self) -> Arc<Retrato> {
@@ -166,41 +303,87 @@ impl Motor {
         self.interno.retrato.subscribe()
     }
 
+    /// Para a sessão, espera o disco confirmar o que foi baixado e marca o fechamento como limpo.
+    ///
     /// # Errors
-    /// `Motor` se a sessão não parar em 5 segundos.
+    /// `Motor` se não terminar em 5 segundos. A próxima abertura confere tudo.
     pub async fn fechar(self) -> Result<(), Erro> {
-        self.laco.abort();
-        tokio::time::timeout(PRAZO_PARA_FECHAR, self.interno.sessao.fechar())
+        tokio::time::timeout(PRAZO_PARA_FECHAR, self.interno.fechar(&self.laco))
             .await
-            .map_err(|_| Erro::Motor("a sessão não fechou em 5 segundos".to_owned()))
+            .map_err(|_| Erro::Motor("a sessão não fechou em 5 segundos".to_owned()))?
     }
 
-    fn recusar_destino_de_outro(&self, previa: &Previa, destino: &Path) -> Result<(), Erro> {
-        let novos: Vec<_> = previa
-            .arquivos
-            .iter()
-            .map(|arquivo| destino.join(&arquivo.caminho))
-            .collect();
-        for item in trancar(&self.interno.itens).iter() {
-            let ocupados: Vec<_> = item.caminhos().collect();
-            if let Some(caminho) = caminho::conflito(&novos, &ocupados) {
-                return Err(Erro::DestinoDeOutro {
-                    caminho: caminho.to_owned(),
-                    de: item.previa.id,
-                });
+    async fn esperar_metadados(&self, id: Id) -> Result<Previa, Erro> {
+        let chegou = |retrato: &Arc<Retrato>| {
+            !retrato.torrents.iter().any(|torrent| {
+                torrent.id == id && torrent.estado == EstadoMostrado::BuscandoMetadados
+            })
+        };
+        // O emissor vive no `self`: a espera só termina pela condição.
+        self.assinar().wait_for(chegou).await.ok();
+        self.interno.com_item(id, |item| {
+            if let Some(previa) = item.previa() {
+                return Ok(previa.as_ref().clone());
             }
-        }
-        Ok(())
+            Err(item.falha.clone().unwrap_or(Erro::NaoEncontrado(id)))
+        })?
     }
 }
 
 impl Drop for Motor {
     fn drop(&mut self) {
         self.laco.abort();
+        // As buscas seguram o `Interno`: sem isto, a trava de instância não seria solta.
+        for item in trancar(&self.interno.itens).iter_mut() {
+            item.busca = None;
+        }
     }
 }
 
 impl Interno {
+    async fn controlar(self: Arc<Self>) {
+        let mut relogio = tokio::time::interval(CICLO);
+        let mut ciclos = 0;
+        loop {
+            relogio.tick().await;
+            self.publicar();
+            // Com uma ação da pessoa em andamento, a vez é dela.
+            let Ok(_vez) = self.vez.try_lock() else {
+                continue;
+            };
+            self.aplicar_fila().await;
+            ciclos += 1;
+            if ciclos % CICLOS_ENTRE_GRAVACOES == 0
+                && let Err(erro) = self.gravar()
+            {
+                tracing::error!(%erro, "o estado não foi gravado; nova tentativa em 30 s");
+            }
+        }
+    }
+
+    /// Todo torrent entra parado na librqbit. Quem deve rodar começa aqui, quando a conferência termina.
+    async fn aplicar_fila(self: &Arc<Self>) {
+        let fatos: Vec<_> = trancar(&self.itens)
+            .iter_mut()
+            .map(|item| item.fatos().0)
+            .collect();
+        for acao in fila::decidir(&fatos, &self.regras()) {
+            // Sem vagas nem meta, a fila só manda iniciar.
+            let Acao::Iniciar(id) = acao else { continue };
+            if let Err(erro) = self.iniciar(id).await {
+                tracing::warn!(%id, %erro, "o torrent não iniciou");
+            }
+        }
+    }
+
+    /// ponytail: sem limite de vagas nem meta de ratio. A T9 troca por `self.config` e aplica as pausas.
+    fn regras(&self) -> fila::Regras {
+        fila::Regras {
+            max_baixando: u32::MAX,
+            alvo_ratio: None,
+        }
+    }
+
     /// Só publica quando algo mudou: quem assina não acorda à toa.
     fn publicar(&self) {
         let torrents: Vec<_> = trancar(&self.itens)
@@ -222,49 +405,496 @@ impl Interno {
             true
         });
     }
+
+    fn gravar(&self) -> Result<(), Erro> {
+        self.gravar_com_marca(true)
+    }
+
+    fn gravar_com_marca(&self, sessao_aberta: bool) -> Result<(), Erro> {
+        // A guarda antes da lista: duas gravações ao mesmo tempo não trocam de ordem.
+        let mut guarda = trancar(&self.guarda);
+        let torrents = trancar(&self.itens)
+            .iter()
+            .map(|item| item.registro.clone())
+            .collect();
+        guarda.gravar(&Estado {
+            sessao_aberta,
+            config: self.config_guardada.clone(),
+            torrents,
+        })
+    }
+
+    /// Publica mesmo se a gravação falhar: a mudança já aconteceu.
+    fn gravar_e_publicar(&self) -> Result<(), Erro> {
+        let resultado = self.gravar();
+        self.publicar();
+        resultado
+    }
+
+    fn com_item<Saida>(
+        &self,
+        id: Id,
+        usar: impl FnOnce(&mut Item) -> Saida,
+    ) -> Result<Saida, Erro> {
+        trancar(&self.itens)
+            .iter_mut()
+            .find(|item| item.registro.id == id)
+            .map(usar)
+            .ok_or(Erro::NaoEncontrado(id))
+    }
+
+    async fn adicionar(&self, id: Id, adicao: &Adicao) -> Result<(), Erro> {
+        let lido = trancar(&self.previas).get(&id).cloned();
+        let (previa, registro) = self
+            .com_item(id, |item| {
+                (item.previa().cloned(), Some(item.registro.clone()))
+            })
+            .unwrap_or_default();
+        let previa = previa
+            .or_else(|| Some(Arc::new(lido.as_ref()?.previa.clone())))
+            .ok_or(Erro::NaoEncontrado(id))?;
+        if let Some(registro) = &registro
+            && registro.pasta.is_some()
+        {
+            conferir_repetido(registro, &previa, adicao)?;
+            return self.reaproveitar(id, lido.as_deref()).await;
+        }
+
+        conferir_escolha(&previa, adicao.arquivos.as_deref())?;
+        let pasta = destino::pasta_escolhida(&adicao.pasta)?;
+        let pasta_final = caminho::destino(&pasta, &previa);
+        self.recusar_destino_de_outro(&previa, &pasta_final)?;
+        let ja_existiam = destino::conferir(
+            &pasta,
+            &pasta_final,
+            &previa.arquivos,
+            adicao.usar_existentes,
+        )?;
+
+        // Primeiro o registro: se o processo morrer durante a adição, o torrent continua na lista.
+        if let Some(torrent) = &lido {
+            trancar(&self.guarda).guardar_torrent(torrent)?;
+        }
+        self.registrar(id, &previa, adicao, pasta, ja_existiam)?;
+        trancar(&self.previas).remove(&id);
+        self.colocar(id).await
+    }
+
+    /// O mesmo pedido de novo: nada a fazer, a não ser que o torrent esteja fora da librqbit.
+    async fn reaproveitar(&self, id: Id, lido: Option<&Torrent>) -> Result<(), Erro> {
+        if self.com_item(id, |item| item.punho.is_some())? {
+            return Ok(());
+        }
+        if let Some(torrent) = lido {
+            trancar(&self.guarda).guardar_torrent(torrent)?;
+        }
+        self.colocar(id).await
+    }
+
+    /// Grava o pedido aceito. Se o disco falhar, a lista volta a ser o que era.
+    fn registrar(
+        &self,
+        id: Id,
+        previa: &Previa,
+        adicao: &Adicao,
+        pasta: PathBuf,
+        ja_existiam: Vec<usize>,
+    ) -> Result<(), Erro> {
+        let (posicao, antes) = {
+            let mut itens = trancar(&self.itens);
+            let posicao = itens.iter().position(|item| item.registro.id == id);
+            let mut item = match posicao {
+                Some(posicao) => itens.remove(posicao),
+                None => Item::novo(id, previa.nome.clone()),
+            };
+            let antes = posicao.map(|posicao| (posicao, item.registro.clone()));
+            item.registro.pasta = Some(pasta);
+            item.registro.ja_existiam = ja_existiam;
+            item.registro.adicao = None;
+            item.registro.intencao = if adicao.parado {
+                Intencao::PausadoPelaPessoa
+            } else {
+                Intencao::Rodar
+            };
+            item.falha = None;
+            item.conhecer(previa.clone());
+            item.escolher(adicao.arquivos.clone());
+            let nova = if adicao.no_topo {
+                0
+            } else {
+                posicao.unwrap_or(itens.len())
+            };
+            itens.insert(nova, item);
+            (nova, antes)
+        };
+        let Err(erro) = self.gravar() else {
+            return Ok(());
+        };
+        let mut itens = trancar(&self.itens);
+        let mut item = itens.remove(posicao);
+        if let Some((posicao, registro)) = antes {
+            item.registro = registro;
+            itens.insert(posicao, item);
+        }
+        Err(erro)
+    }
+
+    fn recusar_destino_de_outro(&self, previa: &Previa, destino: &Path) -> Result<(), Erro> {
+        let novos: Vec<_> = previa
+            .arquivos
+            .iter()
+            .map(|arquivo| destino.join(&arquivo.caminho))
+            .collect();
+        for item in trancar(&self.itens).iter() {
+            if let Some(caminho) = caminho::conflito(&novos, &item.caminhos()) {
+                return Err(Erro::DestinoDeOutro {
+                    caminho: caminho.to_owned(),
+                    de: item.registro.id,
+                });
+            }
+        }
+        Ok(())
+    }
+
+    /// Põe na librqbit um torrent já registrado. A falha fica no item, que aparece "com erro".
+    async fn colocar(&self, id: Id) -> Result<(), Erro> {
+        let resultado = self.tentar_colocar(id).await;
+        self.com_item(id, |item| {
+            item.falha = resultado.as_ref().err().cloned();
+        })?;
+        resultado
+    }
+
+    async fn tentar_colocar(&self, id: Id) -> Result<(), Erro> {
+        let torrent = trancar(&self.guarda).torrent(id)?;
+        let registro = self.com_item(id, |item| {
+            item.conhecer(torrent.previa.clone());
+            item.registro.clone()
+        })?;
+        let pasta = destino::pasta_escolhida(&registro.pasta.ok_or_else(falta_escolher)?)?;
+        let pasta_final = caminho::destino(&pasta, &torrent.previa);
+        if registro.colocado && !pasta_final.is_dir() {
+            return Err(Erro::Disco(format!(
+                "a pasta {} sumiu; devolva a pasta ou crie uma vazia para baixar de novo",
+                pasta_final.display()
+            )));
+        }
+        // De novo, porque os arquivos podem ter mudado desde que o torrent entrou na lista.
+        destino::conferir(&pasta, &pasta_final, &torrent.previa.arquivos, true)?;
+        let punho = self
+            .sessao
+            .adicionar(&torrent, &pasta_final, registro.arquivos)
+            .await?;
+        self.com_item(id, |item| {
+            item.punho = Some(punho);
+            item.registro.colocado = true;
+        })
+    }
+
+    /// Esquece na librqbit e põe de novo, o que confere cada pedaço. O item não sai da lista.
+    async fn recolocar(&self, id: Id) -> Result<(), Erro> {
+        // Sem a cópia do `.torrent` não haveria volta: melhor não mexer no que está funcionando.
+        trancar(&self.guarda).torrent(id)?;
+        let punho = self.com_item(id, |item| {
+            item.ler();
+            item.falha = None;
+            item.conferencia_interrompida = false;
+            item.punho.take()
+        })?;
+        if let Some(punho) = punho {
+            self.sessao.esquecer(&punho).await;
+        }
+        self.colocar(id).await
+    }
+
+    /// Ao abrir: cada torrent volta para onde estava. Quem falha fica "com erro" sem segurar os outros.
+    async fn recolocar_todos(self: &Arc<Self>) {
+        let ids: Vec<_> = trancar(&self.itens)
+            .iter()
+            .map(|item| item.registro.id)
+            .collect();
+        let _vez = self.vez.lock().await;
+        for id in ids {
+            if let Err(erro) = self.repor(id).await {
+                tracing::warn!(%id, %erro, "o torrent abriu com erro");
+            }
+        }
+    }
+
+    /// Continua de onde o item parou fora da librqbit: a adição, o pedido guardado ou a busca do magnet.
+    async fn repor(self: &Arc<Self>, id: Id) -> Result<(), Erro> {
+        let tem_pasta = self.com_item(id, |item| item.registro.pasta.is_some())?;
+        if tem_pasta {
+            return self.colocar(id).await;
+        }
+        let torrent = trancar(&self.guarda).torrent(id);
+        let Ok(torrent) = torrent else {
+            return self.buscar(id);
+        };
+        self.com_item(id, |item| item.conhecer(torrent.previa))?;
+        self.atender_pedido_guardado(id).await
+    }
+
+    async fn atender_pedido_guardado(&self, id: Id) -> Result<(), Erro> {
+        let Some(adicao) = self.com_item(id, |item| item.registro.adicao.clone())? else {
+            return Ok(());
+        };
+        let resultado = self.adicionar(id, &adicao).await;
+        self.com_item(id, |item| {
+            item.falha = resultado.as_ref().err().cloned();
+        })?;
+        resultado
+    }
+
+    async fn registrar_magnet(
+        self: &Arc<Self>,
+        magnet: &str,
+        adicao: Option<Adicao>,
+    ) -> Result<Id, Erro> {
+        let ima = Ima::ler(magnet)?;
+        if !ima.tem_tracker && !self.config.rede.dht && !self.config.rede.lsd {
+            return Err(Erro::Motor(
+                "o magnet não traz tracker, e a DHT e a descoberta local estão desligadas: não há como achar pares"
+                    .to_owned(),
+            ));
+        }
+        let id = ima.id;
+        let _vez = self.vez.lock().await;
+        let conhecido = self.com_item(id, |item| {
+            if item.previa().is_none() && item.registro.pasta.is_none() && adicao.is_some() {
+                // Nada foi escrito ainda: vale o último pedido.
+                item.registro.adicao.clone_from(&adicao);
+            }
+            item.previa().is_some()
+        });
+        match conhecido {
+            Ok(true) => {
+                if let Some(adicao) = adicao {
+                    self.adicionar(id, &adicao).await?;
+                }
+            }
+            Ok(false) => {
+                if self.com_item(id, |item| item.falha.is_some())? {
+                    self.repor(id).await?;
+                }
+            }
+            Err(_) => {
+                let mut item = Item::novo(id, ima.nome);
+                item.registro.magnet = Some(ima.texto);
+                item.registro.adicao = adicao;
+                trancar(&self.itens).push(item);
+                if let Err(erro) = self.gravar() {
+                    trancar(&self.itens).pop();
+                    return Err(erro);
+                }
+                self.buscar(id)?;
+            }
+        }
+        self.gravar_e_publicar()?;
+        Ok(id)
+    }
+
+    /// Busca os metadados numa tarefa do motor: fechar o diálogo que pediu não cancela.
+    fn buscar(self: &Arc<Self>, id: Id) -> Result<(), Erro> {
+        self.com_item(id, |item| {
+            let Some(magnet) = item.registro.magnet.clone() else {
+                let motivo = "a cópia do .torrent sumiu; adicione o .torrent de novo";
+                let erro = Erro::Disco(motivo.to_owned());
+                item.falha = Some(erro.clone());
+                return Err(erro);
+            };
+            item.falha = None;
+            let interno = self.clone();
+            let tarefa = tokio::spawn(async move {
+                let resultado = interno.sessao.buscar(&magnet).await;
+                interno.receber_metadados(id, resultado).await;
+            });
+            item.busca = Some(Busca(tarefa.abort_handle()));
+            Ok(())
+        })?
+    }
+
+    async fn receber_metadados(&self, id: Id, resultado: Result<Vec<u8>, Erro>) {
+        let _vez = self.vez.lock().await;
+        let esperando = self.com_item(id, |item| item.previa().is_none());
+        if esperando != Ok(true) {
+            return;
+        }
+        let guardado = resultado.and_then(|bytes| {
+            let torrent = Torrent::ler(bytes, Regras::deste_sistema())?;
+            trancar(&self.guarda).guardar_torrent(&torrent)?;
+            Ok(torrent.previa)
+        });
+        let atendido = match guardado {
+            Ok(previa) => {
+                self.com_item(id, |item| item.conhecer(previa)).ok();
+                self.atender_pedido_guardado(id).await
+            }
+            Err(erro) => {
+                self.com_item(id, |item| item.falha = Some(erro.clone()))
+                    .ok();
+                Err(erro)
+            }
+        };
+        if let Err(erro) = atendido.and_then(|()| self.gravar()) {
+            tracing::warn!(%id, %erro, "o magnet trouxe os metadados e parou com erro");
+        }
+        self.publicar();
+    }
+
+    async fn pausar(&self, id: Id) -> Result<(), Erro> {
+        let (punho, situacao) = self.com_item(id, |item| {
+            item.registro.intencao = Intencao::PausadoPelaPessoa;
+            if let Some(adicao) = &mut item.registro.adicao {
+                adicao.parado = true;
+            }
+            (item.punho.clone(), item.ler().situacao)
+        })?;
+        let Some(punho) = punho else { return Ok(()) };
+        if !matches!(situacao, Situacao::Ativo | Situacao::Conferindo) {
+            return Ok(());
+        }
+        let resultado = self.sessao.pausar(&punho).await;
+        let agora = self.com_item(id, |item| {
+            item.conferencia_interrompida = situacao == Situacao::Conferindo;
+            item.ler().situacao
+        })?;
+        // A conferência pode ter terminado no meio: "já está pausado" não é falha.
+        if agora == Situacao::Ativo {
+            return resultado;
+        }
+        Ok(())
+    }
+
+    /// Faz rodar quem tem intenção de rodar. Quem está conferindo começa sozinho quando terminar.
+    async fn iniciar(self: &Arc<Self>, id: Id) -> Result<(), Erro> {
+        let (punho, situacao) =
+            self.com_item(id, |item| (item.punho.clone(), item.ler().situacao))?;
+        match (punho, situacao) {
+            (Some(punho), Situacao::Pausado) => self.sessao.iniciar(&punho).await,
+            (Some(_), Situacao::Ativo | Situacao::Conferindo) => Ok(()),
+            // Religar pela librqbit pularia a nossa conferência do destino.
+            (Some(_), _) => self.recolocar(id).await,
+            (None, Situacao::SemMetadados) => Ok(()),
+            (None, Situacao::SemEscolha) => Err(falta_escolher()),
+            (None, _) => self.repor(id).await,
+        }
+    }
+
+    async fn fechar(&self, laco: &JoinHandle<()>) -> Result<(), Erro> {
+        let _vez = self.vez.lock().await;
+        laco.abort();
+        let mut caminhos = Vec::new();
+        for item in trancar(&self.itens).iter_mut() {
+            item.busca = None;
+            item.resumir(0);
+            caminhos.extend(item.caminhos());
+        }
+        // Já com os números finais: se o prazo estourar daqui em diante, só a marca fica para trás.
+        let gravado = self.gravar();
+        self.sessao.fechar().await;
+        gravado?;
+        let aberto_em = self.aberto_em;
+        let confirmado =
+            tokio::task::spawn_blocking(move || destino::sincronizar(&caminhos, aberto_em)).await;
+        match confirmado {
+            Ok(Ok(())) => self.gravar_com_marca(false)?,
+            falha => {
+                tracing::warn!(
+                    ?falha,
+                    "o disco não confirmou os arquivos; a próxima abertura confere tudo"
+                );
+            }
+        }
+        // As tarefas canceladas ainda seguram o `Interno` por um instante: soltar aqui deixa reabrir já.
+        trancar(&self.guarda).soltar();
+        Ok(())
+    }
 }
 
-/// Traz para a lista o que a librqbit guardou da sessão anterior.
-fn adotar(sessao: &Sessao) -> Vec<Item> {
-    let mut itens = Vec::new();
-    for punho in sessao.torrents() {
-        let torrent = match punho.torrent() {
-            Ok(torrent) => torrent,
+/// Traz para a lista, parado, o que só a librqbit tem. Acontece quando o nosso estado se perdeu.
+fn adotar(pasta_estado: &Path, guarda: &Guarda, torrents: &mut Vec<Registro>) {
+    for gravado in rqbit::lista_gravada(pasta_estado) {
+        if torrents.iter().any(|registro| registro.id == gravado.id) {
+            continue;
+        }
+        let previa = match guarda.torrent(gravado.id) {
+            Ok(torrent) => torrent.previa,
             Err(erro) => {
-                tracing::error!(%erro, "torrent guardado não pôde ser lido e ficou fora da lista");
+                tracing::error!(id = %gravado.id, %erro, "torrent da librqbit ficou fora da lista");
                 continue;
             }
         };
-        let destino = punho.destino().to_owned();
-        let (arquivos, pausado) = (punho.arquivos(), punho.pausado());
-        itens.push(Item::novo(
-            punho,
-            torrent.previa,
-            destino,
-            arquivos.as_deref(),
-            pausado,
-        ));
+        let pasta = match previa.raiz {
+            Some(_) => gravado.destino.parent().unwrap_or(&gravado.destino),
+            None => &gravado.destino,
+        };
+        if caminho::destino(pasta, &previa) != gravado.destino {
+            tracing::error!(id = %gravado.id, "torrent da librqbit em pasta de outro nome ficou fora da lista");
+            continue;
+        }
+        tracing::warn!(id = %gravado.id, "torrent recuperado da lista da librqbit, parado");
+        let mut registro = Item::novo(gravado.id, previa.nome).registro;
+        registro.pasta = Some(pasta.to_owned());
+        registro.arquivos = gravado.arquivos;
+        // Não dá para saber o que já existia: "remover apagando" poupa tudo o que não foi escolhido.
+        registro.ja_existiam = previa
+            .arquivos
+            .iter()
+            .map(|arquivo| arquivo.indice)
+            .collect();
+        registro.colocado = true;
+        registro.intencao = Intencao::PausadoPelaPessoa;
+        torrents.push(registro);
     }
-    itens
+}
+
+/// Devolve o que ficou, com o motivo. Magnet sem destino não tem o que apagar.
+fn apagar_do_disco(item: &Item) -> Vec<(PathBuf, String)> {
+    let Some(pasta) = &item.registro.pasta else {
+        return Vec::new();
+    };
+    let (Some(previa), Some(pasta_final)) = (item.previa(), item.destino()) else {
+        let motivo = "a cópia do .torrent sumiu e não dá para saber quais arquivos são dele";
+        return vec![(pasta.clone(), motivo.to_owned())];
+    };
+    // Num disco desligado, "não existe" não quer dizer apagado.
+    let pasta = match destino::pasta_escolhida(pasta) {
+        Ok(pasta) => pasta,
+        Err(erro) => return vec![(pasta_final, erro.to_string())],
+    };
+    let registro = &item.registro;
+    let do_torrent = previa.arquivos.iter().filter(|arquivo| {
+        let escolhido = registro
+            .arquivos
+            .as_ref()
+            .is_none_or(|escolha| escolha.contains(&arquivo.indice));
+        escolhido || !registro.ja_existiam.contains(&arquivo.indice)
+    });
+    destino::apagar(
+        &pasta,
+        &caminho::destino(&pasta, previa),
+        do_torrent,
+        previa.raiz.is_none(),
+    )
 }
 
 /// Só aceita o pedido que o item da lista já atende.
-fn conferir_repetido(item: &Item, adicao: &Adicao) -> Result<(), Erro> {
-    let previa = &item.previa;
+fn conferir_repetido(registro: &Registro, previa: &Previa, adicao: &Adicao) -> Result<(), Erro> {
     conferir_escolha(previa, adicao.arquivos.as_deref())?;
-    let destino = caminho::destino(&destino::pasta_escolhida(&adicao.pasta)?, previa);
-    let da_lista = item.punho.arquivos();
-    if destino == item.destino
-        && escolhidos(previa, da_lista.as_deref())
-            .eq(escolhidos(previa, adicao.arquivos.as_deref()))
+    let pasta = destino::pasta_escolhida(&adicao.pasta)?;
+    let da_lista = registro.arquivos.as_deref();
+    if registro.pasta.as_ref() == Some(&pasta)
+        && escolhidos(previa, da_lista).eq(escolhidos(previa, adicao.arquivos.as_deref()))
     {
         return Ok(());
     }
+    let onde = caminho::destino(registro.pasta.as_ref().unwrap_or(&pasta), previa);
     Err(Erro::Motor(format!(
         "\"{}\" já está na lista, em {}, com {} de {} arquivos; este pedido é diferente e não foi atendido",
         previa.nome,
-        item.destino.display(),
-        escolhidos(previa, da_lista.as_deref()).count(),
+        onde.display(),
+        escolhidos(previa, da_lista).count(),
         previa.arquivos.len(),
     )))
 }
@@ -274,7 +904,7 @@ fn conferir_escolha(previa: &Previa, escolhidos: Option<&[usize]>) -> Result<(),
         return Ok(());
     };
     if escolhidos.is_empty() {
-        return Err(Erro::Motor("escolha pelo menos um arquivo".to_owned()));
+        return Err(sem_arquivos());
     }
     let existe = |indice: &usize| {
         previa
@@ -290,28 +920,12 @@ fn conferir_escolha(previa: &Previa, escolhidos: Option<&[usize]>) -> Result<(),
     }
 }
 
-fn ler_com_teto(caminho: &Path) -> Result<Vec<u8>, Erro> {
-    let falha = |erro: std::io::Error| Erro::Disco(format!("{}: {erro}", caminho.display()));
-    let grande = || Erro::TorrentInvalido(format!("{} passa de 32 MiB", caminho.display()));
-    let dados = std::fs::metadata(caminho).map_err(falha)?;
-    if !dados.is_file() {
-        return Err(Erro::Disco(format!(
-            "{} não é um arquivo",
-            caminho.display()
-        )));
-    }
-    if dados.len() > MAX_TORRENT {
-        return Err(grande());
-    }
-    // O arquivo pode crescer entre as duas chamadas: a leitura também tem teto.
-    let mut bytes = Vec::new();
-    File::open(caminho)
-        .and_then(|arquivo| arquivo.take(MAX_TORRENT + 1).read_to_end(&mut bytes))
-        .map_err(falha)?;
-    if bytes.len() as u64 > MAX_TORRENT {
-        return Err(grande());
-    }
-    Ok(bytes)
+fn sem_arquivos() -> Erro {
+    Erro::Motor("escolha pelo menos um arquivo".to_owned())
+}
+
+fn falta_escolher() -> Erro {
+    Erro::Motor("escolha antes a pasta e os arquivos deste torrent".to_owned())
 }
 
 fn pasta_de_downloads() -> PathBuf {

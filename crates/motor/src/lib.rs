@@ -2,6 +2,7 @@
 
 mod controle;
 mod destino;
+mod guarda;
 mod motor;
 mod rqbit;
 

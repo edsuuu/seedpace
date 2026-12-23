@@ -1,114 +1,201 @@
-//! Lê os fatos de cada torrent e monta o `Retrato`.
+//! Um torrent da lista: lê os fatos e monta o `Resumo`.
 
 use std::{
     path::PathBuf,
+    sync::Arc,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use correnteza_nucleo::{
-    ArquivoPrevia, Previa, Resumo,
-    estado::{Fatos, Intencao},
+    ArquivoPrevia, Erro, Id, Previa, Resumo, caminho,
+    estado::{Fatos, Intencao, Situacao},
     fila,
 };
+use tokio::task::AbortHandle;
 
-use crate::rqbit::{Leitura, Punho};
+use crate::{
+    guarda::Registro,
+    rqbit::{Leitura, Punho},
+};
 
 pub struct Item {
-    pub punho: Punho,
-    pub previa: Previa,
-    pub destino: PathBuf,
-    pub intencao: Intencao,
+    pub registro: Registro,
+    /// `None` enquanto o magnet não traz os metadados, ou se a cópia do `.torrent` se perdeu.
+    previa: Option<Arc<Previa>>,
+    /// `None` fora da librqbit.
+    pub punho: Option<Punho>,
+    /// Por que o torrent está fora da librqbit.
+    pub falha: Option<Erro>,
+    /// Alguém pausou no meio da conferência. A librqbit não diferencia isso de "conferindo".
+    pub conferencia_interrompida: bool,
+    pub busca: Option<Busca>,
     /// Só dos arquivos escolhidos.
-    pub tamanho: u64,
-    pub enviado: u64,
+    tamanho: u64,
     /// Última leitura do contador da librqbit. Ver `fila::acumular`.
-    pub ultimo_enviado: u64,
-    pub adicionado_em: u64,
-    pub concluido_em: Option<u64>,
+    ultimo_enviado: u64,
+}
+
+/// Busca de metadados. Soltar cancela.
+pub struct Busca(pub AbortHandle);
+
+impl Drop for Busca {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
 }
 
 impl Item {
-    pub fn novo(
-        punho: Punho,
-        previa: Previa,
-        destino: PathBuf,
-        arquivos: Option<&[usize]>,
-        parado: bool,
-    ) -> Self {
-        let tamanho = escolhidos(&previa, arquivos)
-            .map(|arquivo| arquivo.tamanho)
-            .sum();
-        Self {
-            punho,
-            previa,
-            destino,
-            intencao: if parado {
-                Intencao::PausadoPelaPessoa
-            } else {
-                Intencao::Rodar
-            },
-            tamanho,
+    pub fn novo(id: Id, nome: String) -> Self {
+        Self::guardado(Registro {
+            id,
+            nome,
+            magnet: None,
+            adicao: None,
+            pasta: None,
+            arquivos: None,
+            ja_existiam: Vec::new(),
+            colocado: false,
+            intencao: Intencao::Rodar,
             enviado: 0,
-            ultimo_enviado: 0,
             adicionado_em: agora(),
             concluido_em: None,
+        })
+    }
+
+    pub fn guardado(registro: Registro) -> Self {
+        Self {
+            registro,
+            previa: None,
+            punho: None,
+            falha: None,
+            conferencia_interrompida: false,
+            busca: None,
+            tamanho: 0,
+            ultimo_enviado: 0,
         }
+    }
+
+    pub fn previa(&self) -> Option<&Arc<Previa>> {
+        self.previa.as_ref()
+    }
+
+    pub fn conhecer(&mut self, previa: Previa) {
+        self.registro.nome.clone_from(&previa.nome);
+        self.previa = Some(Arc::new(previa));
+        self.medir();
+    }
+
+    pub fn escolher(&mut self, arquivos: Option<Vec<usize>>) {
+        self.registro.arquivos = arquivos;
+        self.medir();
+    }
+
+    fn medir(&mut self) {
+        self.tamanho = self.previa.as_ref().map_or(0, |previa| {
+            escolhidos(previa, self.registro.arquivos.as_deref())
+                .map(|arquivo| arquivo.tamanho)
+                .sum()
+        });
+    }
+
+    /// Pasta final, já com a subpasta do torrent.
+    pub fn destino(&self) -> Option<PathBuf> {
+        let previa = self.previa.as_ref()?;
+        let pasta = self.registro.pasta.as_ref()?;
+        Some(caminho::destino(pasta, previa))
     }
 
     /// Caminho final de cada arquivo do torrent.
-    pub fn caminhos(&self) -> impl Iterator<Item = PathBuf> {
-        self.previa
+    pub fn caminhos(&self) -> Vec<PathBuf> {
+        let (Some(previa), Some(destino)) = (&self.previa, self.destino()) else {
+            return Vec::new();
+        };
+        previa
             .arquivos
             .iter()
-            .map(|arquivo| self.destino.join(&arquivo.caminho))
+            .map(|arquivo| destino.join(&arquivo.caminho))
+            .collect()
+    }
+
+    /// Toda leitura passa por aqui, para o enviado não perder o que a librqbit zera ao pausar.
+    pub fn ler(&mut self) -> Leitura {
+        let mut leitura = match &self.punho {
+            Some(punho) => punho.ler(),
+            None => Leitura::de_fora(self.situacao_fora()),
+        };
+        if leitura.situacao != Situacao::Conferindo {
+            self.conferencia_interrompida = false;
+        }
+        if self.conferencia_interrompida {
+            leitura.situacao = Situacao::ConferenciaInterrompida;
+        }
+        (self.registro.enviado, self.ultimo_enviado) =
+            fila::acumular(self.registro.enviado, self.ultimo_enviado, leitura.enviado);
+        leitura
+    }
+
+    fn situacao_fora(&self) -> Situacao {
+        if let Some(falha) = &self.falha {
+            return Situacao::ForaDoMotor(falha.to_string());
+        }
+        if self.registro.pasta.is_some() {
+            // Entre registrar e a librqbit aceitar, a conferência está por começar.
+            return Situacao::Conferindo;
+        }
+        match self.previa {
+            Some(_) => Situacao::SemEscolha,
+            None => Situacao::SemMetadados,
+        }
+    }
+
+    pub fn fatos(&mut self) -> (Fatos, Leitura) {
+        let leitura = self.ler();
+        let fatos = Fatos {
+            id: self.registro.id,
+            situacao: leitura.situacao.clone(),
+            concluido: leitura.concluido,
+            intencao: self.registro.intencao,
+            enviado: self.registro.enviado,
+            tamanho: self.tamanho,
+        };
+        (fatos, leitura)
     }
 
     pub fn resumir(&mut self, ordem: u32) -> Resumo {
-        let Leitura {
-            situacao,
-            concluido,
-            baixado,
-            enviado,
-            descida,
-            subida,
-            pares,
-        } = self.punho.ler();
-        (self.enviado, self.ultimo_enviado) =
-            fila::acumular(self.enviado, self.ultimo_enviado, enviado);
-        if concluido && self.concluido_em.is_none() {
-            self.concluido_em = Some(agora());
+        let (fatos, leitura) = self.fatos();
+        if matches!(fatos.situacao, Situacao::Ativo | Situacao::Pausado) {
+            self.registro.concluido_em = fatos
+                .concluido
+                .then(|| self.registro.concluido_em.unwrap_or_else(agora));
         }
-        let fatos = Fatos {
-            id: self.previa.id,
-            situacao,
-            concluido,
-            intencao: self.intencao,
-            enviado: self.enviado,
-            tamanho: self.tamanho,
-        };
-        let baixado = baixado.min(self.tamanho);
+        let baixado = leitura.baixado.min(self.tamanho);
         let falta = self.tamanho - baixado;
+        let pasta = self
+            .destino()
+            .or_else(|| self.registro.pasta.clone())
+            .or_else(|| Some(self.registro.adicao.as_ref()?.pasta.clone()))
+            .unwrap_or_default();
         Resumo {
             id: fatos.id,
-            nome: self.previa.nome.clone(),
-            pasta: self.destino.clone(),
+            nome: self.registro.nome.clone(),
+            pasta,
             estado: fatos.estado(),
             erro: fatos.erro().map(ToOwned::to_owned),
-            aguarda_escolha: false,
+            aguarda_escolha: self.previa.is_some() && self.registro.pasta.is_none(),
             tamanho: self.tamanho,
             baixado,
-            enviado: self.enviado,
-            descida,
-            subida,
+            enviado: self.registro.enviado,
+            descida: leitura.descida,
+            subida: leitura.subida,
             resta: falta
-                .checked_div(descida)
-                .filter(|_| !concluido)
+                .checked_div(leitura.descida)
+                .filter(|_| !leitura.concluido)
                 .map(Duration::from_secs),
-            pares,
+            pares: leitura.pares,
             ordem,
             canal: Vec::new(),
-            adicionado_em: self.adicionado_em,
-            concluido_em: self.concluido_em,
+            adicionado_em: self.registro.adicionado_em,
+            concluido_em: self.registro.concluido_em,
         }
     }
 }

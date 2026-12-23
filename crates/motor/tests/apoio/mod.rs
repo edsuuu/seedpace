@@ -16,7 +16,7 @@ use std::{
 };
 
 use correnteza_motor::Motor;
-use correnteza_nucleo::{Adicao, Fonte, Id, Rede, Retrato};
+use correnteza_nucleo::{Adicao, Erro, Estado, Fonte, Id, Previa, Rede, Resumo, Retrato};
 use sha2::{Digest, Sha256};
 
 pub const PORTA_TRACKER: u16 = 4250;
@@ -230,5 +230,108 @@ pub async fn esperar(motor: &Motor, id: Id, o_que: &str, condicao: impl Fn(&Retr
     let chegou = tokio::time::timeout(PRAZO, retratos.wait_for(|retrato| condicao(retrato))).await;
     if chegou.is_err() {
         panic!("{id} não chegou a {o_que}: {:#?}", motor.retrato().torrents);
+    }
+}
+
+/// Um `.torrent` de três arquivos, um cliente sem ninguém semeando e uma pasta de destino vazia.
+pub struct Cenario {
+    pub _temporaria: tempfile::TempDir,
+    pub motor: Motor,
+    pub estado: PathBuf,
+    pub torrent: PathBuf,
+    pub origem: PathBuf,
+    pub destino: PathBuf,
+    pub previa: Previa,
+}
+
+pub async fn cenario() -> Cenario {
+    let temporaria = pasta_temporaria();
+    let raiz = temporaria.path();
+    let origem = gerar_arquivos(&raiz.join("origem"), "fotos-da-serra", 100_000);
+    let torrent = raiz.join("fotos.torrent");
+    criar_torrent(&origem, &torrent).await;
+    let destino = raiz.join("destino");
+    std::fs::create_dir(&destino).unwrap();
+    let estado = raiz.join("estado");
+    let motor = abrir(&estado).await;
+    let previa = motor.previa(Fonte::Arquivo(torrent.clone())).await.unwrap();
+    Cenario {
+        _temporaria: temporaria,
+        motor,
+        estado,
+        torrent,
+        origem,
+        destino,
+        previa,
+    }
+}
+
+pub fn em(pasta: &Path) -> Adicao {
+    Adicao {
+        pasta: pasta.to_owned(),
+        ..Default::default()
+    }
+}
+
+/// Abre o cliente de teste.
+pub async fn abrir(estado: &Path) -> Motor {
+    tentar_abrir(estado).await.unwrap()
+}
+
+pub async fn tentar_abrir(estado: &Path) -> Result<Motor, Erro> {
+    Motor::abrir(estado, Some(Rede::so_local(PORTA_CLIENTE))).await
+}
+
+pub async fn esperar_estado(motor: &Motor, id: Id, estado: Estado) {
+    esperar(motor, id, &estado.to_string(), |retrato| {
+        retrato
+            .torrents
+            .iter()
+            .any(|torrent| torrent.id == id && torrent.estado == estado)
+    })
+    .await;
+}
+
+pub fn resumo(motor: &Motor, id: Id) -> Resumo {
+    let retrato = motor.retrato();
+    let torrent = retrato.torrents.iter().find(|torrent| torrent.id == id);
+    torrent.unwrap().clone()
+}
+
+/// Semeia só uma parte: falta um dos três arquivos. Devolve quantos bytes ele tem para dar.
+pub async fn semear_parte(raiz: &Path, torrent: &Path, origem: &Path) -> (Motor, u64) {
+    let pasta = raiz.join("parte");
+    copiar(origem, &pasta.join(origem.file_name().unwrap()));
+    std::fs::remove_file(pasta.join("fotos-da-serra/trilha.raw")).unwrap();
+    let rede = Some(Rede::so_local(PORTA_SEMEADOR));
+    let motor = Motor::abrir(&raiz.join("estado-da-parte"), rede)
+        .await
+        .unwrap();
+    let previa = motor
+        .previa(Fonte::Arquivo(torrent.to_owned()))
+        .await
+        .unwrap();
+    let adicao = Adicao {
+        usar_existentes: true,
+        ..em(&pasta)
+    };
+    motor.adicionar(previa.id, adicao).await.unwrap();
+    esperar_estado(&motor, previa.id, Estado::Baixando).await;
+    let tem = resumo(&motor, previa.id).baixado;
+    assert!(tem > 0 && tem < previa.total);
+    (motor, tem)
+}
+
+/// Copia a pasta inteira.
+pub fn copiar(de: &Path, para: &Path) {
+    std::fs::create_dir_all(para).unwrap();
+    for entrada in std::fs::read_dir(de).unwrap() {
+        let caminho = entrada.unwrap().path();
+        let novo = para.join(caminho.file_name().unwrap());
+        if caminho.is_dir() {
+            copiar(&caminho, &novo);
+        } else {
+            std::fs::copy(&caminho, &novo).unwrap();
+        }
     }
 }

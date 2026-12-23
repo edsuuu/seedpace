@@ -2,47 +2,9 @@
 
 mod apoio;
 
-use std::path::{Path, PathBuf};
-
 use apoio::*;
 use correnteza_motor::Motor;
-use correnteza_nucleo::{Adicao, Erro, Estado, Fonte, Previa, Rede};
-
-/// Um `.torrent` de três arquivos, um cliente sem ninguém semeando e uma pasta de destino vazia.
-struct Cenario {
-    _temporaria: tempfile::TempDir,
-    motor: Motor,
-    origem: PathBuf,
-    destino: PathBuf,
-    previa: Previa,
-}
-
-async fn cenario() -> Cenario {
-    let temporaria = pasta_temporaria();
-    let raiz = temporaria.path();
-    let origem = gerar_arquivos(&raiz.join("origem"), "fotos-da-serra", 100_000);
-    let torrent = raiz.join("fotos.torrent");
-    criar_torrent(&origem, &torrent).await;
-    let destino = raiz.join("destino");
-    std::fs::create_dir(&destino).unwrap();
-    let rede = Some(Rede::so_local(PORTA_CLIENTE));
-    let motor = Motor::abrir(&raiz.join("estado"), rede).await.unwrap();
-    let previa = motor.previa(Fonte::Arquivo(torrent)).await.unwrap();
-    Cenario {
-        _temporaria: temporaria,
-        motor,
-        origem,
-        destino,
-        previa,
-    }
-}
-
-fn em(pasta: &Path) -> Adicao {
-    Adicao {
-        pasta: pasta.to_owned(),
-        ..Default::default()
-    }
-}
+use correnteza_nucleo::{Adicao, Erro, Estado, Fonte, Id, Rede};
 
 #[test]
 fn baixa_na_subpasta_do_torrent_e_continua_na_lista_ao_reabrir() {
@@ -169,6 +131,7 @@ fn destino_de_outro_torrent_da_lista_e_recusado() {
             origem,
             destino,
             previa,
+            ..
         } = cenario().await;
         motor.adicionar(previa.id, em(&destino)).await.unwrap();
         // Mesmos nomes, outro tamanho de pedaço: outro info hash.
@@ -334,5 +297,354 @@ fn porta_ocupada_volta_como_erro() {
         let temporaria = pasta_temporaria();
         let rede = Some(Rede::so_local(PORTA_TRACKER));
         assert!(Motor::abrir(temporaria.path(), rede).await.is_err());
+    });
+}
+
+#[test]
+fn arquivos_iguais_no_destino_com_confirmacao_sao_conferidos_e_semeados() {
+    com_rede(|| async {
+        let cena = cenario().await;
+        let pasta_final = cena.destino.join("fotos-da-serra");
+        copiar(&cena.origem, &pasta_final);
+
+        let erro = cena
+            .motor
+            .adicionar(cena.previa.id, em(&cena.destino))
+            .await;
+        assert!(matches!(erro, Err(Erro::DestinoOcupado { existentes }) if existentes.len() == 3));
+        let adicao = Adicao {
+            usar_existentes: true,
+            ..em(&cena.destino)
+        };
+        cena.motor.adicionar(cena.previa.id, adicao).await.unwrap();
+
+        esperar_estado(&cena.motor, cena.previa.id, Estado::Semeando).await;
+        assert_eq!(
+            resumo(&cena.motor, cena.previa.id).baixado,
+            cena.previa.total
+        );
+        assert_eq!(hashes(&pasta_final), hashes(&cena.origem));
+    });
+}
+
+#[test]
+fn adicionado_parado_confere_e_fica_parado_ate_retomar() {
+    com_rede(|| async {
+        let cena = cenario().await;
+        let raiz = cena.destino.parent().unwrap();
+        let semeador = semear(&raiz.join("semeador"), &cena.torrent, &raiz.join("origem")).await;
+        let id = cena.previa.id;
+        let adicao = Adicao {
+            parado: true,
+            ..em(&cena.destino)
+        };
+        cena.motor.adicionar(id, adicao).await.unwrap();
+        esperar_estado(&cena.motor, id, Estado::Parado).await;
+        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+        let parado = resumo(&cena.motor, id);
+        assert_eq!((parado.estado, parado.baixado), (Estado::Parado, 0));
+
+        cena.motor.retomar(id).await.unwrap();
+        esperar_estado(&cena.motor, id, Estado::Semeando).await;
+        cena.motor.pausar(id).await.unwrap();
+        assert_eq!(resumo(&cena.motor, id).estado, Estado::Concluido);
+        semeador.fechar().await.unwrap();
+    });
+}
+
+#[test]
+fn id_que_nao_existe_e_erro_em_toda_acao() {
+    com_rede(|| async {
+        let motor = cenario().await.motor;
+        let id = Id([7; 20]);
+        let fora = Err(Erro::NaoEncontrado(id));
+        assert_eq!(motor.pausar(id).await, fora);
+        assert_eq!(motor.retomar(id).await, fora);
+        assert_eq!(motor.remover(id, true).await, fora);
+        assert_eq!(motor.verificar(id).await, fora);
+        assert_eq!(motor.escolher_arquivos(id, vec![0]).await, fora);
+        assert_eq!(motor.adicionar(id, Adicao::default()).await, fora);
+        let previa = motor.previa(Fonte::Pendente(id)).await;
+        assert_eq!(previa, Err(Erro::NaoEncontrado(id)));
+    });
+}
+
+#[test]
+fn escolher_mais_um_arquivo_baixa_o_que_faltava() {
+    com_rede(|| async {
+        let cena = cenario().await;
+        let raiz = cena.destino.parent().unwrap();
+        let semeador = semear(&raiz.join("semeador"), &cena.torrent, &raiz.join("origem")).await;
+        let (id, motor) = (cena.previa.id, &cena.motor);
+        let adicao = Adicao {
+            arquivos: Some(vec![0]),
+            ..em(&cena.destino)
+        };
+        motor.adicionar(id, adicao).await.unwrap();
+        esperar_estado(motor, id, Estado::Semeando).await;
+        assert_eq!(resumo(motor, id).tamanho, cena.previa.arquivos[0].tamanho);
+
+        assert!(motor.escolher_arquivos(id, vec![]).await.is_err());
+        assert!(motor.escolher_arquivos(id, vec![0, 9]).await.is_err());
+        motor.escolher_arquivos(id, vec![0, 1, 2]).await.unwrap();
+        esperar(motor, id, "tudo baixado", |retrato| {
+            retrato.torrents[0].baixado == cena.previa.total
+                && retrato.torrents[0].estado == Estado::Semeando
+        })
+        .await;
+
+        assert_eq!(
+            hashes(&cena.destino.join("fotos-da-serra")),
+            hashes(&cena.origem)
+        );
+        semeador.fechar().await.unwrap();
+    });
+}
+
+#[test]
+fn remover_apagando_poupa_o_que_ja_existia_e_nao_foi_escolhido() {
+    com_rede(|| async {
+        let cena = cenario().await;
+        let pasta_final = cena.destino.join("fotos-da-serra");
+        copiar(&cena.origem, &pasta_final);
+        std::fs::write(pasta_final.join("dia 2/diario.txt"), "da pessoa").unwrap();
+        let ja_existia = &cena.previa.arquivos[1].caminho;
+        let antes = sha256(&pasta_final.join(ja_existia));
+        let adicao = Adicao {
+            arquivos: Some(vec![0, 2]),
+            usar_existentes: true,
+            ..em(&cena.destino)
+        };
+        cena.motor.adicionar(cena.previa.id, adicao).await.unwrap();
+        esperar_estado(&cena.motor, cena.previa.id, Estado::Semeando).await;
+
+        cena.motor.remover(cena.previa.id, true).await.unwrap();
+
+        assert!(cena.motor.retrato().torrents.is_empty());
+        assert_eq!(sha256(&pasta_final.join(ja_existia)), antes);
+        let mut ficaram: Vec<_> = hashes(&pasta_final)
+            .into_iter()
+            .map(|(caminho, _)| caminho)
+            .collect();
+        ficaram.retain(|caminho| caminho != ja_existia);
+        assert_eq!(ficaram, [std::path::Path::new("dia 2/diario.txt")]);
+        cena.motor.fechar().await.unwrap();
+        assert!(abrir(&cena.estado).await.retrato().torrents.is_empty());
+    });
+}
+
+#[test]
+fn remover_sem_apagar_deixa_os_arquivos_e_apagando_leva_a_pasta_vazia() {
+    com_rede(|| async {
+        let cena = cenario().await;
+        let raiz = cena.destino.parent().unwrap();
+        let semeador = semear(&raiz.join("semeador"), &cena.torrent, &raiz.join("origem")).await;
+        let (id, motor) = (cena.previa.id, &cena.motor);
+        motor.adicionar(id, em(&cena.destino)).await.unwrap();
+        esperar_estado(motor, id, Estado::Semeando).await;
+        motor.remover(id, false).await.unwrap();
+        assert!(motor.retrato().torrents.is_empty());
+        assert_eq!(
+            hashes(&cena.destino.join("fotos-da-serra")),
+            hashes(&cena.origem)
+        );
+
+        std::fs::remove_dir_all(cena.destino.join("fotos-da-serra")).unwrap();
+        motor.previa(Fonte::Arquivo(cena.torrent)).await.unwrap();
+        motor.adicionar(id, em(&cena.destino)).await.unwrap();
+        esperar_estado(motor, id, Estado::Semeando).await;
+        motor.remover(id, true).await.unwrap();
+        assert_eq!(std::fs::read_dir(&cena.destino).unwrap().count(), 0);
+        semeador.fechar().await.unwrap();
+    });
+}
+
+/// O destino de um arquivo solto é a pasta da pessoa: ela nunca é apagada, nem vazia.
+#[test]
+fn remover_apagando_arquivo_solto_mantem_a_pasta_escolhida() {
+    com_rede(|| async {
+        let cena = cenario().await;
+        let solto = cena.origem.join("trilha.raw");
+        let torrent = cena.destino.parent().unwrap().join("solto.torrent");
+        criar_torrent(&solto, &torrent).await;
+        let id = cena.motor.previa(Fonte::Arquivo(torrent)).await.unwrap().id;
+        cena.motor.adicionar(id, em(&cena.destino)).await.unwrap();
+        esperar_estado(&cena.motor, id, Estado::Baixando).await;
+        cena.motor.remover(id, true).await.unwrap();
+        assert_eq!(std::fs::read_dir(&cena.destino).unwrap().count(), 0);
+    });
+}
+
+#[cfg(unix)]
+fn permitir(pasta: &std::path::Path, modo: u32) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(pasta, std::fs::Permissions::from_mode(modo)).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn arquivo_que_nao_pode_ser_apagado_volta_na_lista_e_continua_no_disco() {
+    com_rede(|| async {
+        let cena = cenario().await;
+        let pasta_final = cena.destino.join("fotos-da-serra");
+        copiar(&cena.origem, &pasta_final);
+        let adicao = Adicao {
+            usar_existentes: true,
+            ..em(&cena.destino)
+        };
+        cena.motor.adicionar(cena.previa.id, adicao).await.unwrap();
+        esperar_estado(&cena.motor, cena.previa.id, Estado::Semeando).await;
+        let preso = pasta_final.join("dia 2/mirante.raw");
+        let antes = sha256(&preso);
+        permitir(&pasta_final.join("dia 2"), 0o555);
+
+        let erro = cena.motor.remover(cena.previa.id, true).await.unwrap_err();
+        permitir(&pasta_final.join("dia 2"), 0o755);
+
+        let Erro::NaoApagados { restaram } = erro else {
+            panic!("{erro}")
+        };
+        assert_eq!(restaram.len(), 1);
+        assert_eq!(restaram[0].0, preso);
+        assert!(!restaram[0].1.is_empty());
+        assert_eq!(sha256(&preso), antes);
+        assert!(!pasta_final.join("trilha.raw").exists());
+        assert!(cena.motor.retrato().torrents.is_empty());
+    });
+}
+
+/// A pasta virou um link para fora depois que o torrent entrou na lista.
+#[cfg(unix)]
+#[test]
+fn remover_apagando_nao_segue_link_para_fora() {
+    com_rede(|| async {
+        let cena = cenario().await;
+        let pasta_final = cena.destino.join("fotos-da-serra");
+        copiar(&cena.origem, &pasta_final);
+        let adicao = Adicao {
+            usar_existentes: true,
+            ..em(&cena.destino)
+        };
+        cena.motor.adicionar(cena.previa.id, adicao).await.unwrap();
+        esperar_estado(&cena.motor, cena.previa.id, Estado::Semeando).await;
+        let fora = cena.destino.parent().unwrap().join("fora");
+        std::fs::rename(pasta_final.join("dia 2"), &fora).unwrap();
+        std::os::unix::fs::symlink(&fora, pasta_final.join("dia 2")).unwrap();
+        let antes = hashes(&fora);
+
+        let erro = cena.motor.remover(cena.previa.id, true).await.unwrap_err();
+
+        assert!(matches!(erro, Erro::NaoApagados { restaram } if restaram.len() == 1));
+        assert_eq!(hashes(&fora), antes);
+    });
+}
+
+#[cfg(unix)]
+#[test]
+fn pasta_sem_permissao_deixa_com_erro_sem_derrubar_os_outros() {
+    com_rede(|| async {
+        let cena = cenario().await;
+        let raiz = cena.destino.parent().unwrap();
+        let outra_origem = gerar_arquivos(&raiz.join("origem"), "disco-ao-vivo-flac", 50_000);
+        let outro = raiz.join("disco.torrent");
+        criar_torrent(&outra_origem, &outro).await;
+        let outro = cena.motor.previa(Fonte::Arquivo(outro)).await.unwrap().id;
+        let livre = raiz.join("livre");
+        std::fs::create_dir(&livre).unwrap();
+        cena.motor.adicionar(outro, em(&livre)).await.unwrap();
+
+        permitir(&cena.destino, 0o555);
+        let id = cena.previa.id;
+        let resultado = cena.motor.adicionar(id, em(&cena.destino)).await;
+        assert!(matches!(resultado, Err(Erro::Motor(_))), "{resultado:?}");
+        let com_erro = resumo(&cena.motor, id);
+        assert_eq!(com_erro.estado, Estado::ComErro);
+        assert!(com_erro.erro.is_some());
+        esperar_estado(&cena.motor, outro, Estado::Baixando).await;
+        assert!(cena.motor.retomar(id).await.is_err());
+
+        permitir(&cena.destino, 0o755);
+        cena.motor.retomar(id).await.unwrap();
+        esperar_estado(&cena.motor, id, Estado::Baixando).await;
+    });
+}
+
+/// Arquivo esparso de 16 GiB: a conferência demora o bastante para ser pega no meio, sem gastar disco.
+#[test]
+fn pausar_durante_a_conferencia_mostra_parado_e_retomar_volta_a_verificar() {
+    com_rede(|| async {
+        const PEDACO_GRANDE: u64 = 16 << 20;
+        const PEDACOS: u64 = 1024;
+        let cena = cenario().await;
+        let nome = "distribuicao-exemplo.iso";
+        let mut bytes = format!(
+            "d4:infod6:lengthi{}e4:name{}:{nome}12:piece lengthi{PEDACO_GRANDE}e6:pieces{}:",
+            PEDACO_GRANDE * PEDACOS,
+            nome.len(),
+            PEDACOS * 20
+        )
+        .into_bytes();
+        bytes.extend(vec![b'h'; PEDACOS as usize * 20]);
+        bytes.extend(b"ee");
+        let torrent = cena.destino.parent().unwrap().join("grande.torrent");
+        std::fs::write(&torrent, bytes).unwrap();
+        let iso = std::fs::File::create(cena.destino.join(nome)).unwrap();
+        iso.set_len(PEDACO_GRANDE * PEDACOS).unwrap();
+
+        let motor = &cena.motor;
+        let id = motor.previa(Fonte::Arquivo(torrent)).await.unwrap().id;
+        let adicao = Adicao {
+            usar_existentes: true,
+            ..em(&cena.destino)
+        };
+        motor.adicionar(id, adicao).await.unwrap();
+        assert_eq!(resumo(motor, id).estado, Estado::Verificando);
+        assert!(motor.escolher_arquivos(id, vec![0]).await.is_err());
+
+        motor.pausar(id).await.unwrap();
+        assert_eq!(resumo(motor, id).estado, Estado::Parado);
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        assert_eq!(resumo(motor, id).estado, Estado::Parado);
+
+        motor.retomar(id).await.unwrap();
+        esperar(motor, id, "verificando de novo", |retrato| {
+            let torrent = &retrato.torrents[0];
+            torrent.estado == Estado::Verificando && torrent.baixado > 0
+        })
+        .await;
+
+        // Cai sem fechar: ao reabrir, a conferência recomeça sozinha.
+        drop(cena.motor);
+        let motor = loop {
+            match tentar_abrir(&cena.estado).await {
+                Ok(motor) => break motor,
+                Err(_) => tokio::time::sleep(std::time::Duration::from_millis(100)).await,
+            }
+        };
+        assert_eq!(resumo(&motor, id).estado, Estado::Verificando);
+        motor.remover(id, true).await.unwrap();
+        assert!(hashes(&cena.destino).is_empty());
+    });
+}
+
+#[test]
+fn segunda_instancia_e_recusada_e_o_estado_fica_intacto() {
+    com_rede(|| async {
+        let cena = cenario().await;
+        cena.motor
+            .adicionar(cena.previa.id, em(&cena.destino))
+            .await
+            .unwrap();
+        let antes = std::fs::read(cena.estado.join("correnteza.json")).unwrap();
+        assert_eq!(
+            tentar_abrir(&cena.estado).await.err(),
+            Some(Erro::EstadoEmUso)
+        );
+        assert_eq!(
+            std::fs::read(cena.estado.join("correnteza.json")).unwrap(),
+            antes
+        );
+        cena.motor.fechar().await.unwrap();
+        assert_eq!(abrir(&cena.estado).await.retrato().torrents.len(), 1);
     });
 }
