@@ -1,0 +1,19 @@
+[package]
+name = "correnteza-tela"
+description = "Interface do Correnteza em egui. Desenha um retrato e devolve pedidos; não toca disco nem rede."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+correnteza-nucleo.workspace = true
+egui.workspace = true
+
+[dev-dependencies]
+egui_kittest.workspace = true
+image.workspace = true
+
+[lints]
+workspace = true
