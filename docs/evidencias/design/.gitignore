@@ -1,0 +1,4 @@
+# O kittest deixa estes ao comparar; a imagem que vale é a sem sufixo.
+*.diff.png
+*.new.png
+*.old.png
