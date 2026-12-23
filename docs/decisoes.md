@@ -289,3 +289,31 @@ Segunda revisão, os dois achados reproduzidos antes de corrigir:
 - O CI e o GitHub Pages nunca rodaram. `cargo-deny` não está instalado nesta máquina. Os comandos de compilação do workflow não foram executados nesta tarefa, para não disputar `target/` com a T6.
 - O exemplo do README foi seguido com os binários de depuração já compilados, não com `--release` nem a partir de um clone limpo (isso é da T8).
 - A página foi conferida só no Chrome.
+
+## 23/12/2026, T6 (provas de falha, segurança e carga)
+
+### Defeitos que os testes acharam, todos corrigidos na raiz
+
+- **Enxurrada de endereços de tracker:** o processo foi de 21 MiB para 2,7 GiB em 20 s, com cada resposta abaixo do teto de 1 MiB. Cota de 1.000 endereços distintos por tracker a cada 10 minutos, na cópia local de `librqbit-tracker-comms`.
+- **`interval 0`:** 4.270 pedidos em 5 s. Mínimo de 1 s no tracker HTTP.
+- **Link simbólico para a pasta de outro torrent:** a conferência comparava o texto do caminho e aceitava o segundo torrent. Os links são resolvidos antes de comparar.
+- **Torrent com 600 arquivos e limite de 256 abertos:** "Too many open files". `Sessao::abrir` chama `try_increase_nofile_limit` da librqbit; CLI e janela passam por ali.
+
+### Decisões
+
+- **Cota por tracker, não por torrent:** com uma cota só, o tracker hostil gastaria a vez do bom. O custo é que muitos trackers hostis somam.
+- **A janela de 10 minutos reabre a cota** porque a librqbit descarta o par cujo recuo se esgotou e só o tracker o traz de volta. A reabertura não tem teste.
+- **Mínimo de 1 s, não 5 como no UDP:** basta para acabar com o laço e não alonga os testes.
+- **Mapa de pedaços que diz "tudo pronto" não é corrigido:** a librqbit 9.1.0 ignora o hash errado na amostra ao reabrir. Vale a decisão da arquitetura (a pessoa usa "Verificar de novo"); está nos limites.
+- **Os testes novos de rede ficam na suíte normal**, apesar da meta de 1 minuto: são provas de aceite, e fora dela o CI não as rodaria. Só a carga é `#[ignore]`.
+- **A higiene de rede lê o código-fonte** dos testes e scripts. Pega os jeitos escritos de sair de `127.0.0.1`, não um valor montado em tempo de execução.
+
+### Não testado na T6
+
+- Windows e Linux. Os testes novos usam link simbólico, `ps` e `ulimit` só em Unix, e o CI nunca rodou.
+- O caminho UDP da cota não tem teste próprio: usa a mesma função do HTTP. Pela `librqbit`, cabe cerca de 2.700 endereços por resposta, no mínimo a cada 5 s.
+- Memória com PEX ou DHT hostil, e com muitos trackers hostis no mesmo `.torrent`.
+- Torrent com mais arquivos que o máximo do sistema, e caminho de profundidade enorme.
+- Disco cheio de verdade: a máquina não foi enchida.
+- Rede pública.
+
