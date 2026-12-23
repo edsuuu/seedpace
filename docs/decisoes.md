@@ -262,3 +262,30 @@ Segunda revisão, os dois achados reproduzidos antes de corrigir:
 - **As listas de remover não rolam pelo teclado.** Acima de quatro arquivos, quem não usa mouse sabe o total pela frase, mas não lê os nomes restantes.
 - **No binário de debug o filme sai com poucos quadros**: numa execução, 5 em 2 s. O script grava 4 s e exige 5. Para o vídeo de demonstração, medir com `--release`, o que não foi feito.
 - **Seguem fora:** limite de arquivos abertos, trocar a porta sorteada quando está ocupada, fontes para chinês, japonês e coreano.
+
+## 23/12/2026, T7 (site, licença, comunidade, CI e README)
+
+### Página
+
+- **Ideia visual:** o canal de 48 trechos da janela, grande, refazendo o download gravado em `docs/evidencias/demo.jsonl`, com as cores, os 250 ms de chegada e os 700 ms da passada de `crates/tela`. Referências: a própria janela (`tema.rs`, `canal.rs`) e as imagens da T5. O qBittorrent serve só de referência de comportamento.
+- **A janela fica abaixo do canal, não ao lado**, como o plano dizia. Ao lado, ela ficaria com pouco mais da metade do tamanho e o texto dela não daria para ler.
+- **Um download só no canal:** `demo.jsonl` tem um torrent. A lista com vários aparece na imagem da janela.
+- **`site/dados.js` é gerado** de `demo.jsonl` por `scripts/site-prints.sh`: `fetch` não abre arquivo local, e a página precisa funcionar sem servidor.
+- **Claro e escuro seguem o sistema**, sem botão de tema. Os tokens usam `light-dark()`, que pede navegador de 2024 para cá.
+- **O design system ficou em `docs/design-system.html`**, fora de `site/`, para não ir ao ar.
+- **Fontes da página:** WOFF2 das mesmas versões do Fontsource que a janela usa (mesmos SHA-256 de `assets/README.md`), copiadas de outros projetos desta máquina, sem baixar nada.
+- **A janela começa em 960×600**; 375, 768 e 1440 px valem para a página.
+
+### Licenças, CI e README
+
+- **Uma lista de licenças permitidas**, em `deny.toml`, lida pelo `cargo-deny` e por `scripts/licencas.py`.
+- **Os binários do CI saem com os textos de licença** (`licencas.py --textos`), porque a MIT pede o aviso em cada cópia. Crates publicadas sem arquivo de licença aparecem só com o nome e a licença declarada.
+- **`clippy` no CI sem `--all-targets`**, que é o que as tarefas anteriores conferiram.
+- **O exemplo do README usa `--so-local`**: sem ele o cliente ligaria DHT e descoberta local.
+- **`--pasta` que não existe falha** com "No such file or directory". Apareceu ao seguir o README; o README manda criar a pasta, e o conserto está em `docs/primeiras-tarefas.md`.
+
+### Não testado na T7
+
+- O CI e o GitHub Pages nunca rodaram. `cargo-deny` não está instalado nesta máquina. Os comandos de compilação do workflow não foram executados nesta tarefa, para não disputar `target/` com a T6.
+- O exemplo do README foi seguido com os binários de depuração já compilados, não com `--release` nem a partir de um clone limpo (isso é da T8).
+- A página foi conferida só no Chrome.
