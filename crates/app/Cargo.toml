@@ -1,0 +1,20 @@
+[package]
+name = "correnteza-app"
+description = "Janela do Correnteza."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+clap.workspace = true
+correnteza-motor.workspace = true
+correnteza-nucleo.workspace = true
+correnteza-tela.workspace = true
+eframe.workspace = true
+image.workspace = true
+tokio.workspace = true
+
+[lints]
+workspace = true
