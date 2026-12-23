@@ -161,7 +161,7 @@ fn erro_sai_com_1_e_uso_errado_com_2() {
         let saida = correnteza(&estado, &["baixar", &magnet]);
         assert_eq!(saida.status.code(), Some(1), "{saida:?}");
         assert!(
-            String::from_utf8_lossy(&saida.stderr).contains("magnet ainda não"),
+            String::from_utf8_lossy(&saida.stderr).contains("não traz tracker"),
             "{saida:?}"
         );
     });
