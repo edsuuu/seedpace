@@ -1098,6 +1098,7 @@ dependencies = [
  "clap",
  "correnteza-motor",
  "correnteza-nucleo",
+ "serde_json",
  "sha2",
  "tempfile",
  "tokio",

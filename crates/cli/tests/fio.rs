@@ -4,51 +4,10 @@
 #[path = "../../motor/tests/apoio/mod.rs"]
 mod apoio;
 
-use std::{
-    path::Path,
-    process::{Child, Command, Output, Stdio},
-    time::Instant,
-};
+mod comum;
 
 use apoio::*;
-
-/// Encerra o processo mesmo se o teste falhar no meio.
-struct Processo(Option<Child>);
-
-impl Drop for Processo {
-    fn drop(&mut self) {
-        if let Some(mut filho) = self.0.take() {
-            filho.kill().ok();
-            filho.wait().ok();
-        }
-    }
-}
-
-fn correnteza(estado: &Path, argumentos: &[&str]) -> Output {
-    let filho = Command::new(env!("CARGO_BIN_EXE_correnteza"))
-        .arg("--estado")
-        .arg(estado)
-        .args(["--so-local", &PORTA_CLIENTE.to_string()])
-        .args(argumentos)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut processo = Processo(Some(filho));
-    let comeco = Instant::now();
-    while processo.0.as_mut().unwrap().try_wait().unwrap().is_none() {
-        assert!(
-            comeco.elapsed() < PRAZO,
-            "correnteza {argumentos:?} não terminou"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(50));
-    }
-    processo.0.take().unwrap().wait_with_output().unwrap()
-}
-
-fn texto(caminho: &Path) -> &str {
-    caminho.to_str().unwrap()
-}
+use comum::{correnteza, texto};
 
 #[test]
 fn cria_baixa_e_os_arquivos_sao_iguais() {
