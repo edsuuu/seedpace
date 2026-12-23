@@ -1,13 +1,14 @@
 //! Um torrent da lista: lê os fatos e monta o `Resumo`.
 
 use std::{
+    collections::HashSet,
     path::PathBuf,
     sync::Arc,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use correnteza_nucleo::{
-    ArquivoPrevia, Erro, Id, Previa, Resumo, caminho,
+    ArquivoDetalhe, ArquivoPrevia, Detalhe, Erro, Id, Previa, Resumo, caminho,
     estado::{Fatos, Intencao, Situacao},
     fila,
 };
@@ -15,13 +16,19 @@ use tokio::task::AbortHandle;
 
 use crate::{
     guarda::Registro,
-    rqbit::{Leitura, Punho},
+    rqbit::{Ficha, Leitura, Punho},
 };
+
+const CELULAS_DO_CANAL: usize = 48;
+/// O canal grande mostra um pedaço por célula até este tanto.
+const CELULAS_DO_DETALHE: usize = 480;
 
 pub struct Item {
     pub registro: Registro,
     /// `None` enquanto o magnet não traz os metadados, ou se a cópia do `.torrent` se perdeu.
     previa: Option<Arc<Previa>>,
+    /// Guardada na primeira vez que alguém pede o detalhe.
+    pub ficha: Option<Ficha>,
     /// `None` fora da librqbit.
     pub punho: Option<Punho>,
     /// Por que o torrent está fora da librqbit.
@@ -66,6 +73,7 @@ impl Item {
         Self {
             registro,
             previa: None,
+            ficha: None,
             punho: None,
             falha: None,
             conferencia_interrompida: false,
@@ -82,6 +90,7 @@ impl Item {
     pub fn conhecer(&mut self, previa: Previa) {
         self.registro.nome.clone_from(&previa.nome);
         self.previa = Some(Arc::new(previa));
+        self.ficha = None;
         self.medir();
     }
 
@@ -198,9 +207,44 @@ impl Item {
                 .map(Duration::from_secs),
             pares: leitura.pares,
             ordem,
-            canal: Vec::new(),
+            canal: self.mapa(CELULAS_DO_CANAL),
             adicionado_em: self.registro.adicionado_em,
             concluido_em: self.registro.concluido_em,
+        }
+    }
+
+    fn mapa(&self, celulas: usize) -> Vec<u8> {
+        self.punho
+            .as_ref()
+            .map_or_else(Vec::new, |punho| punho.mapa(celulas))
+    }
+
+    pub fn detalhar(&mut self, ficha: Ficha) -> Detalhe {
+        let por_arquivo = self.ler().por_arquivo;
+        let registro = &self.registro;
+        let ja_existiam: HashSet<_> = registro.ja_existiam.iter().collect();
+        let escolha: Option<HashSet<_>> = registro
+            .arquivos
+            .as_ref()
+            .map(|indices| indices.iter().collect());
+        let arquivos = self.previa.iter().flat_map(|previa| &previa.arquivos);
+        let arquivos = arquivos.map(|arquivo| ArquivoDetalhe {
+            indice: arquivo.indice,
+            caminho: arquivo.caminho.clone(),
+            tamanho: arquivo.tamanho,
+            baixado: por_arquivo.get(arquivo.indice).copied().unwrap_or(0),
+            escolhido: escolha
+                .as_ref()
+                .is_none_or(|escolha| escolha.contains(&arquivo.indice)),
+            ja_existia: ja_existiam.contains(&arquivo.indice),
+        });
+        Detalhe {
+            arquivos: arquivos.collect(),
+            pedacos: self.mapa(CELULAS_DO_DETALHE.min(ficha.total_pedacos as usize)),
+            total_pedacos: ficha.total_pedacos,
+            tamanho_pedaco: ficha.tamanho_pedaco,
+            trackers: ficha.trackers,
+            magnet: ficha.magnet,
         }
     }
 }

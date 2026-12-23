@@ -1,33 +1,39 @@
 //! Único arquivo que fala com a librqbit.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
+    fmt::Write,
     io::ErrorKind,
     net::SocketAddr,
+    num::NonZeroU32,
     path::{Path, PathBuf},
     sync::Arc,
     time::Duration,
 };
 
 use correnteza_nucleo::{
-    ArquivoPrevia, Erro, Id, Previa, Rede,
+    ArquivoPrevia, Config, Erro, Id, Previa,
     caminho::{self, Regras},
     estado::Situacao,
 };
 use librqbit::{
-    AddTorrent, AddTorrentOptions, AddTorrentResponse, CreateTorrentOptions, DhtSessionConfig,
-    ListenerOptions, Magnet, ManagedTorrent, Session, SessionOptions, SessionPersistenceConfig,
-    TorrentStatsState, dht::DhtPersistenceConfig, spawn_utils::BlockingSpawner,
+    AddTorrent, AddTorrentOptions, AddTorrentResponse, Api, ByteBufOwned, CreateTorrentOptions,
+    DhtSessionConfig, ListenerOptions, Magnet, ManagedTorrent, Session, SessionOptions,
+    SessionPersistenceConfig, TorrentMetaV1Info, TorrentStatsState, dht::DhtPersistenceConfig,
+    limits::LimitsConfig, spawn_utils::BlockingSpawner,
 };
 
 const BYTES_POR_HASH: usize = 20;
 /// A librqbit tenta cada par uma vez só por busca. Recomeçar é o que acha quem estava fora do ar.
 const PRAZO_DA_BUSCA: Duration = Duration::from_secs(120);
 const MAX_NOME: usize = 200;
+/// A librqbit pede a cota de um bloco inteiro de 16 KiB por vez. Com um limite menor, ela derruba a conexão.
+pub const MENOR_LIMITE: u32 = 16 << 10;
 
 /// Um `.torrent` lido e com todos os nomes conferidos.
 pub struct Torrent {
     pub previa: Previa,
+    pub ficha: Ficha,
     bytes: Vec<u8>,
 }
 
@@ -39,6 +45,13 @@ impl Torrent {
         let meta = librqbit::torrent_from_bytes(&bytes)
             .map_err(|erro| Erro::TorrentInvalido(erro.to_string()))?;
         let id = Id(meta.info_hash.0);
+        let mut vistos = HashSet::new();
+        let trackers: Vec<_> = meta
+            .iter_announce()
+            .filter_map(|tracker| std::str::from_utf8(tracker.as_ref()).ok())
+            .filter(|tracker| !tracker.is_empty() && vistos.insert(tracker.to_owned()))
+            .map(ToOwned::to_owned)
+            .collect();
         let info = meta.info.data;
         let codificacao = info.detect_encoding();
         let texto = |nome: &[u8]| codificacao.decode(nome).0.into_owned();
@@ -107,9 +120,16 @@ impl Torrent {
         if !confere {
             return Err(invalido("o mapa de pedaços não bate com o tamanho"));
         }
+        let tamanho_pedaco = info.piece_length;
         info.validate()
             .map_err(|erro| Erro::TorrentInvalido(erro.to_string()))?;
 
+        let ficha = Ficha {
+            total_pedacos: (hashes / BYTES_POR_HASH) as u32,
+            tamanho_pedaco,
+            trackers: trackers.len() as u32,
+            magnet: montar_magnet(id, &nome, &trackers),
+        };
         let previa = Previa {
             id,
             total: arquivos.iter().map(|arquivo| arquivo.tamanho).sum(),
@@ -117,12 +137,55 @@ impl Torrent {
             nome,
             arquivos,
         };
-        Ok(Self { previa, bytes })
+        Ok(Self {
+            previa,
+            ficha,
+            bytes,
+        })
     }
 
     pub fn bytes(&self) -> &[u8] {
         &self.bytes
     }
+}
+
+/// O que o painel de detalhe mostra do torrent e não muda.
+#[derive(Clone)]
+pub struct Ficha {
+    pub total_pedacos: u32,
+    pub tamanho_pedaco: u32,
+    pub trackers: u32,
+    pub magnet: String,
+}
+
+impl Ficha {
+    /// De quem ainda não tem os metadados, ou perdeu a cópia do `.torrent`.
+    pub fn sem_metadados(id: Id, magnet: Option<String>) -> Self {
+        let magnet = magnet.unwrap_or_else(|| format!("magnet:?xt=urn:btih:{id}"));
+        Self {
+            total_pedacos: 0,
+            tamanho_pedaco: 0,
+            trackers: Ima::ler(&magnet).map_or(0, |ima| ima.trackers),
+            magnet,
+        }
+    }
+}
+
+fn montar_magnet(id: Id, nome: &str, trackers: &[String]) -> String {
+    let mut magnet = format!("magnet:?xt=urn:btih:{id}");
+    let campos = trackers.iter().map(|tracker| ("tr", tracker.as_str()));
+    for (campo, valor) in std::iter::once(("dn", nome)).chain(campos) {
+        magnet.extend(["&", campo, "="]);
+        for byte in valor.bytes() {
+            if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {
+                magnet.push(char::from(byte));
+                continue;
+            }
+            // Escrever em `String` não falha.
+            write!(magnet, "%{byte:02X}").ok();
+        }
+    }
+    magnet
 }
 
 /// Um magnet conferido.
@@ -131,7 +194,7 @@ pub struct Ima {
     /// O que o magnet diz. Só vale até os metadados chegarem.
     pub nome: String,
     pub texto: String,
-    pub tem_tracker: bool,
+    pub trackers: u32,
 }
 
 impl Ima {
@@ -159,7 +222,7 @@ impl Ima {
             } else {
                 nome
             },
-            tem_tracker: !magnet.trackers.is_empty(),
+            trackers: magnet.trackers.len() as u32,
             texto,
         })
     }
@@ -214,11 +277,30 @@ pub async fn criar(
         trackers,
         piece_length: tamanho_pedaco,
     };
-    let criado = librqbit::create_torrent(&caminho, opcoes, &BlockingSpawner::new(1))
+    let mut criado = librqbit::create_torrent(&caminho, opcoes, &BlockingSpawner::new(1))
         .await
         .map_err(do_motor)?;
+    corrigir_hashes(&mut criado.meta.info.data)?;
     let bytes = criado.as_bytes().map_err(do_motor)?.to_vec();
     Ok(Torrent::ler(bytes, Regras::deste_sistema())?.bytes)
+}
+
+/// A librqbit 9.1.0 acrescenta um hash quando o total é múltiplo exato do pedaço, e esquece o do último
+/// pedaço quando o último arquivo lido está vazio.
+fn corrigir_hashes(info: &mut TorrentMetaV1Info<ByteBufOwned>) -> Result<(), Erro> {
+    let total = info.length.unwrap_or_else(|| {
+        let arquivos = info.files.iter().flatten();
+        arquivos.map(|arquivo| arquivo.length).sum()
+    });
+    let certo = total.div_ceil(u64::from(info.piece_length.max(1))) as usize * BYTES_POR_HASH;
+    if info.pieces.0.len() < certo {
+        return Err(Erro::TorrentInvalido(
+            "a pasta tem arquivo vazio, e a librqbit não soube fechar o último pedaço; tire o arquivo vazio e tente de novo"
+                .to_owned(),
+        ));
+    }
+    info.pieces.0.truncate(certo);
+    Ok(())
 }
 
 fn pasta_da_librqbit(estado: &Path) -> PathBuf {
@@ -308,10 +390,16 @@ pub fn guardar_lista_a_parte(estado: &Path) -> Result<(), Erro> {
     }
 }
 
+/// Nunca devolve menos que `MENOR_LIMITE`: o estado gravado pode ter sido editado à mão.
+fn cota(limite: Option<u32>) -> Option<NonZeroU32> {
+    NonZeroU32::new(limite?.max(MENOR_LIMITE))
+}
+
 pub struct Sessao(Arc<Session>);
 
 impl Sessao {
-    pub async fn abrir(estado: &Path, pasta_padrao: PathBuf, rede: Rede) -> Result<Self, Erro> {
+    pub async fn abrir(estado: &Path, config: &Config) -> Result<Self, Erro> {
+        let rede = config.rede;
         let estado = pasta_da_librqbit(estado);
         let dht = rede.dht.then(|| DhtSessionConfig {
             persistence: Some(DhtPersistenceConfig {
@@ -336,13 +424,28 @@ impl Sessao {
                 announce_port: (rede.porta != 0).then_some(rede.porta),
                 ..Default::default()
             }),
+            ratelimits: LimitsConfig {
+                download_bps: cota(config.limite_descida),
+                upload_bps: cota(config.limite_subida),
+            },
             client_name_and_version: Some(format!("Correnteza {}", env!("CARGO_PKG_VERSION"))),
             ..Default::default()
         };
-        let sessao = Session::new_with_opts(pasta_padrao, opcoes)
+        let sessao = Session::new_with_opts(config.pasta_padrao.clone(), opcoes)
             .await
             .map_err(do_motor)?;
         Ok(Self(sessao))
+    }
+
+    /// Vale na hora, sem mexer nas conexões. Trocar pelo mesmo valor soltaria mais um segundo de cota.
+    pub fn limitar(&self, descida: Option<u32>, subida: Option<u32>) {
+        let (limites, descida, subida) = (&self.0.ratelimits, cota(descida), cota(subida));
+        if limites.get_download_bps() != descida {
+            limites.set_download_bps(descida);
+        }
+        if limites.get_upload_bps() != subida {
+            limites.set_upload_bps(subida);
+        }
     }
 
     /// `destino` já vem montado e conferido por `destino::conferir`: aqui a librqbit pode abrir o que existe.
@@ -365,7 +468,7 @@ impl Sessao {
             .await
             .map_err(do_motor)?
             .into_handle()
-            .map(Punho)
+            .map(|torrent| Punho(torrent, Api::new(self.0.clone(), None)))
             .ok_or_else(|| Erro::Motor("a librqbit não devolveu o torrent".to_owned()))
     }
 
@@ -419,9 +522,9 @@ impl Sessao {
     }
 }
 
-/// Um torrent dentro da librqbit.
+/// Um torrent dentro da librqbit. O mapa de pedaços só sai pela `Api` dela.
 #[derive(Clone)]
-pub struct Punho(Arc<ManagedTorrent>);
+pub struct Punho(Arc<ManagedTorrent>, Api);
 
 /// O que a librqbit informa sobre um torrent agora.
 pub struct Leitura {
@@ -434,6 +537,8 @@ pub struct Leitura {
     pub descida: u64,
     pub subida: u64,
     pub pares: u32,
+    /// Bytes de cada arquivo, pelo índice no torrent. Vazio durante a conferência e com erro.
+    pub por_arquivo: Vec<u64>,
 }
 
 impl Leitura {
@@ -447,6 +552,7 @@ impl Leitura {
             descida: 0,
             subida: 0,
             pares: 0,
+            por_arquivo: Vec::new(),
         }
     }
 }
@@ -469,8 +575,35 @@ impl Punho {
             descida: vivo.map_or(0, |vivo| vivo.download_speed.as_bytes()),
             subida: vivo.map_or(0, |vivo| vivo.upload_speed.as_bytes()),
             pares: vivo.map_or(0, |vivo| vivo.snapshot.peer_stats.live),
+            por_arquivo: numeros.file_progress,
         }
     }
+
+    /// Mapa de pedaços reduzido. Vazio durante a conferência e com erro, quando a librqbit não tem o mapa.
+    pub fn mapa(&self, celulas: usize) -> Vec<u8> {
+        let Ok((tem, total)) = self.1.api_dump_haves(self.0.id().into()) else {
+            return Vec::new();
+        };
+        reduzir(total as usize, celulas, |pedaco| tem[pedaco])
+    }
+}
+
+/// Quanto de cada célula já chegou: 255 só com tudo, 0 só sem nada. Com menos pedaços que células,
+/// cada pedaço cobre várias.
+fn reduzir(total: usize, celulas: usize, tem: impl Fn(usize) -> bool) -> Vec<u8> {
+    let nivel = |celula: usize| {
+        // Régua em que cada célula mede `total` e cada pedaço mede `celulas`: tudo fica inteiro.
+        let (inicio, fim) = (celula * total, (celula + 1) * total);
+        let cheio: usize = (inicio / celulas..fim.div_ceil(celulas))
+            .filter(|pedaco| tem(*pedaco))
+            .map(|pedaco| fim.min((pedaco + 1) * celulas) - inicio.max(pedaco * celulas))
+            .sum();
+        if cheio == 0 {
+            return 0;
+        }
+        (cheio * 255 / total).max(1) as u8
+    };
+    (0..celulas).map(nivel).collect()
 }
 
 fn do_motor(erro: impl std::fmt::Display) -> Erro {
@@ -611,13 +744,41 @@ mod tests {
         .unwrap();
         assert_eq!(ima.id.to_string(), HASH);
         assert_eq!(ima.nome, "fotos daserra", "sem a quebra de linha");
-        assert!(ima.tem_tracker);
+        assert_eq!(ima.trackers, 1);
+    }
+
+    #[test]
+    fn magnet_montado_volta_igual_mesmo_com_sinais_no_nome_e_no_tracker() {
+        let nome = "É 100% & meu=nome #1";
+        let tracker = "http://127.0.0.1:4250/announce?chave=a&b=c".to_owned();
+        let id = HASH.parse().unwrap();
+        let magnet = montar_magnet(id, nome, std::slice::from_ref(&tracker));
+        let lido = Magnet::parse(&magnet).unwrap();
+        assert_eq!(lido.trackers, [tracker]);
+        assert_eq!(Ima::ler(&magnet).unwrap().nome, nome);
+    }
+
+    #[test]
+    fn limite_editado_a_mao_nao_fica_abaixo_de_um_bloco() {
+        assert_eq!(cota(None), None);
+        assert_eq!(cota(Some(0)), NonZeroU32::new(MENOR_LIMITE));
+        assert_eq!(cota(Some(1 << 20)), NonZeroU32::new(1 << 20));
+    }
+
+    #[test]
+    fn mapa_reduzido_so_enche_com_tudo_e_so_seca_sem_nada() {
+        assert_eq!(reduzir(2, 4, |pedaco| pedaco == 1), [0, 0, 255, 255]);
+        assert_eq!(reduzir(3, 2, |pedaco| pedaco == 0), [170, 0]);
+        assert_eq!(reduzir(3, 2, |_| true), [255, 255]);
+        assert_eq!(reduzir(10_000, 2, |pedaco| pedaco == 0), [1, 0]);
+        assert_eq!(reduzir(10_000, 2, |pedaco| pedaco != 0), [254, 255]);
+        assert_eq!(reduzir(0, 2, |_| true), [0, 0]);
     }
 
     #[test]
     fn magnet_sem_nome_mostra_o_info_hash() {
         let ima = Ima::ler(&format!("magnet:?xt=urn:btih:{HASH}")).unwrap();
-        assert_eq!((ima.nome.as_str(), ima.tem_tracker), (HASH, false));
+        assert_eq!((ima.nome.as_str(), ima.trackers), (HASH, 0));
     }
 
     #[test]

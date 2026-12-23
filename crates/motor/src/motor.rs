@@ -8,7 +8,7 @@ use std::{
 };
 
 use correnteza_nucleo::{
-    Adicao, Config, Erro, Estado as EstadoMostrado, Fonte, Id, Previa, Rede, Retrato,
+    Adicao, Config, Detalhe, Erro, Estado as EstadoMostrado, Fonte, Id, Previa, Rede, Retrato,
     caminho::{self, Regras},
     estado::{Intencao, Situacao},
     fila::{self, Acao},
@@ -19,7 +19,7 @@ use crate::{
     controle::{Busca, Item, escolhidos},
     destino,
     guarda::{Estado, Guarda, Registro, ler_com_teto},
-    rqbit::{self, Ima, Sessao, Torrent},
+    rqbit::{self, Ficha, Ima, Sessao, Torrent},
 };
 
 const CICLO: Duration = Duration::from_millis(500);
@@ -49,14 +49,22 @@ struct Interno {
     /// Torrents já lidos por `previa`, à espera de `adicionar`.
     previas: Mutex<HashMap<Id, Arc<Torrent>>>,
     guarda: Mutex<Guarda>,
-    /// A que vai para o disco. A do retrato pode ter a rede trocada só nesta sessão.
-    config_guardada: Config,
-    config: Config,
+    ajustes: Mutex<Ajustes>,
+    /// A que está em uso. Trocar a rede nos ajustes só vale ao reabrir.
+    rede: Rede,
     retrato: watch::Sender<Arc<Retrato>>,
     /// Uma mudança por vez: duas adições ao mesmo tempo passariam as duas pela conferência do destino,
     /// e uma remoção no meio de uma verificação traria o torrent de volta.
     vez: tokio::sync::Mutex<()>,
     aberto_em: SystemTime,
+}
+
+#[derive(Clone)]
+struct Ajustes {
+    /// A que vai para o disco.
+    guardada: Config,
+    /// A do retrato. Só a rede pode ser diferente: `abrir` aceita uma que vale só nesta sessão.
+    mostrada: Config,
 }
 
 impl Motor {
@@ -87,16 +95,15 @@ impl Motor {
             ..estado.config.clone()
         };
         let aberto_em = SystemTime::now() - FOLGA_DO_RELOGIO;
-        let sessao =
-            match Sessao::abrir(pasta_estado, config.pasta_padrao.clone(), config.rede).await {
-                Ok(sessao) => sessao,
-                Err(erro) => {
-                    // Nada foi escrito: a próxima abertura não precisa conferir tudo.
-                    estado.sessao_aberta = false;
-                    guarda.gravar(&estado)?;
-                    return Err(erro);
-                }
-            };
+        let sessao = match Sessao::abrir(pasta_estado, &config).await {
+            Ok(sessao) => sessao,
+            Err(erro) => {
+                // Nada foi escrito: a próxima abertura não precisa conferir tudo.
+                estado.sessao_aberta = false;
+                guarda.gravar(&estado)?;
+                return Err(erro);
+            }
+        };
         let vazio = Retrato {
             serie: 0,
             torrents: Vec::new(),
@@ -109,8 +116,11 @@ impl Motor {
             itens: Mutex::new(estado.torrents.into_iter().map(Item::guardado).collect()),
             previas: Mutex::default(),
             guarda: Mutex::new(guarda),
-            config_guardada: estado.config,
-            config,
+            rede: config.rede,
+            ajustes: Mutex::new(Ajustes {
+                guardada: estado.config,
+                mostrada: config,
+            }),
             retrato: watch::Sender::new(Arc::new(vazio)),
             vez: tokio::sync::Mutex::default(),
             aberto_em,
@@ -187,25 +197,32 @@ impl Motor {
     /// `NaoEncontrado`, `Motor` ou `Disco`.
     pub async fn pausar(&self, id: Id) -> Result<(), Erro> {
         let _vez = self.interno.vez.lock().await;
-        self.interno.pausar(id).await?;
+        self.interno.parar(id, Intencao::PausadoPelaPessoa).await?;
         self.interno.gravar_e_publicar()
     }
 
-    /// Também é o "tentar de novo" de quem está com erro.
+    /// Quem não tem vaga fica na fila. Também é o "tentar de novo" de quem está com erro.
     ///
     /// # Errors
     /// `NaoEncontrado`; `Motor` se falta escolher a pasta; ou o motivo de continuar com erro.
     pub async fn retomar(&self, id: Id) -> Result<(), Erro> {
         let _vez = self.interno.vez.lock().await;
         let regras = self.interno.regras();
-        self.interno.com_item(id, |item| {
+        let situacao = self.interno.com_item(id, |item| {
             let (fatos, _) = item.fatos();
             item.registro.intencao = fila::ao_retomar(&fatos, &regras);
             if let Some(adicao) = &mut item.registro.adicao {
                 adicao.parado = false;
             }
+            fatos.situacao
         })?;
-        let resultado = self.interno.iniciar(id).await;
+        let resultado = if situacao == Situacao::Pausado {
+            // Iniciar direto passaria do máximo até a fila pausar alguém.
+            self.interno.aplicar_fila().await;
+            Ok(())
+        } else {
+            self.interno.iniciar(id).await
+        };
         self.interno.gravar_e_publicar()?;
         resultado
     }
@@ -298,6 +315,77 @@ impl Motor {
         resultado
     }
 
+    /// Zero é o topo. Posição além do fim é o fim.
+    ///
+    /// # Errors
+    /// `NaoEncontrado` ou `Disco`.
+    pub async fn mover_na_fila(&self, id: Id, para: u32) -> Result<(), Erro> {
+        let _vez = self.interno.vez.lock().await;
+        {
+            let mut itens = trancar(&self.interno.itens);
+            let de = itens
+                .iter()
+                .position(|item| item.registro.id == id)
+                .ok_or(Erro::NaoEncontrado(id))?;
+            let item = itens.remove(de);
+            let para = itens.len().min(para as usize);
+            itens.insert(para, item);
+        }
+        self.interno.gravar_e_publicar()
+    }
+
+    /// Fila, meta e limites valem na hora. A rede vale ao reabrir.
+    ///
+    /// # Errors
+    /// `Motor` ou `Disco` se um valor não serve ou se não deu para gravar. Nos dois casos nada muda.
+    pub async fn configurar(&self, config: Config) -> Result<(), Erro> {
+        let _vez = self.interno.vez.lock().await;
+        let interno = &self.interno;
+        let antes = trancar(&interno.ajustes).clone();
+        let mostrada = conferir_config(config, &antes.mostrada)?;
+        let rede = if mostrada.rede == antes.mostrada.rede {
+            // A pessoa não mexeu nela: a que vale só nesta sessão não vai para o disco.
+            antes.guardada.rede
+        } else {
+            mostrada.rede
+        };
+        let (descida, subida) = (mostrada.limite_descida, mostrada.limite_subida);
+        *trancar(&interno.ajustes) = Ajustes {
+            guardada: Config {
+                rede,
+                ..mostrada.clone()
+            },
+            mostrada,
+        };
+        if let Err(erro) = interno.gravar() {
+            *trancar(&interno.ajustes) = antes;
+            return Err(erro);
+        }
+        interno.sessao.limitar(descida, subida);
+        interno.publicar();
+        Ok(())
+    }
+
+    /// Existe em todo estado. Sem os metadados, a lista de arquivos e o mapa vêm vazios.
+    ///
+    /// # Errors
+    /// `NaoEncontrado`.
+    pub async fn detalhe(&self, id: Id) -> Result<Detalhe, Erro> {
+        let interno = &self.interno;
+        let (guardada, magnet) = interno.com_item(id, |item| {
+            (item.ficha.clone(), item.registro.magnet.clone())
+        })?;
+        let ficha = guardada.or_else(|| {
+            let ficha = trancar(&interno.guarda).torrent(id).ok()?.ficha;
+            interno
+                .com_item(id, |item| item.ficha = Some(ficha.clone()))
+                .ok();
+            Some(ficha)
+        });
+        let ficha = ficha.unwrap_or_else(|| Ficha::sem_metadados(id, magnet));
+        interno.com_item(id, |item| item.detalhar(ficha))
+    }
+
     pub fn retrato(&self) -> Arc<Retrato> {
         self.interno.retrato.borrow().clone()
     }
@@ -356,34 +444,50 @@ impl Interno {
             };
             self.aplicar_fila().await;
             ciclos += 1;
-            if ciclos % CICLOS_ENTRE_GRAVACOES == 0
-                && let Err(erro) = self.gravar()
-            {
-                tracing::error!(%erro, "o estado não foi gravado; nova tentativa em 30 s");
+            if ciclos % CICLOS_ENTRE_GRAVACOES == 0 {
+                self.gravar_ou_avisar();
             }
         }
     }
 
     /// Todo torrent entra parado na librqbit. Quem deve rodar começa aqui, quando a conferência termina.
+    /// Quem chama tem a `vez`.
     async fn aplicar_fila(self: &Arc<Self>) {
         let fatos: Vec<_> = trancar(&self.itens)
             .iter_mut()
             .map(|item| item.fatos().0)
             .collect();
-        for acao in fila::decidir(&fatos, &self.regras()) {
-            // Sem vagas nem meta, a fila só manda iniciar.
-            let Acao::Iniciar(id) = acao else { continue };
-            if let Err(erro) = self.iniciar(id).await {
-                tracing::warn!(%id, %erro, "o torrent não iniciou");
+        let acoes = fila::decidir(&fatos, &self.regras());
+        if acoes.is_empty() {
+            return;
+        }
+        for acao in acoes {
+            let resultado = match acao {
+                Acao::Iniciar(id) => self.iniciar_pela_fila(id).await,
+                Acao::PausarPelaFila(id) => self.parar(id, Intencao::PausadoPelaFila).await,
+                Acao::PausarPelaMeta(id) => self.parar(id, Intencao::PausadoPelaMeta).await,
+            };
+            if let Err(erro) = resultado {
+                tracing::warn!(?acao, %erro, "a fila não conseguiu agir");
             }
         }
+        self.gravar_ou_avisar();
     }
 
-    /// ponytail: sem limite de vagas nem meta de ratio. A T9 troca por `self.config` e aplica as pausas.
+    async fn iniciar_pela_fila(self: &Arc<Self>, id: Id) -> Result<(), Erro> {
+        self.com_item(id, |item| {
+            if item.registro.intencao != Intencao::SemearSemMeta {
+                item.registro.intencao = Intencao::Rodar;
+            }
+        })?;
+        self.iniciar(id).await
+    }
+
     fn regras(&self) -> fila::Regras {
+        let ajustes = trancar(&self.ajustes);
         fila::Regras {
-            max_baixando: u32::MAX,
-            alvo_ratio: None,
+            max_baixando: ajustes.mostrada.max_baixando,
+            alvo_ratio: ajustes.mostrada.alvo_ratio,
         }
     }
 
@@ -394,8 +498,9 @@ impl Interno {
             .zip(0..)
             .map(|(item, ordem)| item.resumir(ordem))
             .collect();
+        let config = trancar(&self.ajustes).mostrada.clone();
         self.retrato.send_if_modified(|atual| {
-            if atual.serie > 0 && atual.torrents == torrents {
+            if atual.serie > 0 && atual.torrents == torrents && atual.config == config {
                 return false;
             }
             *atual = Arc::new(Retrato {
@@ -403,7 +508,7 @@ impl Interno {
                 descida: torrents.iter().map(|torrent| torrent.descida).sum(),
                 subida: torrents.iter().map(|torrent| torrent.subida).sum(),
                 torrents,
-                config: self.config.clone(),
+                config,
             });
             true
         });
@@ -411,6 +516,12 @@ impl Interno {
 
     fn gravar(&self) -> Result<(), Erro> {
         self.gravar_com_marca(true)
+    }
+
+    fn gravar_ou_avisar(&self) {
+        if let Err(erro) = self.gravar() {
+            tracing::error!(%erro, "o estado não foi gravado; nova tentativa em 30 s");
+        }
     }
 
     fn gravar_com_marca(&self, sessao_aberta: bool) -> Result<(), Erro> {
@@ -422,7 +533,7 @@ impl Interno {
             .collect();
         guarda.gravar(&Estado {
             sessao_aberta,
-            config: self.config_guardada.clone(),
+            config: trancar(&self.ajustes).guardada.clone(),
             torrents,
         })
     }
@@ -647,10 +758,8 @@ impl Interno {
             item.registro.colocado = true;
         })?;
         // Já: numa queda antes da próxima gravação, o que foi baixado pareceria arquivo da pessoa.
-        if !registro.colocado
-            && let Err(erro) = self.gravar()
-        {
-            tracing::error!(%id, %erro, "o estado não foi gravado; nova tentativa em 30 s");
+        if !registro.colocado {
+            self.gravar_ou_avisar();
         }
         Ok(())
     }
@@ -730,7 +839,7 @@ impl Interno {
         adicao: Option<Adicao>,
     ) -> Result<Id, Erro> {
         let ima = Ima::ler(magnet)?;
-        if !ima.tem_tracker && !self.config.rede.dht && !self.config.rede.lsd {
+        if ima.trackers == 0 && !self.rede.dht && !self.rede.lsd {
             return Err(Erro::Motor(
                 "o magnet não traz tracker, e a DHT e a descoberta local estão desligadas: não há como achar pares"
                     .to_owned(),
@@ -820,9 +929,10 @@ impl Interno {
         self.publicar();
     }
 
-    async fn pausar(&self, id: Id) -> Result<(), Erro> {
+    /// `intencao` diz quem mandou parar. O enviado é lido antes, porque a librqbit zera o contador.
+    async fn parar(&self, id: Id, intencao: Intencao) -> Result<(), Erro> {
         let (punho, situacao) = self.com_item(id, |item| {
-            item.registro.intencao = Intencao::PausadoPelaPessoa;
+            item.registro.intencao = intencao;
             if let Some(adicao) = &mut item.registro.adicao {
                 adicao.parado = true;
             }
@@ -1027,6 +1137,32 @@ fn conferir_escolha(previa: &Previa, escolhidos: Option<&[usize]>) -> Result<(),
         ))),
         None => Ok(()),
     }
+}
+
+/// Devolve a config com a pasta padrão por extenso, porque caminho relativo mudaria de lugar ao reabrir.
+fn conferir_config(config: Config, antes: &Config) -> Result<Config, Erro> {
+    let recusar = |motivo: &str| Err(Erro::Motor(motivo.to_owned()));
+    if config.max_baixando == 0 {
+        return recusar("o máximo de downloads ao mesmo tempo começa em 1");
+    }
+    let baixo_demais = |limite: Option<u32>| limite.is_some_and(|bps| bps < rqbit::MENOR_LIMITE);
+    if baixo_demais(config.limite_descida) || baixo_demais(config.limite_subida) {
+        return recusar("o menor limite de velocidade é 16 KiB/s; para não limitar, tire o limite");
+    }
+    if config
+        .alvo_ratio
+        .is_some_and(|alvo| !alvo.is_finite() || alvo <= 0.0)
+    {
+        return recusar("a meta de ratio precisa ser maior que zero");
+    }
+    // Só quando muda: com o disco externo desligado, trocar o tema ainda precisa funcionar.
+    if config.pasta_padrao == antes.pasta_padrao {
+        return Ok(config);
+    }
+    Ok(Config {
+        pasta_padrao: destino::pasta_escolhida(&config.pasta_padrao)?,
+        ..config
+    })
 }
 
 fn sem_arquivos() -> Erro {
