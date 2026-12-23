@@ -32,7 +32,7 @@ struct Opcoes {
     #[arg(long, value_name = "PORTA")]
     so_local: Option<u16>,
     /// Desenha 60 quadros e sai
-    #[arg(long, conflicts_with_all = ["print", "roteiro"])]
+    #[arg(long, conflicts_with = "roteiro")]
     fumaca: bool,
     /// Grava uma imagem da própria janela e sai
     #[arg(long, value_name = "ARQUIVO.PNG", conflicts_with = "roteiro")]
@@ -104,14 +104,15 @@ fn rodar(opcoes: Opcoes) -> Result<(), Erro> {
 }
 
 fn montar_prova(opcoes: &Opcoes) -> Result<Option<Prova>, String> {
-    let roteiro = if opcoes.fumaca {
-        Some("quadros 60".to_owned())
-    } else if let Some(arquivo) = &opcoes.print {
+    let fumaca = opcoes.fumaca.then(|| "quadros 60".to_owned());
+    let foto = opcoes.print.as_ref().map(|arquivo| {
         // Dá tempo de a janela ter o tamanho final, as fontes prontas e o detalhe lido.
-        Some(format!("espera 1;foto {}", arquivo.display()))
-    } else {
-        opcoes.roteiro.clone()
-    };
+        format!("espera 1;foto {}", arquivo.display())
+    });
+    // `--fumaca` e `--print` juntos são um roteiro só.
+    let passos: Vec<String> = [fumaca, foto].into_iter().flatten().collect();
+    let prontos = (!passos.is_empty()).then(|| passos.join(";"));
+    let roteiro = prontos.or_else(|| opcoes.roteiro.clone());
     let roteiro = roteiro.as_deref().map(ler_roteiro).transpose()?;
     let filme = opcoes.filme.as_deref().map(Filme::novo).transpose()?;
     Ok(Prova::nova(roteiro, filme))
