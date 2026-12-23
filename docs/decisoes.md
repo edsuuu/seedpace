@@ -173,3 +173,43 @@ Segunda revisão, os dois achados reproduzidos antes de corrigir:
 - **Com `usar_existentes`, o arquivo não escolhido pode receber o pedaço da divisa** com o vizinho. A pessoa confirmou que ele é do torrent; se não for, esse trecho muda.
 - **Estado recuperado do `.bak` ou da librqbit só aparece no log.** O contrato não tem onde pôr o aviso.
 - **Não testado:** Windows e Linux, falta de energia de verdade (a queda foi simulada com a cópia das pastas com o motor aberto), disco cheio, magnet pela DHT.
+
+## 23/12/2026, T9 (motor em regime)
+
+### Fila, meta e limites
+
+- **`retomar` passa pela fila.** Iniciar direto deixaria um download a mais rodando até o ciclo seguinte pausar alguém, e cada pausa derruba conexões.
+- **O menor limite de velocidade é 16 KiB/s.** Pelo código, a librqbit pede a cota de um bloco inteiro de 16 KiB por vez, e com limite menor o pedido volta como erro e a conexão cai. `configurar` recusa; valor menor que alguém escreveu à mão no `correnteza.json` vira 16 KiB/s.
+- **Máximo de 0 downloads e meta que não é maior que zero são recusados.** Os dois parariam tudo sem dizer por quê.
+- **Trocar o tema com o disco da pasta padrão desligado funciona.** A pasta só é conferida quando muda.
+- **A rede de `--so-local` não é gravada.** A janela devolve a config inteira ao salvar qualquer ajuste. Sem separar as duas, um `--so-local` de teste desligaria a DHT para sempre.
+- **O estado é gravado depois que a fila age**, junto com o enviado lido antes da pausa.
+
+### Mapa e detalhe
+
+- **`Detalhe.pedacos` tem uma célula por pedaço, até 480.** O contrato pedia "um valor por célula do canal grande" sem dizer quantas. 480 é 10 vezes o canal da linha e cabe na largura do painel.
+- **`detalhe` responde em todo estado.** Sem os metadados ou sem a cópia do `.torrent`, as listas vêm vazias e o magnet é o que a pessoa colou, ou só o info hash. Assim o painel de um torrent com erro não vira outro erro.
+- **O magnet é montado por nós.** O da librqbit não traz o nome nem codifica o endereço do tracker: um `&` no endereço o quebraria. Ele leva a chave pessoal que o endereço tiver, porque sem ela não serve; não vai para log nem para a lista.
+
+### Tracker
+
+- **O prazo de 30 s cobre o pedido inteiro**, da conexão ao último byte. Antes da correção, o teste mediu os 256 MiB lidos inteiros.
+
+### Criar `.torrent`
+
+- **`criar` falhava com origem de tamanho múltiplo exato do pedaço.** A librqbit acrescenta um hash a mais, e a nossa conferência recusava. É comum em imagem de disco; apareceu ao montar a demonstração. O hash a mais agora é cortado.
+- **Pasta em que o último arquivo lido está vazio continua sem `.torrent`**, agora com o motivo na mensagem. Nesse caso a librqbit esquece o hash do último pedaço. Calcular aqui pediria uma dependência de SHA-1.
+
+### Demonstração
+
+- **`examples/demo` funciona sem argumento** e usa `target/demo`, que o Git já ignora. São três torrents (12, 24 e 48 MiB) com subida de 3 MiB/s, para o canal encher à vista: os três baixados juntos levaram 30 s.
+- **Se a porta 4250 estiver ocupada, a demonstração espera até 5 minutos**, porque a porta é a trava entre os testes.
+
+### Limites da T9
+
+- **O que é enviado entre a leitura e a pausa não entra na conta.** São microssegundos: no pior caso, alguns blocos de 16 KiB por pausa. O acumulado nunca diminui.
+- **Torrent que cai "com erro" perde até meio segundo de enviado**, o intervalo entre duas leituras.
+- **Torrent recém-conferido pode rodar por um instante fora da ordem.** Quem está conferindo não ocupa vaga; se o de baixo termina primeiro, ele começa e é pausado quando o de cima termina.
+- **Retomar durante a verificação um torrent que já bateu a meta** não conta como "semear sem meta", porque ainda não se sabe se ele está completo. Ele para na meta, e retomar de novo o faz semear.
+- **Tracker que responde `interval` 0 recebe pedidos sem pausa.** É do código original da librqbit, que só tem piso no UDP. Não foi mudado porque a cópia só leva o teto e o prazo.
+- **Não testado:** limite na rede de verdade, fila com dezenas de torrents e memória do processo durante o ataque do tracker (as duas últimas são da T6), Windows e Linux.

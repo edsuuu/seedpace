@@ -153,6 +153,12 @@ A librqbit devolve `Initializing { paused: true }` em dois casos diferentes: o t
 - `retomar` num concluído pela meta vira "semear sem meta" e semeia até a pessoa pausar. Sem isso o botão não faria nada.
 - Subir ou tirar o alvo devolve à semeadura quem estava pausado pela meta e ficou abaixo do novo alvo.
 
+`retomar` não passa por cima da fila: sem vaga, o torrent vai para "na fila" sem começar a baixar. Quem concluiu enquanto esperava começa a semear no ciclo seguinte.
+
+**Ajustes.** `configurar` recusa valor que não serve (máximo 0, limite abaixo de 16 KiB/s, meta que não é maior que zero, pasta padrão nova que não existe) e grava antes de aplicar: se o disco falhar, nada muda. Máximo, meta e limites valem na hora; a rede vale ao reabrir. A rede passada em `abrir` (`--so-local`) vale só naquela sessão e não vai para o disco quando a pessoa muda outro ajuste.
+
+**Mapa de pedaços.** `Resumo.canal` tem 48 células e `Detalhe.pedacos` tem uma por pedaço, até 480. Cada célula só vale 255 com tudo o que ela cobre no disco e só vale 0 sem nada. O mapa é do torrent inteiro: com arquivos desmarcados, o trecho deles continua seco mesmo no concluído. Os dois vêm vazios durante a conferência, com erro e sem metadados, porque a librqbit não tem o mapa nesses estados.
+
 Limite da v1: torrent sem pares ocupa a vaga dele. Com máximo de 2 e os dois primeiros sem pares, os de baixo esperam. A linha mostra "sem pares" quando o torrent está baixando com zero pares, e o detalhe traz a dica de mover na fila ou pausar. O motivo de não pular sozinho está em Decisões.
 
 **Remover.** Sem apagar: lê o enviado, esquece o torrent na librqbit (`delete(id, false)`), apaga as duas cópias do `.torrent`, o `.bitv` e a entrada, mesmo que ele esteja "com erro" e fora da librqbit. Apagando: o apagar da librqbit não é usado, porque apaga todos os arquivos listados no torrent, inclusive o que já existia e a pessoa não escolheu (medido: `notas.txt`), e só registra em log quando não consegue (`session.rs:1752`). O motor esquece o torrent e apaga ele mesmo, com `remove_file`, cada arquivo do torrent dentro do destino, menos os que estão em `ja_existiam` e não estão escolhidos; depois remove as pastas que ficaram vazias, do destino para dentro. O que não deu para apagar volta em `NaoApagados` com caminho e motivo. O torrent sai da lista nos dois casos.
