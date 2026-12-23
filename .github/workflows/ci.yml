@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # A aws-lc-sys usa os objetos prontos quando o Windows não tem o NASM.
+  AWS_LC_SYS_PREBUILT_NASM: "1"
+
+jobs:
+  codigo:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.x"
+      - run: rustup toolchain install stable --profile minimal --component clippy --component rustfmt
+      - run: cargo fmt --check
+      - run: cargo clippy --workspace --locked -- -D warnings
+      - run: cargo build --workspace --locked
+      - run: cargo test --workspace --locked
+      - run: cargo build --workspace --release --locked
+      - name: Juntar os binários e as licenças
+        run: |
+          mkdir pacote
+          ext=""
+          if [ "$RUNNER_OS" = Windows ]; then ext=.exe; fi
+          cp "target/release/correnteza$ext" "target/release/correnteza-app$ext" LICENSE NOTICE licencas-terceiros.md pacote/
+          python scripts/licencas.py --textos pacote/textos-de-licencas.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: correnteza-${{ runner.os }}-${{ runner.arch }}
+          path: pacote
+          if-no-files-found: error
+
+  dependencias:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: EmbarkStudios/cargo-deny-action@v2
+      - run: python3 scripts/licencas.py --confere
