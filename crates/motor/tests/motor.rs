@@ -130,6 +130,36 @@ fn arquivo_maior_e_recusado_mesmo_com_confirmacao() {
     });
 }
 
+/// Sem `name`, a librqbit grava em `torrent-content`.
+#[test]
+fn torrent_solto_sem_nome_nao_toca_no_arquivo_da_pessoa() {
+    com_rede(|| async {
+        let Cenario {
+            _temporaria,
+            motor,
+            destino,
+            ..
+        } = cenario().await;
+        std::fs::write(destino.join("torrent-content"), vec![7; 300_000]).unwrap();
+        let antes = hashes(&destino);
+        let torrent = destino.parent().unwrap().join("sem-nome.torrent");
+        let bytes = b"d4:infod6:lengthi10e12:piece lengthi16384e6:pieces20:hhhhhhhhhhhhhhhhhhhhee";
+        std::fs::write(&torrent, bytes).unwrap();
+
+        let resultado = match motor.previa(Fonte::Arquivo(torrent)).await {
+            Ok(previa) => motor.adicionar(previa.id, em(&destino)).await,
+            Err(erro) => Err(erro),
+        };
+        motor.fechar().await.unwrap();
+
+        assert_eq!(hashes(&destino), antes);
+        assert!(
+            matches!(resultado, Err(Erro::TorrentInvalido(_))),
+            "{resultado:?}"
+        );
+    });
+}
+
 #[test]
 fn destino_de_outro_torrent_da_lista_e_recusado() {
     com_rede(|| async {

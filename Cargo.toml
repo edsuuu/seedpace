@@ -17,6 +17,7 @@ correnteza-tela = { path = "crates/tela" }
 
 librqbit = { version = "=9.1.0", default-features = false, features = ["rust-tls"] }
 tokio = { version = "=1.55.0", features = ["macros", "rt-multi-thread", "signal", "sync", "time"] }
+icu_normalizer = { version = "=2.4.0", default-features = false, features = ["compiled_data"] }
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.157"
 tracing = "=0.1.45"

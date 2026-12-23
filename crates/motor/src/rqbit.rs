@@ -27,7 +27,7 @@ pub struct Torrent {
 
 impl Torrent {
     /// # Errors
-    /// `CaminhoRecusado` se algum nome sai da pasta do torrent; `TorrentInvalido` para o resto.
+    /// `CaminhoRecusado` se algum nome sai da pasta do torrent ou cai no mesmo arquivo de outro; `TorrentInvalido` para o resto.
     pub fn ler(bytes: Vec<u8>, regras: Regras) -> Result<Self, Erro> {
         let invalido = |motivo: &str| Erro::TorrentInvalido(motivo.to_owned());
         let meta = librqbit::torrent_from_bytes(&bytes)
@@ -37,6 +37,11 @@ impl Torrent {
         let codificacao = info.detect_encoding();
         let texto = |nome: &[u8]| codificacao.decode(nome).0.into_owned();
 
+        let solto = info.files.is_none();
+        if solto && info.name.is_none() {
+            // A librqbit gravaria em `torrent-content`, longe do que a conferência do destino olha.
+            return Err(invalido("o arquivo não tem nome"));
+        }
         let nome = info.name.as_ref().map(|nome| texto(nome.as_ref()));
         let nome = nome
             .filter(|nome| !nome.is_empty())
@@ -45,7 +50,6 @@ impl Torrent {
 
         let mut arquivos = Vec::new();
         let mut total_com_preenchimento: u64 = 0;
-        let solto = info.files.is_none();
         if solto {
             total_com_preenchimento = info.length.unwrap_or(0);
             arquivos.push(ArquivoPrevia {
@@ -74,6 +78,17 @@ impl Torrent {
                 indice,
                 caminho: caminho::relativo(&componentes, regras)?,
                 tamanho: arquivo.length,
+            });
+        }
+
+        let caminhos: Vec<_> = arquivos
+            .iter()
+            .map(|arquivo| arquivo.caminho.clone())
+            .collect();
+        if let Some(caminho) = caminho::repetido(&caminhos) {
+            return Err(Erro::CaminhoRecusado {
+                nome: caminho.display().to_string(),
+                motivo: "cairia no mesmo arquivo de outro do torrent".to_owned(),
             });
         }
 
@@ -360,10 +375,25 @@ mod tests {
     }
 
     #[test]
+    fn nomes_que_viram_o_mesmo_arquivo_no_disco_sao_recusados() {
+        let casos = [
+            [&["IMG.jpg"][..], &["img.jpg"][..]],
+            [&["Dia 1", "a.jpg"], &["dia 1", "A.jpg"]],
+            [&["caf\u{e9}.jpg"], &["cafe\u{301}.jpg"]],
+        ];
+        for [um, outro] in casos {
+            let erro = ler(torrent("fotos", &[(um, 1, ""), (outro, 1, "")])).unwrap_err();
+            assert!(matches!(erro, Erro::CaminhoRecusado { .. }), "{erro}");
+        }
+    }
+
+    #[test]
     fn torrent_malformado_e_recusado_sem_derrubar_o_processo() {
         let pedaco_zero = b"d4:infod6:lengthi1e4:name1:x12:piece lengthi0e6:pieces0:ee".to_vec();
         let hashes_de_menos = b"d4:infod6:lengthi99999999e4:name1:x12:piece lengthi1e6:pieces20:hhhhhhhhhhhhhhhhhhhhee".to_vec();
         let sem_tamanho = b"d4:infod4:name1:x12:piece lengthi1e6:pieces0:ee".to_vec();
+        let solto_sem_nome =
+            b"d4:infod6:lengthi1e12:piece lengthi1e6:pieces20:hhhhhhhhhhhhhhhhhhhhee".to_vec();
         let gigante = torrent("x", &[(&["a"], 1, "")]);
         let gigante = String::from_utf8(gigante).unwrap().replace(
             "6:lengthi1e4:pathl1:ae",
@@ -373,6 +403,7 @@ mod tests {
             pedaco_zero,
             hashes_de_menos,
             sem_tamanho,
+            solto_sem_nome,
             gigante.into_bytes(),
             b"d4:info".to_vec(),
             vec![],

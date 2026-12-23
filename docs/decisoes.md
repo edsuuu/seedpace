@@ -64,7 +64,7 @@ O plano foi reprovado com 12 pontos. Cada um foi conferido no código da librqbi
 - **`Id` é um tipo próprio de 20 bytes**, copiável, que vira texto hexadecimal no JSON e na tela.
 - **`ArquivoPrevia` e `ArquivoDetalhe` levam `indice`.** Torrent híbrido tem arquivos de preenchimento que não vão para o disco e não aparecem na lista; sem o índice, "baixar o segundo" apontaria para o arquivo errado.
 - **`ArquivoDetalhe.ja_existia`** entrou porque o diálogo de remover precisa listar os arquivos que vão ficar.
-- **`Erro` implementa `Display` à mão** e a `thiserror` saiu da lista de dependências: o `nucleo` só pode ter `serde`, e nenhuma outra crate define erro.
+- **`Erro` implementa `Display` à mão** e a `thiserror` saiu da lista de dependências: o `nucleo` evita dependência, e nenhuma outra crate define erro.
 - **Pasta própria pelo formato do torrent, não pela contagem.** Torrent em formato de pasta com um arquivo só também vai para `<pasta>/<nome>`, como nos outros clientes. Só o torrent de arquivo solto vai direto para a pasta.
 
 ### Fila
@@ -77,6 +77,9 @@ O plano foi reprovado com 12 pontos. Cada um foi conferido no código da librqbi
 
 - **A conferência do destino entrou já na T1** (arquivo existente, maior, de outro torrent, link simbólico para fora), com teste. O plano a deixava para a T2, mas a sessão restaurada pela librqbit sempre abre com `overwrite: true`, e um motor mínimo que corta arquivo alheio não serve nem como etapa. Ficam para a T2 a cópia do `.torrent`, `ja_existiam`, a trava de instância e a marca de sessão.
 - **`.torrent` com pedaço de tamanho zero ou mapa de pedaços que não bate com o tamanho é recusado por nós.** Pelo código, a librqbit 9.1.0 divide por esse tamanho sem conferir (`lengths.rs`, `Lengths::new`) e entraria em pânico.
+- **Torrent de arquivo solto sem `name` é recusado.** A librqbit gravaria em `torrent-content`, e a conferência do destino olhava outro nome: um arquivo da pessoa com esse nome era cortado. O `name` é obrigatório no formato, então recusar custa menos que inventar um nome.
+- **Torrent com dois nomes que o disco trata como um só é recusado, em qualquer sistema.** `IMG.jpg` e `img.jpg` viravam um arquivo no macOS e o app dizia 100%. O mesmo acontecia com `é` composto e decomposto. A comparação foi conferida contra o APFS com 28 mil nomes de um caractere. Custo: no Linux, um torrent legítimo com `Makefile` e `makefile` na mesma pasta também é recusado; aceitar exigiria descobrir como é o disco de destino, que pode ser um pendrive.
+- **`icu_normalizer` entrou no `nucleo`** para essa comparação. Já vinha compilada por outra dependência, não faz E/S, e a conferência de nomes continua num lugar só.
 - **Magnet, pausar, retomar, remover e a aplicação da fila não existem ainda.** `previa` de magnet devolve erro com essa explicação. Torrent adicionado começa na hora, sem esperar vaga.
 - **`Resumo.canal` vem vazio** até a T9 trazer o mapa de pedaços.
 - **`enviado` já soma por diferenças, mas só em memória:** volta a zero ao reabrir até a T2 e a T9 gravarem.

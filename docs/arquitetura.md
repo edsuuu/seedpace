@@ -11,7 +11,7 @@ crates/nucleo   correnteza-nucleo   domínio puro: sem rede, disco, relógio, to
   contrato      tipos que cruzam as bordas: Fonte, Previa, Adicao, Resumo, Retrato, Detalhe, Config, Erro
   estado        Fatos do motor + intenção da pessoa -> Estado (os 8)
   fila          Fatos + regras -> Acoes (iniciar, pausar pela fila, pausar pela meta de ratio); soma do enviado por diferenças
-  caminho       valida cada nome do torrent com as regras do sistema (recebidas por parâmetro), monta o destino final e acha conflito entre torrents
+  caminho       valida cada nome do torrent com as regras do sistema (recebidas por parâmetro), monta o destino final e acha conflito entre torrents e dentro do mesmo torrent
   formato       bytes, velocidade, tempo restante, ratio; leitura de "2M", "500K"
 crates/motor    correnteza-motor    borda: librqbit, disco e relógio
   rqbit         único arquivo que importa a librqbit: sessão, adicionar, listar, fatos, mapa de pedaços
@@ -28,7 +28,7 @@ terceiros/librqbit-tracker-comms   cópia da 9.1.0 com teto e prazo na resposta 
 site/           página estática, sem build
 ```
 
-Dependência aponta para dentro: `app` conhece `tela` e `motor`; `cli` conhece `motor`; `tela` e `motor` conhecem `nucleo`; `nucleo` não conhece ninguém. O `Cargo.toml` do `nucleo` só tem `serde`: a pureza é garantida pelo compilador, não por convenção.
+Dependência aponta para dentro: `app` conhece `tela` e `motor`; `cli` conhece `motor`; `tela` e `motor` conhecem `nucleo`; `nucleo` não conhece ninguém. O `Cargo.toml` do `nucleo` só tem `serde` e `icu_normalizer` (tabela Unicode, sem E/S): a pureza é garantida pelo compilador, não por convenção.
 
 Não há trait `Motor`. A tela é função do `Retrato` (dado puro) e devolve pedidos (enum puro); por isso é testada com retratos montados à mão, sem implementação falsa de nada.
 

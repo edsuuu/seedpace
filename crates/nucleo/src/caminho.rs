@@ -1,6 +1,11 @@
 //! Todo nome que vem de dentro de um torrent passa por aqui antes de virar caminho no disco.
 
-use std::path::{Path, PathBuf};
+use std::{
+    collections::HashSet,
+    path::{Path, PathBuf},
+};
+
+use icu_normalizer::DecomposingNormalizerBorrowed;
 
 use crate::contrato::{Erro, Previa};
 
@@ -121,12 +126,28 @@ pub fn destino(pasta: &Path, previa: &Previa) -> PathBuf {
     }
 }
 
-/// Primeiro caminho de `novos` que já é de `ocupados`, sem diferenciar maiúsculas:
-/// macOS e Windows gravariam os dois no mesmo arquivo.
-// ponytail: não iguala acento composto e decomposto (NFC/NFD); se aparecer na prática, normalizar com unicode-normalization
+/// O que o disco considera o mesmo nome: macOS e Windows não diferenciam maiúsculas,
+/// e o macOS também não diferencia acento composto de decomposto.
+fn chave(caminho: &Path) -> String {
+    // Minúscula e depois maiúscula: só uma delas não iguala "ẞ" e "SS", nem os dois sigmas.
+    DecomposingNormalizerBorrowed::new_nfd()
+        .normalize(&caminho.to_string_lossy())
+        .to_lowercase()
+        .to_uppercase()
+}
+
+/// Primeiro caminho que cairia no mesmo arquivo de um anterior da lista.
+pub fn repetido(caminhos: &[PathBuf]) -> Option<&Path> {
+    let mut vistos = HashSet::new();
+    caminhos
+        .iter()
+        .find(|caminho| !vistos.insert(chave(caminho)))
+        .map(PathBuf::as_path)
+}
+
+/// Primeiro caminho de `novos` que cairia no mesmo arquivo de um de `ocupados`.
 pub fn conflito<'a>(novos: &'a [PathBuf], ocupados: &[PathBuf]) -> Option<&'a Path> {
-    let chave = |caminho: &PathBuf| caminho.to_string_lossy().to_lowercase();
-    let ocupados: std::collections::HashSet<_> = ocupados.iter().map(chave).collect();
+    let ocupados: HashSet<_> = ocupados.iter().map(|caminho| chave(caminho)).collect();
     novos
         .iter()
         .find(|novo| ocupados.contains(&chave(novo)))
@@ -254,6 +275,24 @@ mod tests {
         ];
         let ocupados = [PathBuf::from("d/áudio/leia-me.txt")];
         assert_eq!(conflito(&novos, &ocupados), Some(novos[1].as_path()));
+    }
+
+    /// Pares que o APFS, conferido com arquivos de verdade, trata como o mesmo nome.
+    #[test]
+    fn conflito_ignora_o_que_o_disco_ignora() {
+        let pares = [
+            ("caf\u{e9}", "cafe\u{301}"),
+            ("CAF\u{c9}", "cafe\u{301}"),
+            ("stra\u{df}e", "STRASSE"),
+            ("\u{1e9e}", "ss"),
+            ("ΟΣ", "οσ"),
+            ("ος", "οσ"),
+            ("\u{212a}", "k"),
+        ];
+        for (um, outro) in pares {
+            let (novo, ocupado) = ([PathBuf::from(um)], [PathBuf::from(outro)]);
+            assert!(conflito(&novo, &ocupado).is_some(), "{um} e {outro}");
+        }
     }
 
     #[test]
