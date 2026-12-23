@@ -101,3 +101,36 @@ O plano foi reprovado com 12 pontos. Cada um foi conferido no código da librqbi
 - Rede pública: sem `--so-local`, o CLI e a janela ligam DHT e LSD com porta sorteada. O código existe e nunca foi executado.
 - `criar` sobre pasta com nome de arquivo que não é UTF-8 (possível no Linux): pelo código, a librqbit entra em pânico (`osstr_to_bytes`).
 - Dois processos com a mesma pasta de estado: a trava de instância é da T2. Até lá, só a porta ocupada impede.
+
+## 23/12/2026, T3 (interface)
+
+### Fontes e ícones
+
+- **As fontes vieram de cópias que já estavam nesta máquina**, não do repositório dos autores: Bricolage Grotesque e Instrument Sans dos pacotes Fontsource, JetBrains Mono NL do pacote Nerd Fonts, Phosphor da crate `egui-phosphor`. Baixar arquivo pede autorização do dono. Versão, SHA-256, licença e como refazer estão em `assets/README.md`. O texto da licença MIT do Phosphor foi montado com a linha de copyright que está dentro da fonte, porque o arquivo original não estava no disco.
+- **`default_fonts` continua ligada.** As três fontes não têm cirílico nem grego, e nome de torrent vem em qualquer alfabeto; as do egui ficam como reserva. Contraria a nota da T1, que previa tirar a feature. Chinês, japonês e coreano ainda aparecem como quadrados: a T5 pode ligar as fontes do sistema.
+
+### Lista
+
+- **A lista é uma parada só de Tab**; dentro dela andam as setas. Com 10.000 itens, uma parada por linha prenderia quem usa teclado.
+- **O filtro solta da seleção quem ele esconde.** Senão Delete remove um torrent que a pessoa não está vendo.
+- **Depois de remover, o cursor vai para o vizinho, mas nada fica selecionado**, para o próximo Delete não acertar quem ninguém escolheu.
+- **Na janela mínima, "buscando metadados" vira "metadados" e "aguardando escolha" vira "aguardando"**, e a lateral mostra só ícone e conta. O leitor de tela continua ouvindo o texto inteiro. Sem isso o nome do torrent ficava com 92 pontos; ficou com cerca de 170.
+- **Contas acima de 999 são abreviadas na lateral estreita** ("2k"), arredondando para baixo. O número exato está no nome acessível.
+- **Canal sem mapa mostra o progresso** como água da esquerda para a direita, porque `Resumo.canal` só chega na T9.
+
+### Diálogos
+
+- **"Remover" só tira da lista.** Apagar os arquivos é da T5, junto com a lista do que fica. O foco abre em "Cancelar".
+- **"Ajustes" tem só tema e reduzir movimento**, o que esta tarefa precisava para ser provada. A T5 completa.
+- **`Pedido::Detalhar` não é emitido ainda**: não existe painel para mostrar a resposta.
+
+### Provas
+
+- **As imagens são comparadas só no macOS**, porque a suavização do texto muda entre sistemas. Quem muda a tela de propósito roda com `UPDATE_SNAPSHOTS=1` e olha o resultado.
+- **O teto de 4 ms por quadro vale no `--release`.** Medido: 0,26 ms parado, 0,52 ms com tudo selecionado, 1,33 ms com retrato novo a cada quadro. É o tempo de montar a tela, sem a placa de vídeo. Em debug o teste aceita 200 ms, só para pegar travamento.
+
+### Não testado na T3
+
+- Mouse e teclado na janela de verdade. Ela abriu e se fotografou com esta tela pela `scripts/fumaca.sh`, a 1280x800 no tema escuro; clique, teclado, tema claro e os outros tamanhos foram conferidos só no `egui_kittest`.
+- VoiceOver, NVDA e Orca. Os testes conferem a árvore de acessibilidade, não a fala.
+- Windows e Linux.
