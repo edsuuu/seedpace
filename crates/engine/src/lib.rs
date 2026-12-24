@@ -6,6 +6,7 @@ mod engine;
 mod rqbit;
 mod store;
 
+pub use destination::real_path;
 pub use engine::{Engine, default_state_dir, magnet_id, preview_file};
 pub use rqbit::create;
 pub use store::last_snapshot;

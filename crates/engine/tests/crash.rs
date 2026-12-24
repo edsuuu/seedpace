@@ -11,8 +11,11 @@ use support::*;
 fn replace_in_state(state: &Path, from: &str, to: &str) {
     let path = state.join("seedpace.json");
     let text = std::fs::read_to_string(&path).unwrap();
-    assert!(text.contains(from), "{from} não está em {text}");
-    std::fs::write(path, text.replace(from, to)).unwrap();
+    // No JSON, a barra invertida dos caminhos do Windows é escrita duas vezes.
+    let written = |text: &str| text.replace('\\', r"\\");
+    let from = written(from);
+    assert!(text.contains(&from), "{from} is not in {text}");
+    std::fs::write(path, text.replace(&from, &written(to))).unwrap();
 }
 
 fn session_is_clean(state: &Path) -> bool {
@@ -192,13 +195,13 @@ fn verificar_com_a_pasta_sumida_fica_com_erro_e_retomar_recupera() {
         let final_dir = scene.destination.join("fotos-da-serra");
         for missing in [&scene.destination, &final_dir] {
             let saved = root.join("guardada");
-            std::fs::rename(missing, &saved).unwrap();
+            move_dir(missing, &saved);
             let error = scene.engine.verify(id).await.unwrap_err();
             assert!(matches!(error, Error::Disk(_)), "{error}");
             assert_eq!(summary(&scene.engine, id).state, State::Failed);
             assert!(scene.engine.resume(id).await.is_err());
             assert!(!missing.exists(), "a pasta não é recriada vazia");
-            std::fs::rename(&saved, missing).unwrap();
+            move_dir(&saved, missing);
             scene.engine.resume(id).await.unwrap();
             wait_for_state(&scene.engine, id, State::Seeding).await;
         }
@@ -294,7 +297,7 @@ fn fechar_sem_a_pasta_confere_cada_pedaco_quando_ela_volta() {
     with_network(|| async {
         let mut scene = seeding_60_mb().await;
         let saved = scene.destination.with_file_name("guardada");
-        std::fs::rename(&scene.destination, &saved).unwrap();
+        move_dir(&scene.destination, &saved);
         scene.engine.close().await.unwrap();
         // Só este torrent paga a conferência: a marca dos outros continua limpa.
         assert!(session_is_clean(&scene.state));

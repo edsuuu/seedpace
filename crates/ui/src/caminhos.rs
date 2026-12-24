@@ -26,15 +26,19 @@ mod tests {
 
     #[test]
     fn a_pasta_da_pessoa_vira_til_e_volta() {
-        let casa = Some(Path::new("/casa"));
+        // Cada sistema com o separador dele.
+        let nativo = |texto: &str| texto.replace('/', std::path::MAIN_SEPARATOR_STR);
+        let casa = nativo("/casa");
+        let casa = Some(Path::new(&casa));
         for (inteiro, curto_) in [
             ("/casa", "~"),
             ("/casa/Downloads/x", "~/Downloads/x"),
             ("/casamento/x", "/casamento/x"),
             ("/outra", "/outra"),
         ] {
-            assert_eq!(curto(casa, Path::new(inteiro)), curto_);
-            assert_eq!(por_extenso(casa, curto_), Path::new(inteiro));
+            let (inteiro, curto_) = (nativo(inteiro), nativo(curto_));
+            assert_eq!(curto(casa, Path::new(&inteiro)), curto_);
+            assert_eq!(por_extenso(casa, &curto_), Path::new(&inteiro));
         }
         assert_eq!(por_extenso(None, "~/x"), Path::new("~/x"));
     }

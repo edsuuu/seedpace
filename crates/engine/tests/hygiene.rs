@@ -98,6 +98,7 @@ fn todo_script_abre_o_seedpace_so_local() {
     for source in sources {
         let text = std::fs::read_to_string(&source)
             .unwrap()
+            .replace("\r\n", "\n")
             .replace("\\\n", " ");
         for line in text.lines().filter(|l| l.contains("$binarios/seedpace")) {
             calls += 1;

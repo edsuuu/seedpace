@@ -522,3 +522,19 @@ pub fn copy_dir(from: &Path, to: &Path) {
         }
     }
 }
+
+/// Tira a pasta do lugar com o app aberto. Vai arquivo por arquivo porque o Windows não renomeia
+/// uma pasta que tem arquivo aberto dentro.
+pub fn move_dir(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let path = entry.unwrap().path();
+        let new = to.join(path.file_name().unwrap());
+        if path.is_dir() {
+            move_dir(&path, &new);
+        } else {
+            std::fs::rename(&path, &new).unwrap();
+        }
+    }
+    std::fs::remove_dir(from).unwrap();
+}
