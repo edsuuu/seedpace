@@ -48,10 +48,10 @@ fn atacar(rotas: &[&str], por: Duration) -> u64 {
         std::fs::write(&ruim, bytes).unwrap();
         // Quem semeia só conhece o tracker bom: o info hash é o mesmo, e o ataque pega só o binário.
         let semeador = semear(&root.join("semeador"), &bom, &root.join("origem")).await;
-        let destino = root.join("destino");
-        std::fs::create_dir(&destino).unwrap();
+        let destination = root.join("destino");
+        std::fs::create_dir(&destination).unwrap();
 
-        let argumentos = ["download", texto(&ruim), "--dir", texto(&destino)];
+        let argumentos = ["download", texto(&ruim), "--dir", texto(&destination)];
         let binario = Aberto::iniciar(&root.join("estado"), &argumentos);
         let comeco = Instant::now();
         while hostil.pedidos.load(Ordering::Relaxed) < rotas.len() {
@@ -72,7 +72,7 @@ fn atacar(rotas: &[&str], por: Duration) -> u64 {
         }
         binario.esperar_estado(State::Seeding);
         assert_eq!(
-            hashes(&destino.join("fotos-da-serra")),
+            hashes(&destination.join("fotos-da-serra")),
             hashes(&origem),
             "o torrent não concluiu pelo tracker bom"
         );

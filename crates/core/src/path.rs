@@ -7,17 +7,17 @@ use std::{
 
 use icu_normalizer::DecomposingNormalizerBorrowed;
 
-use crate::contrato::{Error, Preview};
+use crate::contract::{Error, Preview};
 
 const MAX_BYTES: usize = 255;
 
 /// Regras de nome do sistema de arquivos. Vêm por parâmetro para as do Windows serem testadas em qualquer lugar.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Regras {
+pub struct Rules {
     windows: bool,
 }
 
-impl Regras {
+impl Rules {
     pub const fn unix() -> Self {
         Self { windows: false }
     }
@@ -26,7 +26,7 @@ impl Regras {
         Self { windows: true }
     }
 
-    pub const fn deste_sistema() -> Self {
+    pub const fn for_this_system() -> Self {
         Self {
             windows: cfg!(windows),
         }
@@ -37,8 +37,8 @@ impl Regras {
 ///
 /// # Errors
 /// `Error::PathRejected` com o nome e o motivo.
-pub fn validar(name: &str, regras: Regras) -> Result<(), Error> {
-    let Some(reason) = motivo_da_recusa(name, regras) else {
+pub fn validate(name: &str, rules: Rules) -> Result<(), Error> {
+    let Some(reason) = rejection_reason(name, rules) else {
         return Ok(());
     };
     Err(Error::PathRejected {
@@ -47,7 +47,7 @@ pub fn validar(name: &str, regras: Regras) -> Result<(), Error> {
     })
 }
 
-fn motivo_da_recusa(name: &str, regras: Regras) -> Option<&'static str> {
+fn rejection_reason(name: &str, rules: Rules) -> Option<&'static str> {
     if name.is_empty() {
         return Some("está vazio");
     }
@@ -63,7 +63,7 @@ fn motivo_da_recusa(name: &str, regras: Regras) -> Option<&'static str> {
     if name.len() > MAX_BYTES {
         return Some("passa de 255 bytes");
     }
-    if !regras.windows {
+    if !rules.windows {
         return None;
     }
     if name.contains([':', '<', '>', '"', '|', '?', '*']) {
@@ -72,14 +72,14 @@ fn motivo_da_recusa(name: &str, regras: Regras) -> Option<&'static str> {
     if name.ends_with(['.', ' ']) {
         return Some("termina com ponto ou espaço, o que o Windows não aceita");
     }
-    if reservado_no_windows(name) {
+    if reserved_on_windows(name) {
         return Some("é reservado pelo Windows");
     }
     None
 }
 
 /// `NUL.txt` também é o dispositivo `NUL`.
-fn reservado_no_windows(name: &str) -> bool {
+fn reserved_on_windows(name: &str) -> bool {
     let base = name
         .split('.')
         .next()
@@ -98,29 +98,29 @@ fn reservado_no_windows(name: &str) -> bool {
     else {
         return false;
     };
-    let mut letras = port.chars();
-    matches!(letras.next(), Some('1'..='9' | '¹' | '²' | '³')) && letras.next().is_none()
+    let mut letters = port.chars();
+    matches!(letters.next(), Some('1'..='9' | '¹' | '²' | '³')) && letters.next().is_none()
 }
 
 /// Junta os componentes de um arquivo do torrent, validando cada um.
 ///
 /// # Errors
 /// `Error::PathRejected` no primeiro nome perigoso, ou se não houver nenhum.
-pub fn relativo<Nome: AsRef<str>>(componentes: &[Nome], regras: Regras) -> Result<PathBuf, Error> {
-    if componentes.is_empty() {
-        validar("", regras)?;
+pub fn relative<Name: AsRef<str>>(components: &[Name], rules: Rules) -> Result<PathBuf, Error> {
+    if components.is_empty() {
+        validate("", rules)?;
     }
     let mut path = PathBuf::new();
-    for componente in componentes {
-        validar(componente.as_ref(), regras)?;
-        path.push(componente.as_ref());
+    for component in components {
+        validate(component.as_ref(), rules)?;
+        path.push(component.as_ref());
     }
     Ok(path)
 }
 
 /// Pasta final do torrent: `<pasta>/<nome>` quando ele tem pasta própria, `<pasta>` quando é um arquivo solto.
-pub fn destino(dir: &Path, previa: &Preview) -> PathBuf {
-    match &previa.root {
+pub fn destination(dir: &Path, preview: &Preview) -> PathBuf {
+    match &preview.root {
         Some(root) => dir.join(root),
         None => dir.to_owned(),
     }
@@ -128,7 +128,7 @@ pub fn destino(dir: &Path, previa: &Preview) -> PathBuf {
 
 /// O que o disco considera o mesmo nome: macOS e Windows não diferenciam maiúsculas,
 /// e o macOS também não diferencia acento composto de decomposto.
-fn chave(path: &Path) -> String {
+fn key(path: &Path) -> String {
     // Minúscula e depois maiúscula: só uma delas não iguala "ẞ" e "SS", nem os dois sigmas.
     DecomposingNormalizerBorrowed::new_nfd()
         .normalize(&path.to_string_lossy())
@@ -137,44 +137,44 @@ fn chave(path: &Path) -> String {
 }
 
 /// Primeiro caminho que cairia no mesmo arquivo de um anterior da lista.
-pub fn repetido(caminhos: &[PathBuf]) -> Option<&Path> {
-    let mut vistos = HashSet::new();
-    caminhos
+pub fn duplicate(paths: &[PathBuf]) -> Option<&Path> {
+    let mut seen = HashSet::new();
+    paths
         .iter()
-        .find(|path| !vistos.insert(chave(path)))
+        .find(|path| !seen.insert(key(path)))
         .map(PathBuf::as_path)
 }
 
-/// Primeiro caminho de `novos` que cairia no mesmo arquivo de um de `ocupados`.
-pub fn conflito<'a>(novos: &'a [PathBuf], ocupados: &[PathBuf]) -> Option<&'a Path> {
-    let ocupados: HashSet<_> = ocupados.iter().map(|path| chave(path)).collect();
-    novos
+/// Primeiro caminho de `added` que cairia no mesmo arquivo de um de `taken`.
+pub fn conflict<'a>(added: &'a [PathBuf], taken: &[PathBuf]) -> Option<&'a Path> {
+    let taken: HashSet<_> = taken.iter().map(|path| key(path)).collect();
+    added
         .iter()
-        .find(|novo| ocupados.contains(&chave(novo)))
+        .find(|new| taken.contains(&key(new)))
         .map(PathBuf::as_path)
 }
 
 /// Se, para o disco, os dois são o mesmo lugar ou um fica dentro do outro.
-pub fn se_cruzam(um: &Path, outro: &Path) -> bool {
-    let (um, outro) = (PathBuf::from(chave(um)), PathBuf::from(chave(outro)));
-    um.starts_with(&outro) || outro.starts_with(&um)
+pub fn overlap(one: &Path, other: &Path) -> bool {
+    let (one, other) = (PathBuf::from(key(one)), PathBuf::from(key(other)));
+    one.starts_with(&other) || other.starts_with(&one)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::contrato::Id;
+    use crate::contract::Id;
 
-    const AMBAS: [Regras; 2] = [Regras::unix(), Regras::windows()];
+    const BOTH: [Rules; 2] = [Rules::unix(), Rules::windows()];
 
-    fn aceita(name: &str, regras: Regras) -> bool {
-        validar(name, regras).is_ok()
+    fn accepts(name: &str, rules: Rules) -> bool {
+        validate(name, rules).is_ok()
     }
 
     #[test]
-    fn recusa_em_todos_os_sistemas() {
-        let longo = "a".repeat(256);
-        let perigosos = [
+    fn rejects_on_every_system() {
+        let long = "a".repeat(256);
+        let dangerous = [
             "",
             ".",
             "..",
@@ -185,36 +185,36 @@ mod tests {
             "a\nb",
             "a\0b",
             "a\u{7f}",
-            &longo,
+            &long,
         ];
-        for name in perigosos {
-            for regras in AMBAS {
-                assert!(!aceita(name, regras), "{name:?} com {regras:?}");
+        for name in dangerous {
+            for rules in BOTH {
+                assert!(!accepts(name, rules), "{name:?} with {rules:?}");
             }
         }
     }
 
     #[test]
-    fn limite_e_em_bytes_e_nao_em_letras() {
-        assert!(aceita(&"a".repeat(255), Regras::unix()));
-        assert!(!aceita(&"é".repeat(128), Regras::unix()));
+    fn limit_is_in_bytes_and_not_in_letters() {
+        assert!(accepts(&"a".repeat(255), Rules::unix()));
+        assert!(!accepts(&"é".repeat(128), Rules::unix()));
     }
 
     #[test]
-    fn regras_do_windows_so_valem_no_windows() {
-        let so_no_unix = [
+    fn windows_rules_apply_only_on_windows() {
+        let unix_only = [
             "C:", "a: b.txt", "E.T.", "fim ", "CON", "nul", "NUL.txt", "aux .log", "COM1",
             "lpt9.dat", "COM¹", "o que?", "a*b", "a|b", "<a>", "\"a\"",
         ];
-        for name in so_no_unix {
-            assert!(aceita(name, Regras::unix()), "{name:?} no unix");
-            assert!(!aceita(name, Regras::windows()), "{name:?} no windows");
+        for name in unix_only {
+            assert!(accepts(name, Rules::unix()), "{name:?} on unix");
+            assert!(!accepts(name, Rules::windows()), "{name:?} on windows");
         }
     }
 
     #[test]
-    fn nomes_comuns_passam_em_todos_os_sistemas() {
-        let comuns = [
+    fn common_names_pass_on_every_system() {
+        let common = [
             "leia-me.txt",
             "São João 2025",
             ".oculto",
@@ -224,16 +224,16 @@ mod tests {
             "..b",
             "日本.iso",
         ];
-        for name in comuns {
-            for regras in AMBAS {
-                assert!(aceita(name, regras), "{name:?} com {regras:?}");
+        for name in common {
+            for rules in BOTH {
+                assert!(accepts(name, rules), "{name:?} with {rules:?}");
             }
         }
     }
 
     #[test]
-    fn recusa_diz_o_nome_e_o_motivo() {
-        let error = relativo(&["fotos", ".."], Regras::unix()).unwrap_err();
+    fn rejection_says_the_name_and_the_reason() {
+        let error = relative(&["fotos", ".."], Rules::unix()).unwrap_err();
         assert_eq!(
             error.to_string(),
             "torrent recusado: o nome \"..\" sai da pasta do torrent"
@@ -241,17 +241,17 @@ mod tests {
     }
 
     #[test]
-    fn relativo_junta_componentes_validos() {
-        let path = relativo(&["E.T.", "a: b.txt"], Regras::unix()).unwrap();
+    fn relative_joins_valid_components() {
+        let path = relative(&["E.T.", "a: b.txt"], Rules::unix()).unwrap();
         assert_eq!(path, Path::new("E.T.").join("a: b.txt"));
     }
 
     #[test]
-    fn relativo_sem_componente_e_recusado() {
-        assert!(relativo::<&str>(&[], Regras::unix()).is_err());
+    fn relative_without_components_is_rejected() {
+        assert!(relative::<&str>(&[], Rules::unix()).is_err());
     }
 
-    fn previa(root: Option<&str>) -> Preview {
+    fn preview(root: Option<&str>) -> Preview {
         Preview {
             id: Id([0; 20]),
             name: "x".into(),
@@ -262,31 +262,31 @@ mod tests {
     }
 
     #[test]
-    fn torrent_com_pasta_vai_para_a_subpasta_dele() {
+    fn torrent_with_a_dir_goes_to_its_own_subdir() {
         let dir = Path::new("Downloads");
-        assert_eq!(destino(dir, &previa(Some("album"))), dir.join("album"));
+        assert_eq!(destination(dir, &preview(Some("album"))), dir.join("album"));
     }
 
     #[test]
-    fn torrent_de_arquivo_solto_vai_direto_para_a_pasta() {
+    fn single_file_torrent_goes_straight_to_the_dir() {
         let dir = Path::new("Downloads");
-        assert_eq!(destino(dir, &previa(None)), dir);
+        assert_eq!(destination(dir, &preview(None)), dir);
     }
 
     #[test]
-    fn conflito_ignora_maiusculas() {
-        let novos = [
+    fn conflict_ignores_case() {
+        let added = [
             PathBuf::from("d/outro.txt"),
             PathBuf::from("d/ÁUDIO/Leia-Me.TXT"),
         ];
-        let ocupados = [PathBuf::from("d/áudio/leia-me.txt")];
-        assert_eq!(conflito(&novos, &ocupados), Some(novos[1].as_path()));
+        let taken = [PathBuf::from("d/áudio/leia-me.txt")];
+        assert_eq!(conflict(&added, &taken), Some(added[1].as_path()));
     }
 
     /// Pares que o APFS, conferido com arquivos de verdade, trata como o mesmo nome.
     #[test]
-    fn conflito_ignora_o_que_o_disco_ignora() {
-        let peers = [
+    fn conflict_ignores_what_the_disk_ignores() {
+        let pairs = [
             ("caf\u{e9}", "cafe\u{301}"),
             ("CAF\u{c9}", "cafe\u{301}"),
             ("stra\u{df}e", "STRASSE"),
@@ -295,31 +295,31 @@ mod tests {
             ("ος", "οσ"),
             ("\u{212a}", "k"),
         ];
-        for (um, outro) in peers {
-            let (novo, ocupado) = ([PathBuf::from(um)], [PathBuf::from(outro)]);
-            assert!(conflito(&novo, &ocupado).is_some(), "{um} e {outro}");
+        for (one, other) in pairs {
+            let (new, taken) = ([PathBuf::from(one)], [PathBuf::from(other)]);
+            assert!(conflict(&new, &taken).is_some(), "{one} and {other}");
         }
     }
 
     #[test]
-    fn caminhos_diferentes_nao_conflitam() {
-        let novos = [PathBuf::from("d/a/leia-me.txt")];
-        let ocupados = [PathBuf::from("d/b/leia-me.txt")];
-        assert_eq!(conflito(&novos, &ocupados), None);
+    fn different_paths_do_not_conflict() {
+        let added = [PathBuf::from("d/a/leia-me.txt")];
+        let taken = [PathBuf::from("d/b/leia-me.txt")];
+        assert_eq!(conflict(&added, &taken), None);
     }
 
     #[test]
-    fn lugares_se_cruzam_quando_um_contem_o_outro_como_o_disco_ve() {
-        let casos = [
+    fn places_overlap_when_one_contains_the_other_as_the_disk_sees_it() {
+        let cases = [
             ("d/Fotos", "d/fotos", true),
             ("d/fotos", "d/fotos/dia 1", true),
             ("d/fotos/dia 1", "d/fotos", true),
             ("d/fotos", "d/fotos-da-serra", false),
             ("d/fotos", "e/fotos", false),
         ];
-        for (um, outro, esperado) in casos {
-            let cruzam = se_cruzam(Path::new(um), Path::new(outro));
-            assert_eq!(cruzam, esperado, "{um} e {outro}");
+        for (one, other, expected) in cases {
+            let overlapping = overlap(Path::new(one), Path::new(other));
+            assert_eq!(overlapping, expected, "{one} and {other}");
         }
     }
 }

@@ -20,8 +20,8 @@ use librqbit::{
 use librqbit_tracker_comms::ONLY_LOOPBACK;
 use seedpace_core::{
     Config, Error, Id, Preview, PreviewFile,
-    path::{self, Regras},
-    state::Situacao,
+    path::{self, Rules},
+    state::Condition,
 };
 
 const BYTES_POR_HASH: usize = 20;
@@ -41,7 +41,7 @@ pub struct Torrent {
 impl Torrent {
     /// # Errors
     /// `PathRejected` se algum nome sai da pasta do torrent ou cai no mesmo arquivo de outro; `InvalidTorrent` para o resto.
-    pub fn ler(bytes: Vec<u8>, regras: Regras) -> Result<Self, Error> {
+    pub fn ler(bytes: Vec<u8>, regras: Rules) -> Result<Self, Error> {
         let invalido = |reason: &str| Error::InvalidTorrent(reason.to_owned());
         // O texto da biblioteca é em inglês e fala do formato, não do que a pessoa fez.
         let meta = librqbit::torrent_from_bytes(&bytes)
@@ -67,7 +67,7 @@ impl Torrent {
         let name = name
             .filter(|name| !name.is_empty())
             .unwrap_or_else(|| id.to_string());
-        path::validar(&name, regras)?;
+        path::validate(&name, regras)?;
 
         let mut files = Vec::new();
         let mut total_com_preenchimento: u64 = 0;
@@ -97,13 +97,13 @@ impl Torrent {
                 .collect();
             files.push(PreviewFile {
                 index,
-                path: path::relativo(&componentes, regras)?,
+                path: path::relative(&componentes, regras)?,
                 size: arquivo.length,
             });
         }
 
         let caminhos: Vec<_> = files.iter().map(|arquivo| arquivo.path.clone()).collect();
-        if let Some(path) = path::repetido(&caminhos) {
+        if let Some(path) = path::duplicate(&caminhos) {
             return Err(Error::PathRejected {
                 name: path.display().to_string(),
                 reason: "cairia no mesmo arquivo de outro do torrent".to_owned(),
@@ -281,7 +281,7 @@ pub async fn criar(
         .map_err(do_motor)?;
     corrigir_hashes(&mut criado.meta.info.data)?;
     let bytes = criado.as_bytes().map_err(do_motor)?.to_vec();
-    Ok(Torrent::ler(bytes, Regras::deste_sistema())?.bytes)
+    Ok(Torrent::ler(bytes, Rules::for_this_system())?.bytes)
 }
 
 /// A librqbit 9.1.0 acrescenta um hash quando o total é múltiplo exato do pedaço, e esquece o do último
@@ -347,7 +347,7 @@ pub struct Gravado {
     #[serde(rename = "info_hash")]
     pub id: Id,
     #[serde(rename = "output_folder")]
-    pub destino: PathBuf,
+    pub destination: PathBuf,
     #[serde(rename = "only_files")]
     pub files: Option<Vec<usize>>,
 }
@@ -467,19 +467,19 @@ impl Sessao {
         }
     }
 
-    /// `destino` já vem montado e conferido por `destino::conferir`: aqui a librqbit pode abrir o que existe.
+    /// `destination` já vem montado e conferido por `destination::conferir`: aqui a librqbit pode abrir o que existe.
     /// Entra sempre parado: confere os arquivos e espera quem manda iniciar.
     pub async fn adicionar(
         &self,
         torrent: &Torrent,
-        destino: &Path,
+        destination: &Path,
         files: Option<Vec<usize>>,
     ) -> Result<Punho, Error> {
         let opcoes = AddTorrentOptions {
             paused: true,
             only_files: files,
             overwrite: true,
-            output_folder: Some(destino.to_string_lossy().into_owned()),
+            output_folder: Some(destination.to_string_lossy().into_owned()),
             ..Default::default()
         };
         self.0
@@ -547,8 +547,8 @@ pub struct Punho(Arc<ManagedTorrent>, Api);
 
 /// O que a librqbit informa sobre um torrent agora.
 pub struct Leitura {
-    pub situacao: Situacao,
-    pub concluido: bool,
+    pub condition: Condition,
+    pub complete: bool,
     /// Durante a conferência, quanto já foi conferido.
     pub downloaded: u64,
     /// Só do período ativo. `None` fora dele.
@@ -562,10 +562,10 @@ pub struct Leitura {
 
 impl Leitura {
     /// De quem não está na librqbit.
-    pub fn de_fora(situacao: Situacao) -> Self {
+    pub fn de_fora(condition: Condition) -> Self {
         Self {
-            situacao,
-            concluido: false,
+            condition,
+            complete: false,
             downloaded: 0,
             uploaded: None,
             down_rate: 0,
@@ -579,16 +579,16 @@ impl Leitura {
 impl Punho {
     pub fn ler(&self) -> Leitura {
         let numeros = self.0.stats();
-        let situacao = match numeros.state {
-            TorrentStatsState::Initializing { .. } => Situacao::Conferindo,
-            TorrentStatsState::Live => Situacao::Ativo,
-            TorrentStatsState::Paused => Situacao::Pausado,
-            TorrentStatsState::Error => Situacao::Falhou(numeros.error.unwrap_or_default()),
+        let condition = match numeros.state {
+            TorrentStatsState::Initializing { .. } => Condition::Checking,
+            TorrentStatsState::Live => Condition::Active,
+            TorrentStatsState::Paused => Condition::Paused,
+            TorrentStatsState::Error => Condition::Failed(numeros.error.unwrap_or_default()),
         };
         let vivo = numeros.live.as_ref();
         Leitura {
-            situacao,
-            concluido: numeros.finished,
+            condition,
+            complete: numeros.finished,
             downloaded: numeros.progress_bytes,
             uploaded: vivo.map(|_| numeros.uploaded_bytes),
             down_rate: vivo.map_or(0, |vivo| vivo.download_speed.as_bytes()),
@@ -649,7 +649,7 @@ mod tests {
             let origem = support::gerar_arquivos(root, "fotos-da-serra", 1000);
             let trackers = vec![support::TrackerHostil::url("vizinho")];
             let bytes = criar(&origem, trackers, None).await.unwrap();
-            let torrent = Torrent::ler(bytes, Regras::deste_sistema()).unwrap();
+            let torrent = Torrent::ler(bytes, Rules::for_this_system()).unwrap();
             let config = Config::new(root.into(), Network::local_only(support::PORTA_CLIENTE));
             let sessao = Sessao::abrir(&root.join("com espaço e #"), &config)
                 .await
@@ -697,7 +697,7 @@ mod tests {
     }
 
     fn ler(bytes: Vec<u8>) -> Result<Preview, Error> {
-        Torrent::ler(bytes, Regras::unix()).map(|torrent| torrent.previa)
+        Torrent::ler(bytes, Rules::unix()).map(|torrent| torrent.previa)
     }
 
     #[test]

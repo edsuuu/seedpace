@@ -10,7 +10,7 @@ use std::{
 
 use clap::{Args, CommandFactory, Parser, Subcommand, error::ErrorKind::ArgumentConflict};
 use seedpace_core::{
-    AddOptions, Config, Error, Id, Network, Preview, Snapshot, Source, State, Summary, formato,
+    AddOptions, Config, Error, Id, Network, Preview, Snapshot, Source, State, Summary, format,
 };
 use seedpace_engine::{Engine, pasta_estado_padrao, previa_do_arquivo, ultimo_retrato};
 use serde_json::json;
@@ -114,7 +114,7 @@ struct Create {
 }
 
 fn ler_limite(texto: &str) -> Result<u32, String> {
-    u32::try_from(formato::ler_bytes(texto)?).map_err(|_| format!("\"{texto}\" passa de 4 GiB/s"))
+    u32::try_from(format::parse_bytes(texto)?).map_err(|_| format!("\"{texto}\" passa de 4 GiB/s"))
 }
 
 fn ler_ratio(texto: &str) -> Result<f64, String> {
@@ -267,10 +267,7 @@ async fn limitar(
     }
     if !cli.json {
         let texto = |limite: Option<u32>| {
-            limite.map_or_else(
-                || "sem limite".to_owned(),
-                |n| formato::velocidade(n.into()),
-            )
+            limite.map_or_else(|| "sem limite".to_owned(), |n| format::rate(n.into()))
         };
         escrever(format_args!("descida: {}", texto(config.down_limit)));
         escrever(format_args!("subida: {}", texto(config.up_limit)));
@@ -312,7 +309,7 @@ fn lista(cli: &Cli, state: &Path) -> Result<(), Error> {
         escrever("nenhum torrent na lista");
     }
     for torrent in torrents {
-        let ratio = formato::ratio(torrent.uploaded, torrent.size);
+        let ratio = format::ratio(torrent.uploaded, torrent.size);
         escrever(format_args!("{}  ratio {ratio}", linha(torrent)));
     }
     Ok(())
@@ -320,7 +317,7 @@ fn lista(cli: &Cli, state: &Path) -> Result<(), Error> {
 
 fn linha(torrent: &Summary) -> String {
     let id = torrent.id.to_string();
-    let feito = formato::porcentagem(torrent.downloaded, torrent.size);
+    let feito = format::percent(torrent.downloaded, torrent.size);
     let error = torrent
         .error
         .as_deref()
@@ -345,13 +342,13 @@ fn mostrar_arquivos(cli: &Cli, previa: &Preview) {
     escrever(format_args!(
         "{}  ({})",
         previa.name,
-        formato::bytes(previa.total)
+        format::bytes(previa.total)
     ));
     for arquivo in &previa.files {
         escrever(format_args!(
             "{:>4}  {:>10}  {}",
             arquivo.index,
-            formato::bytes(arquivo.size),
+            format::bytes(arquivo.size),
             arquivo.path.display()
         ));
     }
@@ -470,8 +467,8 @@ fn mostrar(cli: &Cli, retrato: &Snapshot, ids: Option<&[Id]>, mostrados: &mut Ha
         let andamento = match torrent.state {
             State::Downloading => format!(
                 "  {}  {}",
-                formato::velocidade(torrent.down_rate),
-                formato::tempo_restante(torrent.eta)
+                format::rate(torrent.down_rate),
+                format::time_left(torrent.eta)
             ),
             _ => String::new(),
         };

@@ -7,7 +7,7 @@ mod support;
 
 use std::time::{Duration, Instant};
 
-use seedpace_core::{Config, Network, Source, State, formato};
+use seedpace_core::{Config, Network, Source, State, format};
 use seedpace_engine::Engine;
 use support::*;
 
@@ -25,8 +25,8 @@ fn vinte_torrents_com_fila_de_2_nunca_passam_de_2_e_todos_concluem() {
     com_rede(|| async {
         let temporaria = pasta_temporaria();
         let root = temporaria.path();
-        let (origem, destino) = (root.join("origem"), root.join("destino"));
-        std::fs::create_dir(&destino).unwrap();
+        let (origem, destination) = (root.join("origem"), root.join("destino"));
+        std::fs::create_dir(&destination).unwrap();
         let motor = abrir(&root.join("estado")).await;
         mudar(&motor, |config| config.max_downloading = 2).await;
         let mut torrents = Vec::new();
@@ -36,7 +36,7 @@ fn vinte_torrents_com_fila_de_2_nunca_passam_de_2_e_todos_concluem() {
             criar_torrent(&dir, &torrent).await;
             let fonte = Source::File(torrent.clone());
             let id = motor.previa(fonte).await.unwrap().id;
-            motor.adicionar(id, em(&destino)).await.unwrap();
+            motor.adicionar(id, em(&destination)).await.unwrap();
             torrents.push(torrent);
         }
 
@@ -80,7 +80,7 @@ fn vinte_torrents_com_fila_de_2_nunca_passam_de_2_e_todos_concluem() {
             comeco.elapsed()
         );
         assert!(pico <= 2, "{pico} baixando ao mesmo tempo");
-        assert_eq!(hashes(&destino), hashes(&origem));
+        assert_eq!(hashes(&destination), hashes(&origem));
         semeador.fechar().await.unwrap();
     });
 }
@@ -98,11 +98,11 @@ async fn medir(contador: impl Fn() -> u64) -> u64 {
 fn limite_de_1_mib_medido_em_10_s_na_descida_e_na_subida() {
     com_rede(|| async {
         let cena = cenario_de(14 << 20).await;
-        let root = cena.destino.parent().unwrap();
+        let root = cena.destination.parent().unwrap();
         let (motor, id) = (&cena.motor, cena.previa.id);
         let semeador = semear(&root.join("semeador"), &cena.torrent, &root.join("origem")).await;
         mudar(motor, |config| config.down_limit = Some(MIB as u32)).await;
-        motor.adicionar(id, em(&cena.destino)).await.unwrap();
+        motor.adicionar(id, em(&cena.destination)).await.unwrap();
         esperar(motor, id, "baixar", |r| {
             r.torrents[0].state == State::Downloading && r.torrents[0].downloaded > 0
         })
@@ -120,8 +120,8 @@ fn limite_de_1_mib_medido_em_10_s_na_descida_e_na_subida() {
 
         println!(
             "limite de 1 MiB/s em 10 s: descida {}, subida {}",
-            formato::velocidade(down_rate),
-            formato::velocidade(up_rate)
+            format::rate(down_rate),
+            format::rate(up_rate)
         );
         let aceito = MIB / 2..=MIB * 12 / 10;
         assert!(aceito.contains(&down_rate), "descida: {down_rate} B/s");
@@ -136,13 +136,13 @@ fn ratio_nao_diminui_com_20_pausas_e_reabre_igual() {
     const PAUSAS: u64 = 20;
     com_rede(|| async {
         let cena = cenario_de(20 << 20).await;
-        let root = cena.destino.parent().unwrap();
+        let root = cena.destination.parent().unwrap();
         let (cliente, id) = (&cena.motor, cena.previa.id);
         let state = root.join("semeador");
         let semeador = semear(&state, &cena.torrent, &root.join("origem")).await;
         // Devagar, para o download não acabar no meio das pausas.
         mudar(cliente, |config| config.down_limit = Some(MIB as u32)).await;
-        cliente.adicionar(id, em(&cena.destino)).await.unwrap();
+        cliente.adicionar(id, em(&cena.destination)).await.unwrap();
 
         let comeco = Instant::now();
         let mut uploaded = 0;
@@ -178,7 +178,7 @@ fn ratio_nao_diminui_com_20_pausas_e_reabre_igual() {
             "{PAUSAS} pausas em {:?}: enviado {}, recebido pelo outro {recebido}, ratio {}",
             comeco.elapsed(),
             final_.uploaded,
-            formato::ratio(final_.uploaded, final_.size)
+            format::ratio(final_.uploaded, final_.size)
         );
 
         semeador.fechar().await.unwrap();

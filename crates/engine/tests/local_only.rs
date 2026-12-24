@@ -46,7 +46,7 @@ fn tracker_fora_de_127_0_0_1_nao_e_chamado() {
 
         let hostil = TrackerHostil::iniciar();
         let cena = cenario().await;
-        let root = cena.destino.parent().unwrap();
+        let root = cena.destination.parent().unwrap();
         let trackers = vec![
             format!("http://[::1]:{PORTA_FORA}/announce"),
             format!("http://localhost:{PORTA_FORA}/announce"),
@@ -61,7 +61,10 @@ fn tracker_fora_de_127_0_0_1_nao_e_chamado() {
         let torrent = root.join("de-fora.torrent");
         std::fs::write(&torrent, bytes).unwrap();
         let id = cena.motor.previa(Source::File(torrent)).await.unwrap().id;
-        cena.motor.adicionar(id, em(&cena.destino)).await.unwrap();
+        cena.motor
+            .adicionar(id, em(&cena.destination))
+            .await
+            .unwrap();
 
         esperar_os_trackers(&hostil, &perto, 0).await;
         ninguem_saiu(".torrent");
@@ -73,7 +76,7 @@ fn tracker_fora_de_127_0_0_1_nao_e_chamado() {
         cena.motor.remover(id, false).await.unwrap();
         let pedidos = hostil.pedidos.load(Ordering::Relaxed);
         cena.motor
-            .adicionar_magnet(detalhe.magnet, em(&cena.destino))
+            .adicionar_magnet(detalhe.magnet, em(&cena.destination))
             .await
             .unwrap();
         esperar_os_trackers(&hostil, &perto, pedidos).await;

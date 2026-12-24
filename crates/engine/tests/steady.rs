@@ -19,8 +19,8 @@ async fn encher_a_lista(
     nomes: &[&str],
     bytes: usize,
 ) -> Vec<(Id, PathBuf)> {
-    let destino = root.join("destino");
-    std::fs::create_dir_all(&destino).unwrap();
+    let destination = root.join("destino");
+    std::fs::create_dir_all(&destination).unwrap();
     let mut lista = Vec::new();
     for name in nomes {
         let origem = gerar_arquivos(&root.join("origem"), name, bytes);
@@ -28,7 +28,7 @@ async fn encher_a_lista(
         criar_torrent(&origem, &torrent).await;
         let fonte = Source::File(torrent.clone());
         let id = motor.previa(fonte).await.unwrap().id;
-        motor.adicionar(id, em(&destino)).await.unwrap();
+        motor.adicionar(id, em(&destination)).await.unwrap();
         lista.push((id, torrent));
     }
     lista
@@ -216,14 +216,17 @@ fn limites_mudam_com_o_download_rodando() {
 fn enviado_nao_zera_e_a_meta_de_ratio_continua_valendo() {
     com_rede(|| async {
         let cena = cenario().await;
-        let root = cena.destino.parent().unwrap();
+        let root = cena.destination.parent().unwrap();
         let (id, total) = (cena.previa.id, cena.previa.total);
         let state = root.join("semeador");
         let semeador = semear(&state, &cena.torrent, &root.join("origem")).await;
         let enviou = |minimo: u64| {
             move |retrato: &seedpace_core::Snapshot| retrato.torrents[0].uploaded >= minimo
         };
-        cena.motor.adicionar(id, em(&cena.destino)).await.unwrap();
+        cena.motor
+            .adicionar(id, em(&cena.destination))
+            .await
+            .unwrap();
         esperar(&semeador, id, "enviar tudo uma vez", enviou(total)).await;
         esperar_estado(&cena.motor, id, State::Seeding).await;
         cena.motor.fechar().await.unwrap();
@@ -241,9 +244,9 @@ fn enviado_nao_zera_e_a_meta_de_ratio_continua_valendo() {
         // Quem baixa depois das pausas soma: o contador da librqbit sozinho pararia em 1 vez.
         let segundo = abrir(&root.join("segundo")).await;
         let previa = segundo.previa(Source::File(cena.torrent.clone())).await;
-        let destino = root.join("segundo-destino");
-        std::fs::create_dir(&destino).unwrap();
-        let adicao = em(&destino);
+        let destination = root.join("segundo-destino");
+        std::fs::create_dir(&destination).unwrap();
+        let adicao = em(&destination);
         segundo.adicionar(previa.unwrap().id, adicao).await.unwrap();
         esperar(&semeador, id, "enviar tudo duas vezes", enviou(2 * total)).await;
         esperar_estado(&segundo, id, State::Seeding).await;
@@ -328,7 +331,7 @@ fn ajuste_ruim_e_recusado_e_o_bom_sobrevive_a_reabrir() {
 fn canal_e_detalhe_mostram_o_que_falta_e_onde() {
     com_rede(|| async {
         let cena = cenario_de(1 << 20).await;
-        let root = cena.destino.parent().unwrap();
+        let root = cena.destination.parent().unwrap();
         let (motor, id) = (&cena.motor, cena.previa.id);
         let (parte, _) = semear_parte(root, &cena.torrent, &cena.origem).await;
         let index = |name: &str| {
@@ -336,7 +339,7 @@ fn canal_e_detalhe_mostram_o_que_falta_e_onde() {
             let arquivo = files.find(|arquivo| arquivo.path.ends_with(name));
             arquivo.unwrap().index
         };
-        let mut adicao = em(&cena.destino);
+        let mut adicao = em(&cena.destination);
         // A parte tem a cachoeira e não tem a trilha.
         adicao.files = Some(vec![index("cachoeira.raw"), index("trilha.raw")]);
         motor.adicionar(id, adicao).await.unwrap();
@@ -385,7 +388,7 @@ fn detalhe_existe_em_todo_estado() {
         assert_eq!(desconhecido, Err(Error::NotFound(id)));
 
         let magnet = format!("magnet:?xt=urn:btih:{id}&tr={}", Tracker::url());
-        let adicao = em(&cena.destino);
+        let adicao = em(&cena.destination);
         motor
             .adicionar_magnet(magnet.clone(), adicao)
             .await
@@ -396,9 +399,9 @@ fn detalhe_existe_em_todo_estado() {
         motor.remover(id, false).await.unwrap();
 
         motor.previa(Source::File(cena.torrent)).await.unwrap();
-        motor.adicionar(id, em(&cena.destino)).await.unwrap();
+        motor.adicionar(id, em(&cena.destination)).await.unwrap();
         esperar_estado(motor, id, State::Downloading).await;
-        std::fs::remove_dir_all(cena.destino.join("fotos-da-serra")).unwrap();
+        std::fs::remove_dir_all(cena.destination.join("fotos-da-serra")).unwrap();
         assert!(motor.verificar(id).await.is_err());
         let detalhe = motor.detalhe(id).await.unwrap();
         assert_eq!(detalhe.files.len(), 3);
@@ -412,7 +415,7 @@ fn tracker_hostil_e_cortado_e_o_torrent_conclui_pelo_bom() {
     com_rede(|| async {
         let hostil = TrackerHostil::iniciar();
         let cena = cenario().await;
-        let root = cena.destino.parent().unwrap();
+        let root = cena.destination.parent().unwrap();
         let torrent = root.join("com-hostil.torrent");
         let trackers = vec![
             TrackerHostil::url("gigante"),
@@ -425,7 +428,10 @@ fn tracker_hostil_e_cortado_e_o_torrent_conclui_pelo_bom() {
         std::fs::write(&torrent, bytes).unwrap();
         let semeador = semear(&root.join("semeador"), &torrent, &root.join("origem")).await;
         let id = cena.motor.previa(Source::File(torrent)).await.unwrap().id;
-        cena.motor.adicionar(id, em(&cena.destino)).await.unwrap();
+        cena.motor
+            .adicionar(id, em(&cena.destination))
+            .await
+            .unwrap();
         esperar_estado(&cena.motor, id, State::Seeding).await;
 
         let (mut viu_gigante, mut viu_sem_fim) = (false, false);

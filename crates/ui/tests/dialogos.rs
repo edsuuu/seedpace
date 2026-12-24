@@ -63,8 +63,8 @@ fn adicionar_pede_a_previa_mostra_a_pasta_final_e_enter_confirma() {
         rotulo_do_dialogo(&janela).as_deref(),
         Some("Adicionar torrent")
     );
-    let destino = Path::new("Downloads").join("fotos-da-serra");
-    assert!(tem(&janela, &format!("Vai para {}", destino.display())));
+    let destination = Path::new("Downloads").join("fotos-da-serra");
+    assert!(tem(&janela, &format!("Vai para {}", destination.display())));
     assert!(tem(&janela, "Escolhidos: 3 de 3"));
     assert_eq!(janela.unnamed_widgets(), Vec::<String>::new());
 
@@ -587,8 +587,8 @@ fn a_pasta_da_pessoa_aparece_e_e_aceita_como_til() {
     janela.state_mut().retrato.config.default_dir = casa.join("Downloads");
     abrir_o_dialogo(&mut janela, vec![arquivo("fotos.torrent")]);
     responder_previa(&mut janela);
-    let destino = Path::new("~").join("Downloads").join("fotos-da-serra");
-    assert!(tem(&janela, &format!("Vai para {}", destino.display())));
+    let destination = Path::new("~").join("Downloads").join("fotos-da-serra");
+    assert!(tem(&janela, &format!("Vai para {}", destination.display())));
     pedidos(&mut janela);
     janela.key_press(Key::Enter);
     janela.run();

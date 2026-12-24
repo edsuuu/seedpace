@@ -1,7 +1,7 @@
 //! Motor do Seedpace. A janela e a linha de comando usam a mesma API: [`Engine`].
 
 mod controle;
-mod destino;
+mod destination;
 mod guarda;
 mod motor;
 mod rqbit;

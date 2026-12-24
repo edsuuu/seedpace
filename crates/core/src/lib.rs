@@ -1,9 +1,9 @@
 //! Domínio do Seedpace. Só funções puras e dados: as únicas dependências são o `serde` e a tabela Unicode do `icu_normalizer`.
 
-pub mod contrato;
-pub mod fila;
-pub mod formato;
+pub mod contract;
+pub mod format;
 pub mod path;
+pub mod queue;
 pub mod state;
 
-pub use contrato::*;
+pub use contract::*;

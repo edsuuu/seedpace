@@ -6,7 +6,7 @@ use egui::{
     Align, Layout, RichText, ScrollArea, Sense, Ui, UiBuilder, Vec2, WidgetInfo, accesskit::Role,
     pos2,
 };
-use seedpace_core::{Details, FileDetails, Id, Snapshot, Source, State, Summary, formato};
+use seedpace_core::{Details, FileDetails, Id, Snapshot, Source, State, Summary, format};
 
 use crate::{
     Entrada, Pedido, Tela,
@@ -232,7 +232,7 @@ impl Tela {
                 } else {
                     format!(
                         "{} no disco",
-                        formato::porcentagem(torrent.downloaded, torrent.size)
+                        format::percent(torrent.downloaded, torrent.size)
                     )
                 },
             ),
@@ -336,12 +336,12 @@ impl Tela {
         let vazio = || "–".to_owned();
         let se_conhecido = |valor: String| if conhecido { valor } else { vazio() };
         let totais = [
-            ("Tamanho", se_conhecido(formato::bytes(torrent.size))),
-            ("Baixado", se_conhecido(formato::bytes(torrent.downloaded))),
-            ("Enviado", formato::bytes(torrent.uploaded)),
+            ("Tamanho", se_conhecido(format::bytes(torrent.size))),
+            ("Baixado", se_conhecido(format::bytes(torrent.downloaded))),
+            ("Enviado", format::bytes(torrent.uploaded)),
             (
                 "Ratio",
-                se_conhecido(formato::ratio(torrent.uploaded, torrent.size)),
+                se_conhecido(format::ratio(torrent.uploaded, torrent.size)),
             ),
         ];
         let pieces = detalhe
@@ -350,7 +350,7 @@ impl Tela {
                 format!(
                     "{} × {}",
                     detalhe.piece_count,
-                    formato::bytes(detalhe.piece_size.into())
+                    format::bytes(detalhe.piece_size.into())
                 )
             });
         let origem = [
@@ -437,8 +437,8 @@ fn nota(files: &[FileDetails], dentro: &[usize]) -> String {
     let size = dos(|arquivo| arquivo.size);
     format!(
         "{}  {}",
-        formato::porcentagem(dos(|arquivo| arquivo.downloaded), size),
-        formato::bytes(size)
+        format::percent(dos(|arquivo| arquivo.downloaded), size),
+        format::bytes(size)
     )
 }
 
@@ -507,7 +507,7 @@ fn peers(quantos: u32) -> String {
 
 fn explicar(torrent: &Summary, retrato: &Snapshot) -> String {
     let posicao = torrent.position + 1;
-    let ratio = formato::ratio(torrent.uploaded, torrent.size);
+    let ratio = format::ratio(torrent.uploaded, torrent.size);
     if sem_pares(torrent) {
         return "Segura uma vaga da fila sem receber nada: desça na fila ou pause para liberar."
             .to_owned();
@@ -525,9 +525,9 @@ fn explicar(torrent: &Summary, retrato: &Snapshot) -> String {
         State::Verifying => "Conferindo cada pedaço que já está no disco.".to_owned(),
         State::Downloading => format!(
             "{} de {}, restam {}.",
-            formato::velocidade(torrent.down_rate),
+            format::rate(torrent.down_rate),
             peers(torrent.peers),
-            formato::tempo_restante(torrent.eta)
+            format::time_left(torrent.eta)
         ),
         State::Seeding => {
             let meta = retrato
@@ -538,7 +538,7 @@ fn explicar(torrent: &Summary, retrato: &Snapshot) -> String {
                 });
             format!(
                 "Enviando {} para {}. Ratio {ratio}{meta}.",
-                formato::velocidade(torrent.up_rate),
+                format::rate(torrent.up_rate),
                 peers(torrent.peers)
             )
         }

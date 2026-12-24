@@ -19,7 +19,7 @@ use egui::{
 };
 use seedpace_core::{
     AddOptions, Config, Details, Error, Id, Preview, Snapshot, Source, State, Summary, Theme,
-    formato,
+    format,
 };
 
 use canal::Canais;
@@ -410,14 +410,14 @@ impl Tela {
                     (stopped + abaixo).saturating_sub(acima)
                 });
             }
-            for (tecla, destino) in [
+            for (tecla, destination) in [
                 (Key::PageDown, stopped + pagina),
                 (Key::PageUp, stopped.saturating_sub(pagina)),
                 (Key::Home, 0),
                 (Key::End, ultima),
             ] {
                 if vezes(tecla) > 0 {
-                    alvo = Some(destino);
+                    alvo = Some(destination);
                 }
             }
             i.modifiers.shift
@@ -810,12 +810,12 @@ impl Tela {
             let mut fluxo = |icone, cor, name: &str, valor: u64, limite: Option<u32>| {
                 let limite = limite.map_or_else(
                     || "sem limite".to_owned(),
-                    |limite| format!("limite {}", formato::velocidade(limite.into())),
+                    |limite| format!("limite {}", format::rate(limite.into())),
                 );
                 // Largura fixa: o número muda a cada meio segundo e o resto não pode andar.
                 let (area, resposta) =
                     ui.allocate_exact_size(Vec2::new(104.0, ALTURA), Sense::hover());
-                let texto = formato::velocidade(valor);
+                let texto = format::rate(valor);
                 resposta.widget_info(|| {
                     WidgetInfo::labeled(Role::Status, true, format!("{name}: {texto}, {limite}"))
                 });

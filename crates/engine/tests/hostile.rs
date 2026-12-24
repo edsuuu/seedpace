@@ -49,16 +49,16 @@ fn recusados(casos: impl FnOnce(&Path) -> Vec<(String, Vec<u8>)>) {
     com_rede(|| async {
         let cena = cenario().await;
         let root = pasta_temporaria();
-        let destino = root.path().join("a/b/destino");
-        std::fs::create_dir_all(&destino).unwrap();
+        let destination = root.path().join("a/b/destino");
+        std::fs::create_dir_all(&destination).unwrap();
         let antes = arvore(root.path());
-        let files = cena.destino.parent().unwrap();
+        let files = cena.destination.parent().unwrap();
         for (caso, bytes) in casos(root.path()) {
             let torrent = files.join("hostil.torrent");
             std::fs::write(&torrent, bytes).unwrap();
             let resultado = cena.motor.previa(Source::File(torrent)).await;
             if let Ok(previa) = &resultado {
-                let adicionado = cena.motor.adicionar(previa.id, em(&destino)).await;
+                let adicionado = cena.motor.adicionar(previa.id, em(&destination)).await;
                 tokio::time::sleep(Duration::from_secs(1)).await;
                 panic!("{caso}: a prévia passou; adicionar deu {adicionado:?}");
             }
@@ -134,7 +134,7 @@ fn bencode_cortado_fundo_ou_lixo_e_recusado_sem_derrubar_o_processo() {
 fn torrent_de_33_mib_e_recusado_mesmo_com_o_comeco_valido() {
     com_rede(|| async {
         let cena = cenario().await;
-        let grande = cena.destino.parent().unwrap().join("grande.torrent");
+        let grande = cena.destination.parent().unwrap().join("grande.torrent");
         let mut bytes = std::fs::read(&cena.torrent).unwrap();
         bytes.resize(33 << 20, 0);
         std::fs::write(&grande, bytes).unwrap();
@@ -149,7 +149,7 @@ fn torrent_de_33_mib_e_recusado_mesmo_com_o_comeco_valido() {
 fn dispositivo_no_lugar_do_torrent_e_recusado() {
     com_rede(|| async {
         let cena = cenario().await;
-        let link = cena.destino.parent().unwrap().join("zero.torrent");
+        let link = cena.destination.parent().unwrap().join("zero.torrent");
         std::os::unix::fs::symlink("/dev/zero", &link).unwrap();
         assert!(cena.motor.previa(Source::File(link)).await.is_err());
     });
@@ -170,14 +170,14 @@ fn pasta_e_t_e_arquivo_com_dois_pontos_baixam() {
         let torrent = root.join("et.torrent");
         criar_torrent(&origem, &torrent).await;
         let semeador = semear(&root.join("semeador"), &torrent, &root.join("origem")).await;
-        let (motor, destino) = (abrir(&root.join("estado")).await, root.join("destino"));
-        std::fs::create_dir(&destino).unwrap();
+        let (motor, destination) = (abrir(&root.join("estado")).await, root.join("destino"));
+        std::fs::create_dir(&destination).unwrap();
         let id = motor.previa(Source::File(torrent)).await.unwrap().id;
 
-        motor.adicionar(id, em(&destino)).await.unwrap();
+        motor.adicionar(id, em(&destination)).await.unwrap();
 
         esperar_estado(&motor, id, seedpace_core::State::Seeding).await;
-        assert_eq!(hashes(&destino.join("E.T.")), hashes(&origem));
+        assert_eq!(hashes(&destination.join("E.T.")), hashes(&origem));
         semeador.fechar().await.unwrap();
     });
 }
@@ -197,11 +197,11 @@ fn tracker_que_pede_pressa_nao_e_chamado_sem_parar() {
                 .unwrap();
         let torrent = root.join("pressa.torrent");
         std::fs::write(&torrent, bytes).unwrap();
-        let destino = root.join("destino");
-        std::fs::create_dir(&destino).unwrap();
+        let destination = root.join("destino");
+        std::fs::create_dir(&destination).unwrap();
         let motor = abrir(&root.join("estado")).await;
         let id = motor.previa(Source::File(torrent)).await.unwrap().id;
-        motor.adicionar(id, em(&destino)).await.unwrap();
+        motor.adicionar(id, em(&destination)).await.unwrap();
 
         tokio::time::sleep(Duration::from_secs(5)).await;
 

@@ -23,12 +23,12 @@ pub struct Existente {
 /// `PathRejected` se um link simbólico leva para fora de `dir` e `FileLarger` se algum seria cortado.
 pub fn conferir(
     dir: &Path,
-    destino: &Path,
+    destination: &Path,
     files: &[PreviewFile],
 ) -> Result<Vec<Existente>, Error> {
     let mut existing = Vec::new();
     for arquivo in files {
-        let path = destino.join(&arquivo.path);
+        let path = destination.join(&arquivo.path);
         recusar_link_para_fora(dir, &path)?;
         let dados = match std::fs::metadata(&path) {
             Ok(dados) => dados,
@@ -101,14 +101,14 @@ fn recusar_link_para_fora(dir: &Path, path: &Path) -> Result<(), Error> {
 /// `solto` é o torrent de um arquivo só: o destino dele é a pasta da pessoa e nunca é apagado.
 pub fn apagar<'a>(
     dir: &Path,
-    destino: &Path,
+    destination: &Path,
     files: impl Iterator<Item = &'a PreviewFile>,
     solto: bool,
 ) -> Vec<(PathBuf, String)> {
     let mut remaining = Vec::new();
     let mut pastas = HashSet::new();
     for arquivo in files {
-        let path = destino.join(&arquivo.path);
+        let path = destination.join(&arquivo.path);
         // A pasta pode ter virado um link depois que o torrent entrou na lista.
         let apagado = recusar_link_para_fora(dir, &path).and_then(|()| {
             // Arquivo que cresceu não é o que foi baixado: alguém o trocou ou editou.
@@ -138,7 +138,7 @@ pub fn apagar<'a>(
     pastas.sort_by_key(|relativa| std::cmp::Reverse(relativa.components().count()));
     for relativa in pastas {
         // `remove_dir` recusa pasta com conteúdo: o que é da pessoa fica.
-        std::fs::remove_dir(destino.join(relativa)).ok();
+        std::fs::remove_dir(destination.join(relativa)).ok();
     }
     remaining
 }

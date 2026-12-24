@@ -20,7 +20,7 @@ const CICLO_DO_DETALHE: Duration = Duration::from_millis(500);
 const MAXIMO_DE_AVISOS: usize = 20;
 const PRAZO_DAS_ACOES: Duration = Duration::from_secs(5);
 
-enum Acao {
+enum Action {
     Pedido(Pedido),
     /// Cancelar a busca e tirar da lista o magnet que só entrou por causa dela.
     Desistir(JoinHandle<()>, Option<Id>),
@@ -65,7 +65,7 @@ pub struct Ponte {
     runtime: Handle,
     correio: Correio,
     eventos: mpsc::Receiver<Evento>,
-    acoes: fila::UnboundedSender<Acao>,
+    acoes: fila::UnboundedSender<Action>,
     trabalho: JoinHandle<()>,
     alvo: watch::Sender<Option<Id>>,
     detalhes: JoinHandle<()>,
@@ -172,7 +172,7 @@ impl Ponte {
                     _ => {}
                 }
                 // O receptor só some depois de `fechar`.
-                self.acoes.send(Acao::Pedido(pedido)).ok();
+                self.acoes.send(Action::Pedido(pedido)).ok();
             }
         }
     }
@@ -213,7 +213,7 @@ impl Ponte {
         };
         busca.tarefa.abort();
         self.acoes
-            .send(Acao::Desistir(busca.tarefa, busca.novo))
+            .send(Action::Desistir(busca.tarefa, busca.novo))
             .ok();
     }
 
@@ -251,13 +251,13 @@ impl Ponte {
 /// Uma ação por vez, na ordem em que foram pedidas.
 async fn trabalhar(
     motor: Arc<Engine>,
-    mut pendentes: fila::UnboundedReceiver<Acao>,
+    mut pendentes: fila::UnboundedReceiver<Action>,
     correio: Correio,
 ) {
     while let Some(acao) = pendentes.recv().await {
         match acao {
-            Acao::Pedido(pedido) => atender(&motor, pedido, &correio).await,
-            Acao::Desistir(busca, novo) => {
+            Action::Pedido(pedido) => atender(&motor, pedido, &correio).await,
+            Action::Desistir(busca, novo) => {
                 busca.await.ok();
                 let Some(id) = novo else { continue };
                 match motor.remover(id, false).await {
@@ -422,17 +422,17 @@ mod tests {
             .prefix("seedpace-")
             .tempdir_in(base)?;
         let root = temporaria.path().canonicalize()?;
-        let destino = root.join("destino");
+        let destination = root.join("destino");
         let origem = root.join("fotos");
-        fs::create_dir_all(destino.join("fotos"))?;
+        fs::create_dir_all(destination.join("fotos"))?;
         fs::create_dir_all(&origem)?;
         fs::write(origem.join("a.bin"), vec![1; 40_000])?;
         fs::write(origem.join("b.bin"), vec![2; 40_000])?;
         // Já está no destino antes do torrent, e não vai ser escolhido.
-        fs::write(destino.join("fotos/b.bin"), b"meu")?;
+        fs::write(destination.join("fotos/b.bin"), b"meu")?;
         // Este também já estava, e vai ser escolhido: "remover apagando" o leva junto.
         fs::write(origem.join("c.bin"), vec![3; 40_000])?;
-        fs::write(destino.join("fotos/c.bin"), vec![3; 40_000])?;
+        fs::write(destination.join("fotos/c.bin"), vec![3; 40_000])?;
 
         let runtime = Runtime::new()?;
         let torrent = root.join("fotos.torrent");
@@ -456,7 +456,7 @@ mod tests {
             .collect();
 
         let adicao = AddOptions {
-            dir: destino.clone(),
+            dir: destination.clone(),
             files: Some(sem_o_b),
             stopped: true,
             use_existing: true,
@@ -473,7 +473,7 @@ mod tests {
         esperar(&mut ponte, "o que já existia", |ponte| {
             ponte.ja_existiam.is_some()
         });
-        let no_destino = |name: &str| vec![destino.join("fotos").join(name)];
+        let no_destino = |name: &str| vec![destination.join("fotos").join(name)];
         assert_eq!(
             ponte.ja_existiam,
             Some(JaExistiam {
@@ -508,9 +508,9 @@ mod tests {
         });
 
         runtime.block_on(ponte.fechar())?;
-        assert_eq!(fs::read(destino.join("fotos/b.bin"))?, b"meu");
+        assert_eq!(fs::read(destination.join("fotos/b.bin"))?, b"meu");
         // O aviso diz a verdade: o que estava em `saem` saiu.
-        assert!(!destino.join("fotos/c.bin").exists());
+        assert!(!destination.join("fotos/c.bin").exists());
         Ok(())
     }
 }

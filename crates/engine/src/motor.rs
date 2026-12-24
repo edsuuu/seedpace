@@ -9,15 +9,15 @@ use std::{
 
 use seedpace_core::{
     AddOptions, Config, Details, Error, Id, Network, Preview, Snapshot, Source, State, Summary,
-    fila::{self, Acao},
-    path::{self, Regras},
-    state::{Intencao, Situacao},
+    path::{self, Rules},
+    queue::{self, Action},
+    state::{Condition, Intent},
 };
 use tokio::{sync::watch, task::JoinHandle};
 
 use crate::{
     controle::{Busca, Item, escolhidos},
-    destino,
+    destination,
     guarda::{Guarda, Registro, SavedState, ler_com_teto},
     rqbit::{self, Ficha, Ima, Sessao, Torrent},
 };
@@ -43,7 +43,7 @@ pub fn pasta_estado_padrao() -> Result<PathBuf, Error> {
 /// # Errors
 /// `Disk`, `InvalidTorrent` ou `PathRejected`.
 pub fn previa_do_arquivo(path: &Path) -> Result<Preview, Error> {
-    Ok(Torrent::ler(ler_com_teto(path)?, Regras::deste_sistema())?.previa)
+    Ok(Torrent::ler(ler_com_teto(path)?, Rules::for_this_system())?.previa)
 }
 
 /// O torrent que o magnet aponta, sem abrir nada: a janela pergunta antes de pôr na lista.
@@ -157,7 +157,7 @@ impl Engine {
     pub async fn previa(&self, fonte: Source) -> Result<Preview, Error> {
         let id = match fonte {
             Source::File(path) => {
-                let torrent = Torrent::ler(ler_com_teto(&path)?, Regras::deste_sistema())?;
+                let torrent = Torrent::ler(ler_com_teto(&path)?, Rules::for_this_system())?;
                 let previa = torrent.previa.clone();
                 trancar(&self.interno.previas).insert(previa.id, Arc::new(torrent));
                 return Ok(previa);
@@ -203,7 +203,7 @@ impl Engine {
         }
         let adicao = AddOptions {
             // Caminho relativo mudaria de lugar se o app reabrisse em outra pasta.
-            dir: destino::pasta_escolhida(&adicao.dir)?,
+            dir: destination::pasta_escolhida(&adicao.dir)?,
             ..adicao
         };
         self.interno.registrar_magnet(&magnet, Some(adicao)).await
@@ -213,7 +213,7 @@ impl Engine {
     /// `NotFound`, `Engine` ou `Disk`.
     pub async fn pausar(&self, id: Id) -> Result<(), Error> {
         let _vez = self.interno.vez.lock().await;
-        self.interno.parar(id, Intencao::PausadoPelaPessoa).await?;
+        self.interno.parar(id, Intent::PausedByUser).await?;
         self.interno.gravar_e_publicar()
     }
 
@@ -224,15 +224,15 @@ impl Engine {
     pub async fn retomar(&self, id: Id) -> Result<(), Error> {
         let _vez = self.interno.vez.lock().await;
         let regras = self.interno.regras();
-        let situacao = self.interno.com_item(id, |item| {
+        let condition = self.interno.com_item(id, |item| {
             let (fatos, _) = item.fatos();
-            item.registro.intencao = fila::ao_retomar(&fatos, &regras);
+            item.registro.intent = queue::on_resume(&fatos, &regras);
             if let Some(adicao) = &mut item.registro.adicao {
                 adicao.stopped = false;
             }
-            fatos.situacao
+            fatos.condition
         })?;
-        let resultado = if situacao == Situacao::Pausado {
+        let resultado = if condition == Condition::Paused {
             // Iniciar direto passaria do máximo até a fila pausar alguém.
             self.interno.aplicar_fila().await;
             Ok(())
@@ -298,8 +298,8 @@ impl Engine {
             }
             if item.punho.is_some()
                 && matches!(
-                    item.ler().situacao,
-                    Situacao::Conferindo | Situacao::ConferenciaInterrompida
+                    item.ler().condition,
+                    Condition::Checking | Condition::CheckInterrupted
                 )
             {
                 return Err(Error::Engine(
@@ -474,15 +474,15 @@ impl Interno {
             .iter_mut()
             .map(|item| item.fatos().0)
             .collect();
-        let acoes = fila::decidir(&fatos, &self.regras());
+        let acoes = queue::decide(&fatos, &self.regras());
         if acoes.is_empty() {
             return;
         }
         for acao in acoes {
             let resultado = match acao {
-                Acao::Iniciar(id) => self.iniciar_pela_fila(id).await,
-                Acao::PausarPelaFila(id) => self.parar(id, Intencao::PausadoPelaFila).await,
-                Acao::PausarPelaMeta(id) => self.parar(id, Intencao::PausadoPelaMeta).await,
+                Action::Start(id) => self.iniciar_pela_fila(id).await,
+                Action::PauseForQueue(id) => self.parar(id, Intent::PausedByQueue).await,
+                Action::PauseForTarget(id) => self.parar(id, Intent::PausedByTarget).await,
             };
             if let Err(error) = resultado {
                 tracing::warn!(?acao, %error, "a fila não conseguiu agir");
@@ -493,16 +493,16 @@ impl Interno {
 
     async fn iniciar_pela_fila(self: &Arc<Self>, id: Id) -> Result<(), Error> {
         self.com_item(id, |item| {
-            if item.registro.intencao != Intencao::SemearSemMeta {
-                item.registro.intencao = Intencao::Rodar;
+            if item.registro.intent != Intent::SeedWithoutTarget {
+                item.registro.intent = Intent::Run;
             }
         })?;
         self.iniciar(id).await
     }
 
-    fn regras(&self) -> fila::Regras {
+    fn regras(&self) -> queue::Rules {
         let ajustes = trancar(&self.ajustes);
-        fila::Regras {
+        queue::Rules {
             max_downloading: ajustes.mostrada.max_downloading,
             ratio_target: ajustes.mostrada.ratio_target,
         }
@@ -621,13 +621,13 @@ impl Interno {
         }
 
         conferir_escolha(&previa, adicao.files.as_deref())?;
-        let dir = destino::pasta_escolhida(&adicao.dir)?;
-        let pasta_final = path::destino(&dir, &previa);
+        let dir = destination::pasta_escolhida(&adicao.dir)?;
+        let pasta_final = path::destination(&dir, &previa);
         self.recusar_destino_de_outro(&previa, &dir)?;
-        let existing = destino::conferir(&dir, &pasta_final, &previa.files)?;
+        let existing = destination::conferir(&dir, &pasta_final, &previa.files)?;
         let ja_existiam = existing.iter().map(|existente| existente.index).collect();
         if !adicao.use_existing {
-            destino::recusar_sem_confirmacao(existing)?;
+            destination::recusar_sem_confirmacao(existing)?;
         }
 
         // Primeiro o registro: se o processo morrer durante a adição, o torrent continua na lista.
@@ -661,9 +661,9 @@ impl Interno {
 
     /// Enquanto a librqbit não aceitou o torrent, a confirmação vale também para o que apareceu depois.
     fn confirmar_existentes(&self, id: Id, previa: &Preview, dir: &Path) -> Result<(), Error> {
-        let dir = destino::pasta_escolhida(dir)?;
-        let pasta_final = path::destino(&dir, previa);
-        let mut existing = destino::conferir(&dir, &pasta_final, &previa.files)?;
+        let dir = destination::pasta_escolhida(dir)?;
+        let pasta_final = path::destination(&dir, previa);
+        let mut existing = destination::conferir(&dir, &pasta_final, &previa.files)?;
         self.com_item(id, |item| {
             let registro = &mut item.registro;
             if registro.colocado {
@@ -698,10 +698,10 @@ impl Interno {
             item.registro.dir = Some(dir);
             item.registro.ja_existiam = ja_existiam;
             item.registro.adicao = None;
-            item.registro.intencao = if adicao.stopped {
-                Intencao::PausadoPelaPessoa
+            item.registro.intent = if adicao.stopped {
+                Intent::PausedByUser
             } else {
-                Intencao::Rodar
+                Intent::Run
             };
             item.falha = None;
             item.conhecer(previa.clone());
@@ -727,27 +727,27 @@ impl Interno {
     }
 
     fn recusar_destino_de_outro(&self, previa: &Preview, dir: &Path) -> Result<(), Error> {
-        let destino = path::destino(dir, previa);
+        let destination = path::destination(dir, previa);
         // ponytail: uma chamada ao disco por arquivo da lista a cada adição; com centenas de milhares de
         // arquivos, guardar o caminho resolvido em cada item.
         let novos: Vec<_> = previa
             .files
             .iter()
-            .map(|arquivo| destino::resolvido(&destino.join(&arquivo.path)))
+            .map(|arquivo| destination::resolvido(&destination.join(&arquivo.path)))
             .collect();
         for item in trancar(&self.itens).iter() {
             let ocupado = if item.previa().is_some() {
                 let dele: Vec<_> = item
                     .caminhos()
                     .iter()
-                    .map(|c| destino::resolvido(c))
+                    .map(|c| destination::resolvido(c))
                     .collect();
-                path::conflito(&novos, &dele).map(Path::to_owned)
+                path::conflict(&novos, &dele).map(Path::to_owned)
             } else {
                 // Sem a cópia do `.torrent` não há lista de arquivos: o lugar inteiro é dele.
-                let novo = destino::resolvido(&dir.join(&previa.name));
+                let novo = destination::resolvido(&dir.join(&previa.name));
                 item.lugar()
-                    .filter(|lugar| path::se_cruzam(&destino::resolvido(lugar), &novo))
+                    .filter(|lugar| path::overlap(&destination::resolvido(lugar), &novo))
             };
             if let Some(path) = ocupado {
                 return Err(Error::DestinationOwned {
@@ -786,8 +786,8 @@ impl Interno {
             item.registro.clone()
         })?;
         let dir = registro.dir.as_deref().ok_or_else(falta_escolher)?;
-        let dir = destino::pasta_escolhida(dir)?;
-        let pasta_final = path::destino(&dir, &torrent.previa);
+        let dir = destination::pasta_escolhida(dir)?;
+        let pasta_final = path::destination(&dir, &torrent.previa);
         if registro.colocado && !pasta_final.is_dir() {
             return Err(Error::Disk(format!(
                 "a pasta {} sumiu; devolva a pasta ou crie uma vazia para baixar de novo",
@@ -795,9 +795,9 @@ impl Interno {
             )));
         }
         // De novo, porque os arquivos podem ter mudado desde que o torrent entrou na lista.
-        let mut existing = destino::conferir(&dir, &pasta_final, &torrent.previa.files)?;
+        let mut existing = destination::conferir(&dir, &pasta_final, &torrent.previa.files)?;
         existing.retain(|existente| e_da_pessoa(&registro, existente.index, existente.vazio));
-        destino::recusar_sem_confirmacao(existing)?;
+        destination::recusar_sem_confirmacao(existing)?;
         let punho = self
             .sessao
             .adicionar(&torrent, &pasta_final, registro.files)
@@ -957,7 +957,7 @@ impl Interno {
             return;
         }
         let guardado = resultado.and_then(|bytes| {
-            let torrent = Torrent::ler(bytes, Regras::deste_sistema())?;
+            let torrent = Torrent::ler(bytes, Rules::for_this_system())?;
             trancar(&self.guarda).guardar_torrent(&torrent)?;
             Ok(torrent.previa)
         });
@@ -978,26 +978,26 @@ impl Interno {
         self.publicar();
     }
 
-    /// `intencao` diz quem mandou parar. O enviado é lido antes, porque a librqbit zera o contador.
-    async fn parar(&self, id: Id, intencao: Intencao) -> Result<(), Error> {
-        let (punho, situacao) = self.com_item(id, |item| {
-            item.registro.intencao = intencao;
+    /// `intent` diz quem mandou parar. O enviado é lido antes, porque a librqbit zera o contador.
+    async fn parar(&self, id: Id, intent: Intent) -> Result<(), Error> {
+        let (punho, condition) = self.com_item(id, |item| {
+            item.registro.intent = intent;
             if let Some(adicao) = &mut item.registro.adicao {
                 adicao.stopped = true;
             }
-            (item.punho.clone(), item.ler().situacao)
+            (item.punho.clone(), item.ler().condition)
         })?;
         let Some(punho) = punho else { return Ok(()) };
-        if !matches!(situacao, Situacao::Ativo | Situacao::Conferindo) {
+        if !matches!(condition, Condition::Active | Condition::Checking) {
             return Ok(());
         }
         let resultado = self.sessao.pausar(&punho).await;
         let agora = self.com_item(id, |item| {
-            item.conferencia_interrompida = situacao == Situacao::Conferindo;
-            item.ler().situacao
+            item.conferencia_interrompida = condition == Condition::Checking;
+            item.ler().condition
         })?;
         // A conferência pode ter terminado no meio: "já está pausado" não é falha.
-        if agora == Situacao::Ativo {
+        if agora == Condition::Active {
             return resultado;
         }
         Ok(())
@@ -1005,15 +1005,15 @@ impl Interno {
 
     /// Faz rodar quem tem intenção de rodar. Quem está conferindo começa sozinho quando terminar.
     async fn iniciar(self: &Arc<Self>, id: Id) -> Result<(), Error> {
-        let (punho, situacao) =
-            self.com_item(id, |item| (item.punho.clone(), item.ler().situacao))?;
-        match (punho, situacao) {
-            (Some(punho), Situacao::Pausado) => self.sessao.iniciar(&punho).await,
-            (Some(_), Situacao::Ativo | Situacao::Conferindo) => Ok(()),
+        let (punho, condition) =
+            self.com_item(id, |item| (item.punho.clone(), item.ler().condition))?;
+        match (punho, condition) {
+            (Some(punho), Condition::Paused) => self.sessao.iniciar(&punho).await,
+            (Some(_), Condition::Active | Condition::Checking) => Ok(()),
             // Religar pela librqbit pularia a nossa conferência do destino.
             (Some(_), _) => self.recolocar(id).await,
-            (None, Situacao::SemMetadados) => Ok(()),
-            (None, Situacao::SemEscolha) => Err(falta_escolher()),
+            (None, Condition::NoMetadata) => Ok(()),
+            (None, Condition::NoChoice) => Err(falta_escolher()),
             (None, _) => self.repor(id).await,
         }
     }
@@ -1054,7 +1054,7 @@ impl Interno {
         let sem_confirmacao = tokio::task::spawn_blocking(move || {
             let mut ids = Vec::new();
             for (id, caminhos, com_erro) in torrents {
-                let resultado = destino::sincronizar(&caminhos, aberto_em);
+                let resultado = destination::sincronizar(&caminhos, aberto_em);
                 if let Err(error) = &resultado {
                     tracing::warn!(%id, %error, "o disco não confirmou os arquivos do torrent");
                 }
@@ -1087,10 +1087,10 @@ fn adotar(pasta_estado: &Path, guarda: &Guarda, torrents: &mut Vec<Registro>) {
             }
         };
         let dir = match previa.root {
-            Some(_) => gravado.destino.parent().unwrap_or(&gravado.destino),
-            None => &gravado.destino,
+            Some(_) => gravado.destination.parent().unwrap_or(&gravado.destination),
+            None => &gravado.destination,
         };
-        if path::destino(dir, &previa) != gravado.destino {
+        if path::destination(dir, &previa) != gravado.destination {
             tracing::error!(id = %gravado.id, "torrent da librqbit em pasta de outro nome ficou fora da lista");
             continue;
         }
@@ -1101,7 +1101,7 @@ fn adotar(pasta_estado: &Path, guarda: &Guarda, torrents: &mut Vec<Registro>) {
         // Não dá para saber o que já existia: "remover apagando" poupa tudo o que não foi escolhido.
         registro.ja_existiam = previa.files.iter().map(|arquivo| arquivo.index).collect();
         registro.colocado = true;
-        registro.intencao = Intencao::PausadoPelaPessoa;
+        registro.intent = Intent::PausedByUser;
         torrents.push(registro);
     }
 }
@@ -1117,17 +1117,17 @@ fn apagar_do_disco(item: &Item) -> Vec<(PathBuf, String)> {
     let Some(dir) = &item.registro.dir else {
         return Vec::new();
     };
-    let (Some(previa), Some(pasta_final)) = (item.previa(), item.destino()) else {
+    let (Some(previa), Some(pasta_final)) = (item.previa(), item.destination()) else {
         let reason = "a cópia do .torrent sumiu e não dá para saber quais arquivos são dele";
         return vec![(dir.clone(), reason.to_owned())];
     };
     // Num disco desligado, "não existe" não quer dizer apagado.
-    let dir = match destino::pasta_escolhida(dir) {
+    let dir = match destination::pasta_escolhida(dir) {
         Ok(dir) => dir,
         Err(error) => return vec![(pasta_final, error.to_string())],
     };
     let registro = &item.registro;
-    let pasta_final = path::destino(&dir, previa);
+    let pasta_final = path::destination(&dir, previa);
     let do_torrent = previa.files.iter().filter(|arquivo| {
         let tem_conteudo =
             std::fs::metadata(pasta_final.join(&arquivo.path)).is_ok_and(|dados| dados.len() > 0);
@@ -1140,7 +1140,7 @@ fn apagar_do_disco(item: &Item) -> Vec<(PathBuf, String)> {
             .is_none_or(|escolha| escolha.contains(&arquivo.index));
         selected || !registro.ja_existiam.contains(&arquivo.index)
     });
-    destino::apagar(&dir, &pasta_final, do_torrent, previa.root.is_none())
+    destination::apagar(&dir, &pasta_final, do_torrent, previa.root.is_none())
 }
 
 /// Só aceita o pedido que o item da lista já atende.
@@ -1150,14 +1150,14 @@ fn conferir_repetido(
     adicao: &AddOptions,
 ) -> Result<(), Error> {
     conferir_escolha(previa, adicao.files.as_deref())?;
-    let dir = destino::pasta_escolhida(&adicao.dir)?;
+    let dir = destination::pasta_escolhida(&adicao.dir)?;
     let da_lista = registro.files.as_deref();
     if registro.dir.as_ref() == Some(&dir)
         && escolhidos(previa, da_lista).eq(escolhidos(previa, adicao.files.as_deref()))
     {
         return Ok(());
     }
-    let onde = path::destino(registro.dir.as_ref().unwrap_or(&dir), previa);
+    let onde = path::destination(registro.dir.as_ref().unwrap_or(&dir), previa);
     Err(Error::Engine(format!(
         "\"{}\" já está na lista, em {}, com {} de {} arquivos; este pedido é diferente e não foi atendido",
         previa.name,
@@ -1204,7 +1204,7 @@ fn conferir_config(config: Config, antes: &Config) -> Result<Config, Error> {
         return Ok(config);
     }
     Ok(Config {
-        default_dir: destino::pasta_escolhida(&config.default_dir)?,
+        default_dir: destination::pasta_escolhida(&config.default_dir)?,
         ..config
     })
 }

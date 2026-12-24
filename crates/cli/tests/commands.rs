@@ -22,7 +22,7 @@ struct Cena {
     state: PathBuf,
     torrent: PathBuf,
     origem: PathBuf,
-    destino: PathBuf,
+    destination: PathBuf,
 }
 
 impl Cena {
@@ -32,14 +32,14 @@ impl Cena {
         let origem = gerar_arquivos(&root.join("origem"), name, bytes_por_arquivo);
         let torrent = root.join(format!("{name}.torrent"));
         criar_torrent(&origem, &torrent).await;
-        let destino = root.join("destino");
-        std::fs::create_dir(&destino).unwrap();
+        let destination = root.join("destino");
+        std::fs::create_dir(&destination).unwrap();
         Self {
             state: root.join("estado"),
             temporaria,
             torrent,
             origem,
-            destino,
+            destination,
         }
     }
 
@@ -89,7 +89,7 @@ fn muda_e_grava_e_a_segunda_instancia_sai_com_3() {
                 "download",
                 texto(torrent),
                 "--dir",
-                texto(&cena.destino),
+                texto(&cena.destination),
                 "--stopped",
             ];
             certo(state, &argumentos);
@@ -134,7 +134,7 @@ fn muda_e_grava_e_a_segunda_instancia_sai_com_3() {
         certo(state, &["remove", prefixo]);
         assert_eq!(cena.lista().torrents.len(), 1);
         assert!(
-            cena.destino.join("fotos-da-serra").exists(),
+            cena.destination.join("fotos-da-serra").exists(),
             "sem apagar, fica"
         );
 
@@ -151,7 +151,7 @@ fn muda_e_grava_e_a_segunda_instancia_sai_com_3() {
 fn arquivo_alheio_so_e_usado_com_a_confirmacao() {
     com_rede(|| async {
         let cena = Cena::new("fotos-da-serra", 100_000).await;
-        let alheio = cena.destino.join("fotos-da-serra/trilha.raw");
+        let alheio = cena.destination.join("fotos-da-serra/trilha.raw");
         std::fs::create_dir_all(alheio.parent().unwrap()).unwrap();
         std::fs::write(&alheio, b"anotacoes da pessoa").unwrap();
         let antes = sha256(&alheio);
@@ -159,7 +159,7 @@ fn arquivo_alheio_so_e_usado_com_a_confirmacao() {
             "download",
             texto(&cena.torrent),
             "--dir",
-            texto(&cena.destino),
+            texto(&cena.destination),
             "--exit-when-done",
         ];
 
@@ -176,7 +176,7 @@ fn arquivo_alheio_so_e_usado_com_a_confirmacao() {
         .await;
         let id = cena.previa(&cena.torrent).id;
         let magnet = format!("magnet:?xt=urn:btih:{id}&tr={}", Tracker::url());
-        let pelo_magnet = ["download", &magnet, "--dir", texto(&cena.destino)];
+        let pelo_magnet = ["download", &magnet, "--dir", texto(&cena.destination)];
         assert!(recusado(&cena.state, &pelo_magnet).contains("trilha.raw"));
         assert_eq!(sha256(&alheio), antes);
         certo(&cena.state, &["remove", &id.to_string()]);
@@ -185,12 +185,12 @@ fn arquivo_alheio_so_e_usado_com_a_confirmacao() {
         assert_eq!(seedpace(&cena.state, &duas).status.code(), Some(2));
 
         // Com o conteúdo certo no lugar e a confirmação, nem precisa de quem semeie.
-        std::fs::remove_dir_all(cena.destino.join("fotos-da-serra")).unwrap();
-        copiar(&cena.origem, &cena.destino.join("fotos-da-serra"));
+        std::fs::remove_dir_all(cena.destination.join("fotos-da-serra")).unwrap();
+        copiar(&cena.origem, &cena.destination.join("fotos-da-serra"));
         let confirmado = [&baixar[..], &["--use-existing"]].concat();
         assert!(certo(&cena.state, &confirmado).contains("100%"));
         assert_eq!(
-            hashes(&cena.destino.join("fotos-da-serra")),
+            hashes(&cena.destination.join("fotos-da-serra")),
             hashes(&cena.origem)
         );
     });
@@ -209,16 +209,16 @@ impl Drop for SoLeitura {
 fn remover_apagando_so_leva_o_que_e_do_torrent_e_conta_o_que_ficou() {
     com_rede(|| async {
         let cena = Cena::new("fotos-da-serra", 100_000).await;
-        let dir = cena.destino.join("fotos-da-serra");
+        let dir = cena.destination.join("fotos-da-serra");
         // O que já existia e não foi escolhido, mais dois arquivos que não são do torrent.
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::copy(cena.origem.join("trilha.raw"), dir.join("trilha.raw")).unwrap();
         std::fs::write(dir.join("notas.txt"), b"notas").unwrap();
-        std::fs::write(cena.destino.join("outro.txt"), b"outro").unwrap();
+        std::fs::write(cena.destination.join("outro.txt"), b"outro").unwrap();
         let ficam = [
             dir.join("trilha.raw"),
             dir.join("notas.txt"),
-            cena.destino.join("outro.txt"),
+            cena.destination.join("outro.txt"),
         ];
         let antes = ficam.each_ref().map(|arquivo| sha256(arquivo));
 
@@ -238,7 +238,7 @@ fn remover_apagando_so_leva_o_que_e_do_torrent_e_conta_o_que_ficou() {
             "download",
             texto(&cena.torrent),
             "--dir",
-            texto(&cena.destino),
+            texto(&cena.destination),
             "--only",
             &so,
             "--use-existing",
@@ -264,12 +264,12 @@ fn remover_apagando_so_leva_o_que_e_do_torrent_e_conta_o_que_ficou() {
 fn ate_ratio_para_o_torrent_na_meta() {
     com_rede(|| async {
         let cena = Cena::new("fotos-da-serra", 100_000).await;
-        copiar(&cena.origem, &cena.destino.join("fotos-da-serra"));
+        copiar(&cena.origem, &cena.destination.join("fotos-da-serra"));
         let baixar = [
             "download",
             texto(&cena.torrent),
             "--dir",
-            texto(&cena.destino),
+            texto(&cena.destination),
             "--use-existing",
             "--until-ratio",
             "0.5",

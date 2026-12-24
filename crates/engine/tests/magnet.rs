@@ -17,7 +17,7 @@ fn magnet(id: Id) -> String {
 fn sem_pedido_a_busca_sobrevive_a_reabrir_e_espera_a_escolha() {
     com_rede(|| async {
         let cena = cenario().await;
-        let root = cena.destino.parent().unwrap();
+        let root = cena.destination.parent().unwrap();
         let id = cena.previa.id;
         // Quem pediu a prévia desiste: o diálogo fechou.
         let prazo = std::time::Duration::from_millis(300);
@@ -38,15 +38,15 @@ fn sem_pedido_a_busca_sobrevive_a_reabrir_e_espera_a_escolha() {
 
         let motor = abrir(&cena.state).await;
         assert!(resumo(&motor, id).awaiting_choice);
-        assert!(hashes(&cena.destino).is_empty());
+        assert!(hashes(&cena.destination).is_empty());
         let previa = motor.previa(Source::Pending(id)).await.unwrap();
         assert_eq!(previa, cena.previa);
-        motor.adicionar(id, em(&cena.destino)).await.unwrap();
+        motor.adicionar(id, em(&cena.destination)).await.unwrap();
         esperar_estado(&motor, id, State::Seeding).await;
         assert!(!resumo(&motor, id).awaiting_choice);
         assert_eq!(motor.retrato().torrents.len(), 1);
         assert_eq!(
-            hashes(&cena.destino.join("fotos-da-serra")),
+            hashes(&cena.destination.join("fotos-da-serra")),
             hashes(&cena.origem)
         );
         semeador.fechar().await.unwrap();
@@ -57,7 +57,7 @@ fn sem_pedido_a_busca_sobrevive_a_reabrir_e_espera_a_escolha() {
 fn com_dialogo_aberto_a_previa_devolve_a_lista() {
     com_rede(|| async {
         let cena = cenario().await;
-        let root = cena.destino.parent().unwrap();
+        let root = cena.destination.parent().unwrap();
         let semeador = semear(&root.join("semeador"), &cena.torrent, &root.join("origem")).await;
         let previa = cena
             .motor
@@ -72,10 +72,10 @@ fn com_dialogo_aberto_a_previa_devolve_a_lista() {
 fn com_pedido_guardado_baixa_sozinho_depois_de_reabrir() {
     com_rede(|| async {
         let cena = cenario().await;
-        let root = cena.destino.parent().unwrap();
+        let root = cena.destination.parent().unwrap();
         let adicao = AddOptions {
             files: Some(vec![1]),
-            ..em(&cena.destino)
+            ..em(&cena.destination)
         };
         let id = cena
             .motor
@@ -92,7 +92,7 @@ fn com_pedido_guardado_baixa_sozinho_depois_de_reabrir() {
         let selected = &cena.previa.files[1];
         assert_eq!(resumo(&motor, id).size, selected.size);
         assert_eq!(
-            sha256(&cena.destino.join("fotos-da-serra").join(&selected.path)),
+            sha256(&cena.destination.join("fotos-da-serra").join(&selected.path)),
             sha256(&cena.origem.join(&selected.path))
         );
         semeador.fechar().await.unwrap();
@@ -103,15 +103,19 @@ fn com_pedido_guardado_baixa_sozinho_depois_de_reabrir() {
 fn pedido_guardado_que_o_destino_recusa_fica_com_erro_e_aceita_outra_pasta() {
     com_rede(|| async {
         let cena = cenario().await;
-        let root = cena.destino.parent().unwrap();
-        std::fs::create_dir(cena.destino.join("fotos-da-serra")).unwrap();
-        std::fs::write(cena.destino.join("fotos-da-serra/trilha.raw"), "da pessoa").unwrap();
-        let antes = hashes(&cena.destino);
+        let root = cena.destination.parent().unwrap();
+        std::fs::create_dir(cena.destination.join("fotos-da-serra")).unwrap();
+        std::fs::write(
+            cena.destination.join("fotos-da-serra/trilha.raw"),
+            "da pessoa",
+        )
+        .unwrap();
+        let antes = hashes(&cena.destination);
         let semeador = semear(&root.join("semeador"), &cena.torrent, &root.join("origem")).await;
 
         let pedido = cena
             .motor
-            .adicionar_magnet(magnet(cena.previa.id), em(&cena.destino));
+            .adicionar_magnet(magnet(cena.previa.id), em(&cena.destination));
         let id = pedido.await.unwrap();
         esperar_estado(&cena.motor, id, State::Failed).await;
         assert!(
@@ -121,14 +125,14 @@ fn pedido_guardado_que_o_destino_recusa_fica_com_erro_e_aceita_outra_pasta() {
                 .contains("trilha.raw")
         );
         assert!(cena.motor.retomar(id).await.is_err());
-        assert_eq!(hashes(&cena.destino), antes);
+        assert_eq!(hashes(&cena.destination), antes);
 
         let outra = root.join("outra");
         std::fs::create_dir(&outra).unwrap();
         cena.motor.adicionar(id, em(&outra)).await.unwrap();
         esperar_estado(&cena.motor, id, State::Seeding).await;
         assert_eq!(hashes(&outra.join("fotos-da-serra")), hashes(&cena.origem));
-        assert_eq!(hashes(&cena.destino), antes);
+        assert_eq!(hashes(&cena.destination), antes);
         semeador.fechar().await.unwrap();
     });
 }
@@ -138,8 +142,8 @@ fn pedido_guardado_que_o_destino_recusa_fica_com_erro_e_aceita_outra_pasta() {
 fn magnet_recusado_por_destino_de_outro_continua_recusado_ao_reabrir() {
     com_rede(|| async {
         let mut cena = cenario().await;
-        let root = cena.destino.parent().unwrap().to_owned();
-        let pasta_final = cena.destino.join("fotos-da-serra");
+        let root = cena.destination.parent().unwrap().to_owned();
+        let pasta_final = cena.destination.join("fotos-da-serra");
         let outra_origem = root.join("outra-origem/fotos-da-serra");
         for (index, arquivo) in cena.previa.files.iter().enumerate() {
             let path = outra_origem.join(&arquivo.path);
@@ -152,7 +156,7 @@ fn magnet_recusado_por_destino_de_outro_continua_recusado_ao_reabrir() {
         let intruso = magnet(lido.unwrap().id);
 
         let id = cena.previa.id;
-        let adicao = confirmando(&cena.destino);
+        let adicao = confirmando(&cena.destination);
         let pedido = cena.motor.adicionar_magnet(intruso, adicao.clone());
         let intruso = pedido.await.unwrap();
         copiar(&cena.origem, &pasta_final);
@@ -196,13 +200,13 @@ fn cancelar_durante_a_busca_nao_deixa_nada() {
         let cena = cenario().await;
         let id = cena
             .motor
-            .adicionar_magnet(magnet(cena.previa.id), em(&cena.destino))
+            .adicionar_magnet(magnet(cena.previa.id), em(&cena.destination))
             .await
             .unwrap();
         cena.motor.remover(id, true).await.unwrap();
 
         assert!(cena.motor.retrato().torrents.is_empty());
-        assert!(hashes(&cena.destino).is_empty());
+        assert!(hashes(&cena.destination).is_empty());
         assert!(hashes(&cena.state.join("torrents")).is_empty());
         cena.motor.fechar().await.unwrap();
         assert!(abrir(&cena.state).await.retrato().torrents.is_empty());
@@ -216,7 +220,7 @@ fn magnet_sem_como_achar_pares_ou_com_pasta_ruim_e_recusado_na_hora() {
         let sem_tracker = format!("magnet:?xt=urn:btih:{}", cena.previa.id);
         let error = cena.motor.previa(Source::Magnet(sem_tracker)).await;
         assert!(matches!(error, Err(Error::Engine(_))), "{error:?}");
-        let sumida = em(&cena.destino.join("sumida"));
+        let sumida = em(&cena.destination.join("sumida"));
         let error = cena
             .motor
             .adicionar_magnet(magnet(cena.previa.id), sumida)

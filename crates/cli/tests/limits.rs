@@ -22,8 +22,8 @@ fn torrent_de_600_arquivos_conclui_com_limite_de_256_abertos() {
         }
         let torrent = root.join("muitos.torrent");
         criar_torrent(&origem, &torrent).await;
-        let destino = root.join("destino");
-        std::fs::create_dir(&destino).unwrap();
+        let destination = root.join("destino");
+        std::fs::create_dir(&destination).unwrap();
         let semeador = semear(&root.join("semeador"), &torrent, &root.join("origem")).await;
 
         let mut processo = Command::new("sh")
@@ -34,7 +34,7 @@ fn torrent_de_600_arquivos_conclui_com_limite_de_256_abertos() {
             .args(["--local-only", &PORTA_CLIENTE.to_string(), "download"])
             .arg(&torrent)
             .arg("--dir")
-            .arg(&destino)
+            .arg(&destination)
             .arg("--exit-when-done")
             .stdout(std::process::Stdio::null())
             .spawn()
@@ -52,7 +52,7 @@ fn torrent_de_600_arquivos_conclui_com_limite_de_256_abertos() {
             tokio::time::sleep(Duration::from_millis(50)).await;
         };
         assert!(saida.is_some_and(|saida| saida.success()), "{saida:?}");
-        assert_eq!(hashes(&destino.join("fotos-da-serra")), hashes(&origem));
+        assert_eq!(hashes(&destination.join("fotos-da-serra")), hashes(&origem));
         semeador.fechar().await.unwrap();
     });
 }

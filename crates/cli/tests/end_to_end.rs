@@ -15,12 +15,12 @@ fn cria_baixa_e_os_arquivos_sao_iguais() {
         let temporaria = pasta_temporaria();
         let root = temporaria.path();
         let origem = gerar_arquivos(&root.join("origem"), "fotos-da-serra", 3 << 20);
-        let (torrent, state, destino) = (
+        let (torrent, state, destination) = (
             root.join("fotos.torrent"),
             root.join("estado"),
             root.join("destino"),
         );
-        std::fs::create_dir(&destino).unwrap();
+        std::fs::create_dir(&destination).unwrap();
 
         let criar = [
             "create",
@@ -44,7 +44,7 @@ fn cria_baixa_e_os_arquivos_sao_iguais() {
             "download",
             texto(&torrent),
             "--dir",
-            texto(&destino),
+            texto(&destination),
             "--exit-when-done",
         ];
         let saida = seedpace(&state, &baixar);
@@ -54,7 +54,7 @@ fn cria_baixa_e_os_arquivos_sao_iguais() {
             String::from_utf8_lossy(&saida.stdout).contains("100%"),
             "{saida:?}"
         );
-        assert_eq!(hashes(&destino.join("fotos-da-serra")), hashes(&origem));
+        assert_eq!(hashes(&destination.join("fotos-da-serra")), hashes(&origem));
         semeador.fechar().await.unwrap();
     });
 }
@@ -65,8 +65,8 @@ fn so_baixa_os_arquivos_escolhidos() {
         let temporaria = pasta_temporaria();
         let root = temporaria.path();
         let origem = gerar_arquivos(&root.join("origem"), "fotos-da-serra", 1 << 20);
-        let (torrent, destino) = (root.join("fotos.torrent"), root.join("destino"));
-        std::fs::create_dir(&destino).unwrap();
+        let (torrent, destination) = (root.join("fotos.torrent"), root.join("destino"));
+        std::fs::create_dir(&destination).unwrap();
         criar_torrent(&origem, &torrent).await;
         let semeador = semear(&root.join("semeador"), &torrent, &root.join("origem")).await;
         let previa = semeador
@@ -80,7 +80,7 @@ fn so_baixa_os_arquivos_escolhidos() {
             "download",
             texto(&torrent),
             "--dir",
-            texto(&destino),
+            texto(&destination),
             "--only",
             &index,
             "--exit-when-done",
@@ -88,7 +88,7 @@ fn so_baixa_os_arquivos_escolhidos() {
         let saida = seedpace(&root.join("estado"), &argumentos);
 
         assert!(saida.status.success(), "{saida:?}");
-        let baixados = hashes(&destino.join("fotos-da-serra"));
+        let baixados = hashes(&destination.join("fotos-da-serra"));
         let originais = hashes(&origem);
         for (path, hash) in &originais {
             let igual = baixados.contains(&(path.clone(), hash.clone()));

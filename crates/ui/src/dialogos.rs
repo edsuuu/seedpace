@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use egui::{Align, Frame, Key, Layout, Modal, Modifiers, RichText, Spinner, Ui, UiKind, Vec2};
 use seedpace_core::{
-    AddOptions, Config, Error, Id, Preview, Snapshot, Source, State, Summary, Theme, formato, path,
+    AddOptions, Config, Error, Id, Preview, Snapshot, Source, State, Summary, Theme, format, path,
 };
 
 use crate::{
@@ -115,7 +115,7 @@ pub(crate) struct Ajustes {
 impl Ajustes {
     pub(crate) fn novo(config: &Config, casa: Option<&Path>) -> Self {
         let limite = |limite: Option<u32>| {
-            limite.map_or_else(String::new, |limite| formato::bytes(limite.into()))
+            limite.map_or_else(String::new, |limite| format::bytes(limite.into()))
         };
         Self {
             config: config.clone(),
@@ -147,7 +147,7 @@ impl Ajustes {
             if texto.is_empty() || texto == "0" {
                 return Ok(None);
             }
-            let bytes = formato::ler_bytes(texto).map_err(|error| format!("{name}: {error}"))?;
+            let bytes = format::parse_bytes(texto).map_err(|error| format!("{name}: {error}"))?;
             u32::try_from(bytes)
                 .map(Some)
                 .map_err(|_| format!("{name}: passa de 4 GiB/s"))
@@ -586,7 +586,7 @@ fn formulario(
     ui.label(
         RichText::new(format!(
             "{} em {quantos} {}",
-            formato::bytes(lida.previa.total),
+            format::bytes(lida.previa.total),
             if quantos == 1 { "arquivo" } else { "arquivos" }
         ))
         .font(tema::legenda())
@@ -629,16 +629,16 @@ fn formulario(
     });
     ui.add_space(6.0);
     let dir = por_extenso(casa, dialogo.dir.trim());
-    let mut destino = path::destino(&dir, &lida.previa);
+    let mut destination = path::destination(&dir, &lida.previa);
     if lida.previa.root.is_none()
         && let Some(unico) = lida.previa.files.first()
     {
-        destino = destino.join(&unico.path);
+        destination = destination.join(&unico.path);
     }
     let vai_para = if dialogo.dir.trim().is_empty() {
         "Escolha a pasta de destino.".to_owned()
     } else {
-        format!("Vai para {}", curto(casa, &destino))
+        format!("Vai para {}", curto(casa, &destination))
     };
     linha_cortada(ui, &vai_para, tema::numero(), tokens.texto_2);
     ui.add_space(12.0);
@@ -672,9 +672,7 @@ fn formulario(
                     tokens,
                     altura,
                     |posicao| marcados[posicao],
-                    |dentro| {
-                        formato::bytes(dentro.iter().map(|posicao| files[*posicao].size).sum())
-                    },
+                    |dentro| format::bytes(dentro.iter().map(|posicao| files[*posicao].size).sum()),
                 )
             })
             .inner;
@@ -696,8 +694,8 @@ fn formulario(
     let soma = format!(
         "Escolhidos: {} de {quantos}, {} de {}",
         escolhidos().count(),
-        formato::bytes(escolhidos().sum()),
-        formato::bytes(lida.previa.total)
+        format::bytes(escolhidos().sum()),
+        format::bytes(lida.previa.total)
     );
     let nenhum = escolhidos().count() == 0;
     ui.label(RichText::new(soma).font(tema::legenda()).color(if nenhum {
@@ -716,7 +714,7 @@ fn formulario(
 
     if let Some(error) = &recusa {
         ui.add_space(12.0);
-        mostrar_recusa(ui, contexto, error, &destino, &mut dialogo.use_existing);
+        mostrar_recusa(ui, contexto, error, &destination, &mut dialogo.use_existing);
     }
 
     ui.add_space(20.0);
@@ -777,7 +775,7 @@ fn mostrar_recusa(
     ui: &mut Ui,
     contexto: &Contexto,
     error: &Error,
-    destino: &Path,
+    destination: &Path,
     use_existing: &mut bool,
 ) {
     let Contexto {
@@ -839,8 +837,8 @@ fn mostrar_recusa(
             rolavel(ui, tokens, name, (48.0, 16.0), |ui, area| {
                 area.show_rows(ui, 16.0, quantos, |ui, visiveis| {
                     for arquivo in &existing[visiveis] {
-                        let relativo = arquivo.strip_prefix(destino).unwrap_or(arquivo);
-                        linha_cortada(ui, &curto(casa, relativo), tema::numero(), tokens.texto);
+                        let relative = arquivo.strip_prefix(destination).unwrap_or(arquivo);
+                        linha_cortada(ui, &curto(casa, relative), tema::numero(), tokens.texto);
                     }
                 })
             });

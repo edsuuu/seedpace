@@ -9,11 +9,11 @@ use support::*;
 /// Um torrent completo, que semeou o que já estava no destino, com o motor ainda aberto.
 async fn completo() -> (Cenario, Vec<(std::path::PathBuf, String)>) {
     let cena = cenario().await;
-    copiar(&cena.origem, &cena.destino.join("fotos-da-serra"));
-    let adicao = confirmando(&cena.destino);
+    copiar(&cena.origem, &cena.destination.join("fotos-da-serra"));
+    let adicao = confirmando(&cena.destination);
     cena.motor.adicionar(cena.previa.id, adicao).await.unwrap();
     esperar_estado(&cena.motor, cena.previa.id, State::Seeding).await;
-    let antes = hashes(&cena.destino);
+    let antes = hashes(&cena.destination);
     (cena, antes)
 }
 
@@ -23,7 +23,10 @@ fn lista_estragada_de_varios_jeitos_usa_a_reserva() {
     com_rede(|| async {
         let cena = cenario().await;
         let id = cena.previa.id;
-        cena.motor.adicionar(id, em(&cena.destino)).await.unwrap();
+        cena.motor
+            .adicionar(id, em(&cena.destination))
+            .await
+            .unwrap();
         cena.motor.fechar().await.unwrap();
         let principal = cena.state.join("correnteza.json");
         let bom = std::fs::read(&principal).unwrap();
@@ -67,7 +70,7 @@ fn session_json_estragado_nao_perde_torrent_nem_muda_arquivo() {
             assert_eq!(resumo(&motor, id).downloaded, cena.previa.total);
             motor.fechar().await.unwrap();
         }
-        assert_eq!(hashes(&cena.destino), antes);
+        assert_eq!(hashes(&cena.destination), antes);
     });
 }
 
@@ -90,7 +93,7 @@ fn mapa_estragado_nao_muda_arquivo_e_verificar_de_novo_recupera() {
             assert_eq!(resumo(&motor, id).downloaded, cena.previa.total);
             motor.fechar().await.unwrap();
         }
-        assert_eq!(hashes(&cena.destino), antes);
+        assert_eq!(hashes(&cena.destination), antes);
     });
 }
 
@@ -100,10 +103,13 @@ fn mapa_estragado_nao_muda_arquivo_e_verificar_de_novo_recupera() {
 fn mapa_que_diz_tudo_pronto_e_desmentido_por_verificar_de_novo() {
     com_rede(|| async {
         let cena = cenario().await;
-        let root = cena.destino.parent().unwrap();
+        let root = cena.destination.parent().unwrap();
         let id = cena.previa.id;
         let (parte, tem) = semear_parte(root, &cena.torrent, &cena.origem).await;
-        cena.motor.adicionar(id, em(&cena.destino)).await.unwrap();
+        cena.motor
+            .adicionar(id, em(&cena.destination))
+            .await
+            .unwrap();
         esperar(&cena.motor, id, "a parte", |r| {
             r.torrents[0].state == State::Downloading && r.torrents[0].downloaded == tem
         })
@@ -141,7 +147,7 @@ fn tudo_estragado_abre_vazio_sem_apagar_nada() {
         let motor = abrir(&cena.state).await;
 
         assert!(motor.retrato().torrents.is_empty());
-        assert_eq!(hashes(&cena.destino), antes);
+        assert_eq!(hashes(&cena.destination), antes);
         assert!(cena.state.join(format!("torrents/{id}.torrent")).exists());
         assert!(cena.state.join("correnteza.json.corrompido").exists());
     });
@@ -173,7 +179,7 @@ fn copia_do_torrent_cortada_e_refeita_e_sem_nenhuma_o_erro_diz_o_que_fazer() {
                 .unwrap()
                 .contains("adicione o .torrent de novo")
         );
-        assert_eq!(hashes(&cena.destino), antes);
+        assert_eq!(hashes(&cena.destination), antes);
     });
 }
 
@@ -185,7 +191,7 @@ fn pasta_sem_leitura_fica_com_erro_sem_apagar_e_volta_com_tentar_de_novo() {
         let (cena, antes) = completo().await;
         let id = cena.previa.id;
         cena.motor.fechar().await.unwrap();
-        let dir = cena.destino.join("fotos-da-serra");
+        let dir = cena.destination.join("fotos-da-serra");
         let permitir = |modo| {
             std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(modo)).unwrap();
         };
@@ -201,7 +207,7 @@ fn pasta_sem_leitura_fica_com_erro_sem_apagar_e_volta_com_tentar_de_novo() {
             matches!(apagado, Err(Error::Disk(_) | Error::Engine(_))),
             "{apagado:?}"
         );
-        assert_eq!(hashes(&cena.destino), antes);
+        assert_eq!(hashes(&cena.destination), antes);
         motor.retomar(id).await.unwrap();
         esperar_estado(&motor, id, State::Seeding).await;
     });

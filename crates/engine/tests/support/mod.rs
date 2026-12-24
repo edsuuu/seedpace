@@ -405,7 +405,7 @@ pub struct Cenario {
     pub state: PathBuf,
     pub torrent: PathBuf,
     pub origem: PathBuf,
-    pub destino: PathBuf,
+    pub destination: PathBuf,
     pub previa: Preview,
 }
 
@@ -419,8 +419,8 @@ pub async fn cenario_de(bytes_por_arquivo: usize) -> Cenario {
     let origem = gerar_arquivos(&root.join("origem"), "fotos-da-serra", bytes_por_arquivo);
     let torrent = root.join("fotos.torrent");
     criar_torrent(&origem, &torrent).await;
-    let destino = root.join("destino");
-    std::fs::create_dir(&destino).unwrap();
+    let destination = root.join("destino");
+    std::fs::create_dir(&destination).unwrap();
     let state = root.join("estado");
     let motor = abrir(&state).await;
     let previa = motor.previa(Source::File(torrent.clone())).await.unwrap();
@@ -430,7 +430,7 @@ pub async fn cenario_de(bytes_por_arquivo: usize) -> Cenario {
         state,
         torrent,
         origem,
-        destino,
+        destination,
         previa,
     }
 }

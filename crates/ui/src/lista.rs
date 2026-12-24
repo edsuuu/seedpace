@@ -11,7 +11,7 @@ use egui::{
     accesskit::{Role, SortDirection},
     pos2,
 };
-use seedpace_core::{Id, State, Summary, formato};
+use seedpace_core::{Id, State, Summary, format};
 
 use crate::{
     canal::{CELULAS, Canais, celulas},
@@ -324,17 +324,17 @@ fn nome_acessivel(torrent: &Summary) -> String {
         partes.push(estado_mostrado(torrent));
     }
     if torrent.state != State::FetchingMetadata {
-        partes.push(formato::porcentagem(torrent.downloaded, torrent.size));
+        partes.push(format::percent(torrent.downloaded, torrent.size));
     }
     match torrent.state {
         State::Downloading => {
-            partes.push(formato::velocidade(torrent.down_rate));
+            partes.push(format::rate(torrent.down_rate));
             if torrent.eta.is_some() {
-                partes.push(format!("restam {}", formato::tempo_restante(torrent.eta)));
+                partes.push(format!("restam {}", format::time_left(torrent.eta)));
             }
         }
         State::Seeding => {
-            partes.push(format!("enviando {}", formato::velocidade(torrent.up_rate)));
+            partes.push(format!("enviando {}", format::rate(torrent.up_rate)));
         }
         _ => {}
     }
@@ -375,8 +375,8 @@ pub fn linha(
         no.set_row_index(dados.posicao);
         no.set_description(format!(
             "{}, ratio {}",
-            formato::bytes(torrent.size),
-            formato::ratio(torrent.uploaded, torrent.size)
+            format::bytes(torrent.size),
+            format::ratio(torrent.uploaded, torrent.size)
         ));
     });
 
@@ -440,22 +440,22 @@ pub fn linha(
             cor,
         );
     };
-    let velocidade = |valor: u64| (valor > 0).then(|| formato::velocidade(valor));
+    let rate = |valor: u64| (valor > 0).then(|| format::rate(valor));
     numero(
         pieces,
-        conhecido.then(|| formato::porcentagem(torrent.downloaded, torrent.size)),
+        conhecido.then(|| format::percent(torrent.downloaded, torrent.size)),
     );
-    numero(down_rate, velocidade(torrent.down_rate));
-    numero(up_rate, velocidade(torrent.up_rate));
+    numero(down_rate, rate(torrent.down_rate));
+    numero(up_rate, rate(torrent.up_rate));
     numero(
         eta,
-        (torrent.state == State::Downloading).then(|| formato::tempo_restante(torrent.eta)),
+        (torrent.state == State::Downloading).then(|| format::time_left(torrent.eta)),
     );
     numero(
         ratio,
-        conhecido.then(|| formato::ratio(torrent.uploaded, torrent.size)),
+        conhecido.then(|| format::ratio(torrent.uploaded, torrent.size)),
     );
-    numero(size, conhecido.then(|| formato::bytes(torrent.size)));
+    numero(size, conhecido.then(|| format::bytes(torrent.size)));
 
     componentes::foco(ui, tokens, &resposta);
     match (&torrent.error, cortado) {

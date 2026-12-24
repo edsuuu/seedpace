@@ -30,15 +30,15 @@ impl fmt::Debug for Id {
 impl FromStr for Id {
     type Err = String;
 
-    fn from_str(texto: &str) -> Result<Self, Self::Err> {
-        let invalido = || format!("\"{texto}\" não é um info hash de 40 dígitos hexadecimais");
-        if texto.len() != 40 || !texto.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-            return Err(invalido());
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        let invalid = || format!("\"{text}\" não é um info hash de 40 dígitos hexadecimais");
+        if text.len() != 40 || !text.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return Err(invalid());
         }
         let mut bytes = [0; 20];
         for (index, byte) in bytes.iter_mut().enumerate() {
             *byte =
-                u8::from_str_radix(&texto[index * 2..index * 2 + 2], 16).map_err(|_| invalido())?;
+                u8::from_str_radix(&text[index * 2..index * 2 + 2], 16).map_err(|_| invalid())?;
         }
         Ok(Self(bytes))
     }
@@ -53,8 +53,8 @@ impl From<Id> for String {
 impl TryFrom<String> for Id {
     type Error = String;
 
-    fn try_from(texto: String) -> Result<Self, Self::Error> {
-        texto.parse()
+    fn try_from(text: String) -> Result<Self, Self::Error> {
+        text.parse()
     }
 }
 
@@ -345,19 +345,19 @@ mod tests {
     const HASH: &str = "00ff4a5b6c7d8e9f000102030405060708090a0b";
 
     #[test]
-    fn id_vai_e_volta_do_texto() {
+    fn id_round_trips_through_text() {
         assert_eq!(HASH.parse::<Id>().unwrap().to_string(), HASH);
     }
 
     #[test]
-    fn id_recusa_tamanho_errado_sinal_e_letra_acentuada() {
-        for ruim in ["", "00ff", &HASH.replace('4', "+"), &"é".repeat(20)] {
-            assert!(ruim.parse::<Id>().is_err(), "{ruim}");
+    fn id_rejects_wrong_length_sign_and_accented_letter() {
+        for bad in ["", "00ff", &HASH.replace('4', "+"), &"é".repeat(20)] {
+            assert!(bad.parse::<Id>().is_err(), "{bad}");
         }
     }
 
     #[test]
-    fn rede_so_local_nao_descobre_pares_fora_da_maquina() {
+    fn local_only_network_does_not_discover_peers_outside_the_machine() {
         let network = Network::local_only(4251);
         assert!(network.listen.is_loopback() && !network.dht && !network.lsd && !network.upnp);
     }

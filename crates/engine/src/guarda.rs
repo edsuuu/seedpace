@@ -6,7 +6,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use seedpace_core::{AddOptions, Config, Error, Id, Snapshot, path::Regras, state::Intencao};
+use seedpace_core::{AddOptions, Config, Error, Id, Snapshot, path::Rules, state::Intent};
 use serde::{Deserialize, Serialize};
 
 use crate::rqbit::{self, Torrent};
@@ -55,7 +55,7 @@ pub struct Registro {
     pub ja_existiam: Vec<usize>,
     /// A librqbit já criou a pasta do torrent. Se ela sumir, é erro, e não motivo para baixar tudo de novo.
     pub colocado: bool,
-    pub intencao: Intencao,
+    pub intent: Intent,
     pub uploaded: u64,
     pub added_at: u64,
     pub completed_at: Option<u64>,
@@ -154,7 +154,7 @@ impl Guarda {
     /// Lê a nossa cópia. Se ela sumiu ou estragou, refaz a partir da que a librqbit guarda.
     pub fn torrent(&self, id: Id) -> Result<Torrent, Error> {
         let ler = |path: &Path| {
-            Torrent::ler(ler_com_teto(path)?, Regras::deste_sistema()).and_then(|torrent| {
+            Torrent::ler(ler_com_teto(path)?, Rules::for_this_system()).and_then(|torrent| {
                 if torrent.previa.id == id {
                     return Ok(torrent);
                 }

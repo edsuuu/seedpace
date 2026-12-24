@@ -8,8 +8,8 @@ use std::{
 };
 
 use seedpace_core::{
-    Details, Error, FileDetails, Id, Preview, PreviewFile, Summary, fila, path,
-    state::{Fatos, Intencao, Situacao},
+    Details, Error, FileDetails, Id, Preview, PreviewFile, Summary, path, queue,
+    state::{Condition, Facts, Intent},
 };
 use tokio::task::AbortHandle;
 
@@ -37,7 +37,7 @@ pub struct Item {
     pub busca: Option<Busca>,
     /// Só dos arquivos escolhidos.
     size: u64,
-    /// Última leitura do contador da librqbit. Ver `fila::acumular`.
+    /// Última leitura do contador da librqbit. Ver `queue::accumulate`.
     ultimo_enviado: u64,
 }
 
@@ -61,7 +61,7 @@ impl Item {
             files: None,
             ja_existiam: Vec::new(),
             colocado: false,
-            intencao: Intencao::Rodar,
+            intent: Intent::Run,
             uploaded: 0,
             added_at: agora(),
             completed_at: None,
@@ -107,10 +107,10 @@ impl Item {
     }
 
     /// Pasta final, já com a subpasta do torrent.
-    pub fn destino(&self) -> Option<PathBuf> {
+    pub fn destination(&self) -> Option<PathBuf> {
         let previa = self.previa.as_ref()?;
         let dir = self.registro.dir.as_ref()?;
-        Some(path::destino(dir, previa))
+        Some(path::destination(dir, previa))
     }
 
     /// Onde caem todos os arquivos dele, conhecidos ou não: a subpasta do torrent ou o arquivo solto.
@@ -120,13 +120,13 @@ impl Item {
 
     /// Caminho final de cada arquivo do torrent.
     pub fn caminhos(&self) -> Vec<PathBuf> {
-        let (Some(previa), Some(destino)) = (&self.previa, self.destino()) else {
+        let (Some(previa), Some(destination)) = (&self.previa, self.destination()) else {
             return Vec::new();
         };
         previa
             .files
             .iter()
-            .map(|arquivo| destino.join(&arquivo.path))
+            .map(|arquivo| destination.join(&arquivo.path))
             .collect()
     }
 
@@ -136,13 +136,13 @@ impl Item {
             Some(punho) => punho.ler(),
             None => Leitura::de_fora(self.situacao_fora()),
         };
-        if leitura.situacao != Situacao::Conferindo {
+        if leitura.condition != Condition::Checking {
             self.conferencia_interrompida = false;
         }
         if self.conferencia_interrompida {
-            leitura.situacao = Situacao::ConferenciaInterrompida;
+            leitura.condition = Condition::CheckInterrupted;
         }
-        (self.registro.uploaded, self.ultimo_enviado) = fila::acumular(
+        (self.registro.uploaded, self.ultimo_enviado) = queue::accumulate(
             self.registro.uploaded,
             self.ultimo_enviado,
             leitura.uploaded,
@@ -150,27 +150,27 @@ impl Item {
         leitura
     }
 
-    fn situacao_fora(&self) -> Situacao {
+    fn situacao_fora(&self) -> Condition {
         if let Some(falha) = &self.falha {
-            return Situacao::ForaDoMotor(falha.to_string());
+            return Condition::NotInEngine(falha.to_string());
         }
         if self.registro.dir.is_some() {
             // Entre registrar e a librqbit aceitar, a conferência está por começar.
-            return Situacao::Conferindo;
+            return Condition::Checking;
         }
         match self.previa {
-            Some(_) => Situacao::SemEscolha,
-            None => Situacao::SemMetadados,
+            Some(_) => Condition::NoChoice,
+            None => Condition::NoMetadata,
         }
     }
 
-    pub fn fatos(&mut self) -> (Fatos, Leitura) {
+    pub fn fatos(&mut self) -> (Facts, Leitura) {
         let leitura = self.ler();
-        let fatos = Fatos {
+        let fatos = Facts {
             id: self.registro.id,
-            situacao: leitura.situacao.clone(),
-            concluido: leitura.concluido,
-            intencao: self.registro.intencao,
+            condition: leitura.condition.clone(),
+            complete: leitura.complete,
+            intent: self.registro.intent,
             uploaded: self.registro.uploaded,
             size: self.size,
         };
@@ -179,15 +179,15 @@ impl Item {
 
     pub fn resumir(&mut self, position: u32) -> Summary {
         let (fatos, leitura) = self.fatos();
-        if matches!(fatos.situacao, Situacao::Ativo | Situacao::Pausado) {
+        if matches!(fatos.condition, Condition::Active | Condition::Paused) {
             self.registro.completed_at = fatos
-                .concluido
+                .complete
                 .then(|| self.registro.completed_at.unwrap_or_else(agora));
         }
         let downloaded = leitura.downloaded.min(self.size);
         let falta = self.size - downloaded;
         let dir = self
-            .destino()
+            .destination()
             .or_else(|| self.registro.dir.clone())
             .or_else(|| Some(self.registro.adicao.as_ref()?.dir.clone()))
             .unwrap_or_default();
@@ -205,7 +205,7 @@ impl Item {
             up_rate: leitura.up_rate,
             eta: falta
                 .checked_div(leitura.down_rate)
-                .filter(|_| !leitura.concluido)
+                .filter(|_| !leitura.complete)
                 .map(Duration::from_secs),
             peers: leitura.peers,
             position,

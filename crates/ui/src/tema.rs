@@ -296,10 +296,10 @@ mod tests {
                 cores.verificando,
                 cores.error,
             ];
-            let mut peers = vec![(cores.sobre_turquesa, cores.turquesa, 4.5)];
+            let mut pairs = vec![(cores.sobre_turquesa, cores.turquesa, 4.5)];
             for fundo in fundos {
-                peers.extend(textos.map(|texto| (texto, fundo, 4.5)));
-                peers.push((cores.borda_controle, fundo, 3.0));
+                pairs.extend(textos.map(|texto| (texto, fundo, 4.5)));
+                pairs.push((cores.borda_controle, fundo, 3.0));
             }
             // A água precisa se separar do canal seco em qualquer estado.
             let aguas = [
@@ -309,8 +309,8 @@ mod tests {
                 cores.verificando,
                 cores.error,
             ];
-            peers.extend(aguas.map(|agua| (agua, cores.canal, 3.0)));
-            for (frente, fundo, minimo) in peers {
+            pairs.extend(aguas.map(|agua| (agua, cores.canal, 3.0)));
+            for (frente, fundo, minimo) in pairs {
                 let razao = contraste(frente, fundo);
                 assert!(
                     razao >= minimo,
