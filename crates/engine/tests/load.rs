@@ -1,7 +1,7 @@
 //! Carga: fila com 20 torrents, limite medido em 10 s e ratio depois de 20 pausas.
 //! São lentos e ficam fora da suíte rápida:
 //! `cargo test -p seedpace-engine --locked --test load -- --ignored --nocapture`
-#![allow(clippy::unwrap_used, clippy::expect_used, reason = "código de teste")]
+#![allow(clippy::unwrap_used, clippy::expect_used, reason = "test code")]
 
 mod support;
 
@@ -20,14 +20,14 @@ async fn update_config(engine: &Engine, change: impl FnOnce(&mut Config)) {
 }
 
 #[test]
-#[ignore = "lento"]
+#[ignore = "slow"]
 fn twenty_torrents_with_a_queue_of_2_never_exceed_2_and_all_complete() {
     with_network(|| async {
         let temp = temp_dir();
         let root = temp.path();
-        let (origin, destination) = (root.join("origem"), root.join("destino"));
+        let (origin, destination) = (root.join("origin"), root.join("destination"));
         std::fs::create_dir(&destination).unwrap();
-        let engine = open(&root.join("estado")).await;
+        let engine = open(&root.join("state")).await;
         update_config(&engine, |config| config.max_downloading = 2).await;
         let mut torrents = Vec::new();
         for n in 0..20 {
@@ -46,12 +46,9 @@ fn twenty_torrents_with_a_queue_of_2_never_exceed_2_and_all_complete() {
         assert_eq!(states[..2], [State::Downloading; 2], "{states:?}");
         assert_eq!(states[2..], [State::Queued; 18], "{states:?}");
 
-        let seeder = Engine::open(
-            &root.join("semeador"),
-            Some(Network::local_only(SEEDER_PORT)),
-        )
-        .await
-        .unwrap();
+        let seeder = Engine::open(&root.join("seeder"), Some(Network::local_only(SEEDER_PORT)))
+            .await
+            .unwrap();
         for torrent in &torrents {
             let id = seeder
                 .preview(Source::File(torrent.clone()))
@@ -78,14 +75,18 @@ fn twenty_torrents_with_a_queue_of_2_never_exceed_2_and_all_complete() {
                 break;
             }
             let changed = tokio::time::timeout(DEADLINE, snapshots.changed()).await;
-            assert!(changed.is_ok(), "a fila parou: {:#?}", snapshot.torrents);
+            assert!(
+                changed.is_ok(),
+                "the queue stalled: {:#?}",
+                snapshot.torrents
+            );
             assert!(start.elapsed() < 3 * DEADLINE);
         }
         println!(
-            "20 torrents, fila de 2: {:?}, pico de {peak} baixando",
+            "20 torrents, queue of 2: {:?}, peak of {peak} downloading",
             start.elapsed()
         );
-        assert!(peak <= 2, "{peak} baixando ao mesmo tempo");
+        assert!(peak <= 2, "{peak} downloading at the same time");
         assert_eq!(hashes(&destination), hashes(&origin));
         seeder.close().await.unwrap();
     });
@@ -100,17 +101,16 @@ async fn measure(counter: impl Fn() -> u64) -> u64 {
 }
 
 #[test]
-#[ignore = "lento"]
+#[ignore = "slow"]
 fn limit_of_1_mib_measured_for_10_s_down_and_up() {
     with_network(|| async {
         let scene = scenario_with(14 << 20).await;
         let root = scene.destination.parent().unwrap();
         let (engine, id) = (&scene.engine, scene.preview.id);
-        let seeder =
-            start_seeder(&root.join("semeador"), &scene.torrent, &root.join("origem")).await;
+        let seeder = start_seeder(&root.join("seeder"), &scene.torrent, &root.join("origin")).await;
         update_config(engine, |config| config.down_limit = Some(MIB as u32)).await;
         engine.add(id, to_dir(&scene.destination)).await.unwrap();
-        wait_for(engine, id, "baixar", |r| {
+        wait_for(engine, id, "downloading", |r| {
             r.torrents[0].state == State::Downloading && r.torrents[0].downloaded > 0
         })
         .await;
@@ -122,31 +122,31 @@ fn limit_of_1_mib_measured_for_10_s_down_and_up() {
         assert_eq!(
             summary(engine, id).state,
             State::Downloading,
-            "acabou antes da medida"
+            "finished before the measurement"
         );
 
         println!(
-            "limite de 1 MiB/s em 10 s: descida {}, subida {}",
+            "limit of 1 MiB/s for 10 s: down {}, up {}",
             format::rate(down_rate),
             format::rate(up_rate)
         );
         let accepted = MIB / 2..=MIB * 12 / 10;
-        assert!(accepted.contains(&down_rate), "descida: {down_rate} B/s");
-        assert!(accepted.contains(&up_rate), "subida: {up_rate} B/s");
+        assert!(accepted.contains(&down_rate), "down: {down_rate} B/s");
+        assert!(accepted.contains(&up_rate), "up: {up_rate} B/s");
         seeder.close().await.unwrap();
     });
 }
 
 #[test]
-#[ignore = "lento"]
+#[ignore = "slow"]
 fn ratio_never_drops_over_20_pauses_and_reopens_the_same() {
     const PAUSES: u64 = 20;
     with_network(|| async {
         let scene = scenario_with(20 << 20).await;
         let root = scene.destination.parent().unwrap();
         let (client, id) = (&scene.engine, scene.preview.id);
-        let state = root.join("semeador");
-        let seeder = start_seeder(&state, &scene.torrent, &root.join("origem")).await;
+        let state = root.join("seeder");
+        let seeder = start_seeder(&state, &scene.torrent, &root.join("origin")).await;
         // Devagar, para o download não acabar no meio das pausas.
         update_config(client, |config| config.down_limit = Some(MIB as u32)).await;
         client.add(id, to_dir(&scene.destination)).await.unwrap();
@@ -155,19 +155,22 @@ fn ratio_never_drops_over_20_pauses_and_reopens_the_same() {
         let mut uploaded = 0;
         for pause in 0..PAUSES {
             // Cada volta envia mais um tanto: pausa sem nada enviado não provaria a soma.
-            wait_for(&seeder, id, &format!("enviar na volta {pause}"), |r| {
+            wait_for(&seeder, id, &format!("uploading in round {pause}"), |r| {
                 r.torrents[0].uploaded >= uploaded + 256 * 1024
             })
             .await;
             let before = summary(&seeder, id).uploaded;
             seeder.pause(id).await.unwrap();
             let stopped = summary(&seeder, id).uploaded;
-            assert!(stopped >= before, "pausa {pause}: {before} virou {stopped}");
+            assert!(
+                stopped >= before,
+                "pause {pause}: {before} became {stopped}"
+            );
             seeder.resume(id).await.unwrap();
             uploaded = summary(&seeder, id).uploaded;
             assert!(
                 uploaded >= stopped,
-                "retomada {pause}: {stopped} virou {uploaded}"
+                "resume {pause}: {stopped} became {uploaded}"
             );
         }
         client.pause(id).await.unwrap();
@@ -178,11 +181,11 @@ fn ratio_never_drops_over_20_pauses_and_reopens_the_same() {
         // O que sai entre a leitura e a pausa não conta: alguns blocos de 16 KiB por vez.
         assert!(
             last.uploaded + PAUSES * 256 * 1024 >= received,
-            "enviado {} e o outro recebeu {received}",
+            "uploaded {} and the other side received {received}",
             last.uploaded
         );
         println!(
-            "{PAUSES} pausas em {:?}: enviado {}, recebido pelo outro {received}, ratio {}",
+            "{PAUSES} pauses in {:?}: uploaded {}, received by the other side {received}, ratio {}",
             start.elapsed(),
             last.uploaded,
             format::ratio(last.uploaded, last.size)

@@ -1,5 +1,5 @@
 //! O binário com os limites que o sistema impõe.
-#![allow(clippy::unwrap_used, reason = "código de teste")]
+#![allow(clippy::unwrap_used, reason = "test code")]
 #![cfg(unix)]
 
 #[path = "../../engine/tests/support/mod.rs"]
@@ -15,22 +15,22 @@ fn torrent_of_600_files_completes_with_a_limit_of_256_open() {
     with_network(|| async {
         let temp = temp_dir();
         let root = temp.path();
-        let origin = root.join("origem/fotos-da-serra");
+        let origin = root.join("origin/fotos-da-serra");
         std::fs::create_dir_all(&origin).unwrap();
         for n in 0..600 {
             std::fs::write(origin.join(format!("{n:03}.raw")), content(n, 2000)).unwrap();
         }
-        let torrent = root.join("muitos.torrent");
+        let torrent = root.join("many.torrent");
         make_torrent(&origin, &torrent).await;
-        let destination = root.join("destino");
+        let destination = root.join("destination");
         std::fs::create_dir(&destination).unwrap();
-        let seeder = start_seeder(&root.join("semeador"), &torrent, &root.join("origem")).await;
+        let seeder = start_seeder(&root.join("seeder"), &torrent, &root.join("origin")).await;
 
         let mut process = Command::new("sh")
             .args(["-c", "ulimit -S -n 256 && exec \"$0\" \"$@\""])
             .arg(env!("CARGO_BIN_EXE_seedpace"))
             .arg("--state")
-            .arg(root.join("estado"))
+            .arg(root.join("state"))
             .args(["--local-only", &CLIENT_PORT.to_string(), "download"])
             .arg(&torrent)
             .arg("--dir")

@@ -1,5 +1,5 @@
 //! Magnet: a busca sobrevive a fechar, não depende de quem pediu e pode ser cancelada.
-#![allow(clippy::unwrap_used, reason = "código de teste")]
+#![allow(clippy::unwrap_used, reason = "test code")]
 
 mod support;
 
@@ -30,11 +30,13 @@ fn without_a_request_the_fetch_survives_reopening_and_waits_for_the_choice() {
         let engine = open(&scene.state).await;
         assert_eq!(summary(&engine, id).state, State::FetchingMetadata);
         assert!(engine.preview(Source::Pending(id)).await.is_err());
-        let seeder =
-            start_seeder(&root.join("semeador"), &scene.torrent, &root.join("origem")).await;
+        let seeder = start_seeder(&root.join("seeder"), &scene.torrent, &root.join("origin")).await;
         wait_for_state(&engine, id, State::Stopped).await;
         assert!(summary(&engine, id).awaiting_choice);
-        assert!(engine.resume(id).await.is_err(), "falta escolher a pasta");
+        assert!(
+            engine.resume(id).await.is_err(),
+            "the folder is still to be chosen"
+        );
         engine.close().await.unwrap();
 
         let engine = open(&scene.state).await;
@@ -59,8 +61,7 @@ fn preview_returns_the_list_while_the_dialog_is_open() {
     with_network(|| async {
         let scene = scenario().await;
         let root = scene.destination.parent().unwrap();
-        let seeder =
-            start_seeder(&root.join("semeador"), &scene.torrent, &root.join("origem")).await;
+        let seeder = start_seeder(&root.join("seeder"), &scene.torrent, &root.join("origin")).await;
         let preview = scene
             .engine
             .preview(Source::Magnet(magnet(scene.preview.id)))
@@ -89,8 +90,7 @@ fn saved_request_downloads_by_itself_after_reopening() {
         scene.engine.close().await.unwrap();
 
         let engine = open(&scene.state).await;
-        let seeder =
-            start_seeder(&root.join("semeador"), &scene.torrent, &root.join("origem")).await;
+        let seeder = start_seeder(&root.join("seeder"), &scene.torrent, &root.join("origin")).await;
         wait_for_state(&engine, id, State::Seeding).await;
         let selected = &scene.preview.files[1];
         assert_eq!(summary(&engine, id).size, selected.size);
@@ -119,8 +119,7 @@ fn saved_request_rejected_by_the_destination_fails_and_accepts_another_dir() {
         )
         .unwrap();
         let before = hashes(&scene.destination);
-        let seeder =
-            start_seeder(&root.join("semeador"), &scene.torrent, &root.join("origem")).await;
+        let seeder = start_seeder(&root.join("seeder"), &scene.torrent, &root.join("origin")).await;
 
         let request = scene
             .engine
@@ -136,7 +135,7 @@ fn saved_request_rejected_by_the_destination_fails_and_accepts_another_dir() {
         assert!(scene.engine.resume(id).await.is_err());
         assert_eq!(hashes(&scene.destination), before);
 
-        let other = root.join("outra");
+        let other = root.join("another");
         std::fs::create_dir(&other).unwrap();
         scene.engine.add(id, to_dir(&other)).await.unwrap();
         wait_for_state(&scene.engine, id, State::Seeding).await;
@@ -153,13 +152,13 @@ fn magnet_rejected_for_an_owned_destination_stays_rejected_after_reopening() {
         let mut scene = scenario().await;
         let root = scene.destination.parent().unwrap().to_owned();
         let final_dir = scene.destination.join("fotos-da-serra");
-        let other_origin = root.join("outra-origem/fotos-da-serra");
+        let other_origin = root.join("another-origin/fotos-da-serra");
         for (index, file) in scene.preview.files.iter().enumerate() {
             let path = other_origin.join(&file.path);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, content(90 + index as u64, 150_000)).unwrap();
         }
-        let other = root.join("outro.torrent");
+        let other = root.join("other.torrent");
         make_torrent(&other_origin, &other).await;
         let parsed = scene.engine.preview(Source::File(other.clone())).await;
         let intruder = magnet(parsed.unwrap().id);
@@ -171,7 +170,7 @@ fn magnet_rejected_for_an_owned_destination_stays_rejected_after_reopening() {
         copy_dir(&scene.origin, &final_dir);
         scene.engine.add(id, add_options).await.unwrap();
         wait_for_state(&scene.engine, id, State::Seeding).await;
-        let seeder = start_seeder(&root.join("semeador"), &other, &root.join("outra-origem")).await;
+        let seeder = start_seeder(&root.join("seeder"), &other, &root.join("another-origin")).await;
         wait_for_state(&scene.engine, intruder, State::Failed).await;
         let reason = summary(&scene.engine, intruder).error;
         assert!(reason.as_ref().unwrap().contains(&id.to_string()));
@@ -192,7 +191,7 @@ fn magnet_rejected_for_an_owned_destination_stays_rejected_after_reopening() {
                 assert_eq!(
                     summary(&scene.engine, intruder).error,
                     reason,
-                    "aponta o arquivo"
+                    "names the file"
                 );
             }
             assert!(scene.engine.resume(intruder).await.is_err());
@@ -229,7 +228,7 @@ fn magnet_with_no_way_to_find_peers_or_with_a_bad_dir_is_rejected_at_once() {
         let no_tracker = format!("magnet:?xt=urn:btih:{}", scene.preview.id);
         let error = scene.engine.preview(Source::Magnet(no_tracker)).await;
         assert!(matches!(error, Err(Error::Engine(_))), "{error:?}");
-        let missing = to_dir(&scene.destination.join("sumida"));
+        let missing = to_dir(&scene.destination.join("missing"));
         let error = scene
             .engine
             .add_magnet(magnet(scene.preview.id), missing)

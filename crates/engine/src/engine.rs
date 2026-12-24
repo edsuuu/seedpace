@@ -487,7 +487,7 @@ impl Inner {
                 Action::PauseForTarget(id) => self.stop(id, Intent::PausedByTarget).await,
             };
             if let Err(error) = result {
-                tracing::warn!(?action, %error, "a fila não conseguiu agir");
+                tracing::warn!(?action, %error, "queue action failed");
             }
         }
         self.save_or_warn();
@@ -549,7 +549,7 @@ impl Inner {
 
     fn save_or_warn(&self) {
         if let Err(error) = self.save() {
-            tracing::error!(%error, "o estado não foi gravado; nova tentativa em 30 s");
+            tracing::error!(%error, "state was not saved; retrying in 30 s");
         }
     }
 
@@ -782,7 +782,7 @@ impl Inner {
     /// Para quem não pode falhar por causa disto.
     fn delete_piece_map(&self, id: Id) {
         if let Err(error) = lock(&self.store).delete_piece_map(id) {
-            tracing::error!(%id, %error, "o mapa de pedaços ficou; use \"Verificar de novo\"");
+            tracing::error!(%id, %error, "piece map could not be deleted; use \"Verificar de novo\"");
         }
     }
 
@@ -858,7 +858,7 @@ impl Inner {
         }
         for id in ids {
             if let Err(error) = self.restore(id).await {
-                tracing::warn!(%id, %error, "o torrent abriu com erro");
+                tracing::warn!(%id, %error, "torrent opened with an error");
             }
         }
     }
@@ -979,7 +979,7 @@ impl Inner {
             }
         };
         if let Err(error) = handled.and_then(|()| self.save()) {
-            tracing::warn!(%id, %error, "o magnet trouxe os metadados e parou com erro");
+            tracing::warn!(%id, %error, "magnet fetched its metadata and stopped with an error");
         }
         self.publish();
     }
@@ -1038,7 +1038,7 @@ impl Inner {
         match self.confirm_on_disk().await {
             Ok(()) => self.save_with_mark(false)?,
             Err(error) => {
-                tracing::warn!(%error, "o disco não confirmou os arquivos; a próxima abertura confere tudo");
+                tracing::warn!(%error, "disk did not confirm the files; the next start checks everything");
             }
         }
         // As tarefas canceladas ainda seguram o `Inner` por um instante: soltar aqui deixa reabrir já.
@@ -1062,7 +1062,7 @@ impl Inner {
             for (id, paths, failed) in torrents {
                 let result = destination::sync_files(&paths, opened_at);
                 if let Err(error) = &result {
-                    tracing::warn!(%id, %error, "o disco não confirmou os arquivos do torrent");
+                    tracing::warn!(%id, %error, "disk did not confirm the files of the torrent");
                 }
                 if failed || result.is_err() {
                     ids.push(id);
@@ -1088,7 +1088,7 @@ fn adopt(state_dir: &Path, store: &Store, torrents: &mut Vec<Record>) {
         let preview = match store.torrent(saved.id) {
             Ok(torrent) => torrent.preview,
             Err(error) => {
-                tracing::error!(id = %saved.id, %error, "torrent da librqbit ficou fora da lista");
+                tracing::error!(id = %saved.id, %error, "librqbit torrent left out of the list");
                 continue;
             }
         };
@@ -1097,10 +1097,10 @@ fn adopt(state_dir: &Path, store: &Store, torrents: &mut Vec<Record>) {
             None => &saved.destination,
         };
         if path::destination(dir, &preview) != saved.destination {
-            tracing::error!(id = %saved.id, "torrent da librqbit em pasta de outro nome ficou fora da lista");
+            tracing::error!(id = %saved.id, "librqbit torrent in a folder with another name left out of the list");
             continue;
         }
-        tracing::warn!(id = %saved.id, "torrent recuperado da lista da librqbit, parado");
+        tracing::warn!(id = %saved.id, "torrent recovered from the librqbit list, stopped");
         let mut record = Item::new(saved.id, preview.name).record;
         record.dir = Some(dir.to_owned());
         record.files = saved.files;

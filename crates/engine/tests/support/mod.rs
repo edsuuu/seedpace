@@ -1,6 +1,6 @@
 //! Apoio dos testes e da demonstração: tracker HTTP, arquivos gerados e a trava das portas 4250 a 4259.
-#![allow(dead_code, reason = "cada teste e o exemplo usam uma parte")]
-#![allow(clippy::unwrap_used, clippy::expect_used, reason = "código de teste")]
+#![allow(dead_code, reason = "each test and the example use a part")]
+#![allow(clippy::unwrap_used, clippy::expect_used, reason = "test code")]
 
 use std::{
     collections::HashMap,
@@ -45,7 +45,7 @@ impl Tracker {
             match TcpListener::bind(("127.0.0.1", TRACKER_PORT)) {
                 Ok(listener) => break listener,
                 Err(error) if start.elapsed() > 5 * DEADLINE => {
-                    panic!("porta {TRACKER_PORT}: {error}")
+                    panic!("port {TRACKER_PORT}: {error}")
                 }
                 Err(_) => std::thread::sleep(Duration::from_millis(100)),
             }
@@ -121,9 +121,9 @@ fn serve(listener: &TcpListener, stop: &AtomicBool) {
     }
 }
 
-/// Tracker em 4259 que ataca quem pergunta: `/gigante` manda 256 MiB, `/lixo` manda 1 MiB de listas sem fim,
-/// `/enxame` manda a cada pedido 170 mil endereços que ninguém viu, `/pressa` pede para ser chamado de novo
-/// já, `/desvio` manda procurar o tracker em `[::1]`, `/vizinho` entrega um par desta máquina e um de fora,
+/// Tracker em 4259 que ataca quem pergunta: `/huge` manda 256 MiB, `/junk` manda 1 MiB de listas sem fim,
+/// `/swarm` manda a cada pedido 170 mil endereços que ninguém viu, `/haste` pede para ser chamado de novo
+/// já, `/redirect` manda procurar o tracker em `[::1]`, `/neighbor` entrega um par desta máquina e um de fora,
 /// e o resto pinga bytes sem nunca terminar.
 /// Só existe com o [`Tracker`] no ar, que é a trava das portas.
 pub struct HostileTracker {
@@ -218,10 +218,10 @@ fn attack(
         std::thread::sleep(Duration::from_millis(20));
     }
     let start = Instant::now();
-    let huge = request.starts_with(b"GET /gigante");
-    if request.starts_with(b"GET /desvio") {
+    let huge = request.starts_with(b"GET /huge");
+    if request.starts_with(b"GET /redirect") {
         let redirect = format!(
-            "HTTP/1.1 302 Found\r\nLocation: http://[::1]:{OUTSIDE_PORT}/desvio\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            "HTTP/1.1 302 Found\r\nLocation: http://[::1]:{OUTSIDE_PORT}/redirect\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
         );
         connection.write_all(redirect.as_bytes()).ok();
         return Attack {
@@ -230,14 +230,14 @@ fn attack(
             lasted: start.elapsed(),
         };
     }
-    let whole = if request.starts_with(b"GET /lixo") {
+    let whole = if request.starts_with(b"GET /junk") {
         Some(vec![b'l'; (1 << 20) - 1])
-    } else if request.starts_with(b"GET /pressa") {
+    } else if request.starts_with(b"GET /haste") {
         Some(b"d8:intervali0e5:peers0:e".to_vec())
-    } else if request.starts_with(b"GET /vizinho") {
+    } else if request.starts_with(b"GET /neighbor") {
         // 192.0.2.0/24 é reservada para documentação: não é de ninguém.
         Some(b"d8:intervali1e5:peers12:\xc0\x00\x02\x01\x00\x09\x7f\x00\x00\x01\x00\x09e".to_vec())
-    } else if request.starts_with(b"GET /enxame") {
+    } else if request.starts_with(b"GET /swarm") {
         Some(swarm(turn.fetch_add(1, Ordering::Relaxed)))
     } else {
         None
@@ -385,7 +385,7 @@ pub async fn start_seeder(state: &Path, torrent: &Path, dir: &Path) -> Engine {
         ..Default::default()
     };
     engine.add(id, add_options).await.unwrap();
-    wait_for(&engine, id, "semear", |snapshot| {
+    wait_for(&engine, id, "seeding", |snapshot| {
         snapshot
             .torrents
             .iter()
@@ -402,7 +402,7 @@ pub async fn wait_for(engine: &Engine, id: Id, what: &str, condition: impl Fn(&S
         tokio::time::timeout(DEADLINE, snapshots.wait_for(|snapshot| condition(snapshot))).await;
     if arrived.is_err() {
         panic!(
-            "{id} não chegou a {what}: {:#?}",
+            "{id} did not reach {what}: {:#?}",
             engine.snapshot().torrents
         );
     }
@@ -426,12 +426,12 @@ pub async fn scenario() -> Scenario {
 pub async fn scenario_with(bytes_per_file: usize) -> Scenario {
     let temp = temp_dir();
     let root = temp.path();
-    let origin = generate_files(&root.join("origem"), "fotos-da-serra", bytes_per_file);
+    let origin = generate_files(&root.join("origin"), "fotos-da-serra", bytes_per_file);
     let torrent = root.join("fotos.torrent");
     make_torrent(&origin, &torrent).await;
-    let destination = root.join("destino");
+    let destination = root.join("destination");
     std::fs::create_dir(&destination).unwrap();
-    let state = root.join("estado");
+    let state = root.join("state");
     let engine = open(&state).await;
     let preview = engine.preview(Source::File(torrent.clone())).await.unwrap();
     Scenario {
@@ -487,11 +487,11 @@ pub fn summary(engine: &Engine, id: Id) -> Summary {
 
 /// Semeia só uma parte: falta um dos três arquivos. Devolve quantos bytes ele tem para dar.
 pub async fn start_partial_seeder(root: &Path, torrent: &Path, origin: &Path) -> (Engine, u64) {
-    let dir = root.join("parte");
+    let dir = root.join("part");
     copy_dir(origin, &dir.join(origin.file_name().unwrap()));
     std::fs::remove_file(dir.join("fotos-da-serra/trilha.raw")).unwrap();
     let network = Some(Network::local_only(SEEDER_PORT));
-    let engine = Engine::open(&root.join("estado-da-parte"), network)
+    let engine = Engine::open(&root.join("part-state"), network)
         .await
         .unwrap();
     let preview = engine

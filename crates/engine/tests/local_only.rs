@@ -1,6 +1,6 @@
 //! `--so-local` só fala com 127.0.0.1, mesmo que o `.torrent` ou o magnet citem outro lugar.
 //! `[::1]` faz o papel de "fora": não é 127.0.0.1 e não sai desta máquina.
-#![allow(clippy::unwrap_used, clippy::expect_used, reason = "código de teste")]
+#![allow(clippy::unwrap_used, clippy::expect_used, reason = "test code")]
 
 mod support;
 
@@ -25,7 +25,7 @@ async fn wait_for_trackers(hostile: &HostileTracker, near: &UdpSocket, requests:
     };
     tokio::time::timeout(DEADLINE, wait)
         .await
-        .expect("os trackers de 127.0.0.1 não foram chamados");
+        .expect("the trackers on 127.0.0.1 were not called");
     tokio::time::sleep(Duration::from_secs(2)).await;
 }
 
@@ -39,9 +39,9 @@ fn tracker_outside_127_0_0_1_is_not_called() {
         outside_udp.set_nonblocking(true).unwrap();
         near.set_nonblocking(true).unwrap();
         let nothing_left = |case: &str| {
-            assert!(outside.accept().is_err(), "{case}: HTTP saiu de 127.0.0.1");
+            assert!(outside.accept().is_err(), "{case}: HTTP left 127.0.0.1");
             let received = outside_udp.recv_from(&mut [0; 64]);
-            assert!(received.is_err(), "{case}: UDP saiu de 127.0.0.1");
+            assert!(received.is_err(), "{case}: UDP left 127.0.0.1");
         };
 
         let hostile = HostileTracker::start();
@@ -53,12 +53,12 @@ fn tracker_outside_127_0_0_1_is_not_called() {
             format!("udp://[::1]:{OUTSIDE_PORT}/announce"),
             format!("udp://localhost:{OUTSIDE_PORT}/announce"),
             format!("udp://127.0.0.1:{OUTSIDE_PORT}/announce"),
-            HostileTracker::url("desvio"),
+            HostileTracker::url("redirect"),
         ];
         let bytes = seedpace_engine::create(&scene.origin, trackers, Some(PIECE))
             .await
             .unwrap();
-        let torrent = root.join("de-fora.torrent");
+        let torrent = root.join("from-outside.torrent");
         std::fs::write(&torrent, bytes).unwrap();
         let id = scene
             .engine

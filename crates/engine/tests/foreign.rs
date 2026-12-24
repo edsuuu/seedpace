@@ -1,6 +1,6 @@
 //! O que é da pessoa não muda: nomes iguais, maiúsculas trocadas, links simbólicos e dois torrents
 //! com o mesmo `README.txt`.
-#![allow(clippy::unwrap_used, reason = "código de teste")]
+#![allow(clippy::unwrap_used, reason = "test code")]
 
 mod support;
 
@@ -26,8 +26,7 @@ fn users_files_with_swapped_case_are_unchanged() {
         std::fs::write(dir.join("TRILHA.RAW"), "da pessoa").unwrap();
         std::fs::write(dir.join("DIA 2/Mirante.RAW"), "também").unwrap();
         let before = hashes(&scene.destination);
-        let seeder =
-            start_seeder(&root.join("semeador"), &scene.torrent, &root.join("origem")).await;
+        let seeder = start_seeder(&root.join("seeder"), &scene.torrent, &root.join("origin")).await;
 
         let result = scene
             .engine
@@ -57,8 +56,8 @@ fn torrent_dir_that_links_to_a_users_dir_changes_nothing() {
     with_network(|| async {
         let scene = scenario().await;
         let root = scene.destination.parent().unwrap();
-        let outside = root.join("documentos");
-        let inside = scene.destination.join("documentos");
+        let outside = root.join("documents");
+        let inside = scene.destination.join("documents");
         for dir in [&outside, &inside] {
             std::fs::create_dir(dir).unwrap();
             std::fs::write(dir.join("trilha.raw"), "da pessoa").unwrap();
@@ -101,12 +100,11 @@ fn link_to_another_torrents_dir_is_rejected_even_with_confirmation() {
         let scene = scenario().await;
         let root = scene.destination.parent().unwrap();
         // Mesmos nomes de arquivo e mesmos tamanhos, outro conteúdo e outro nome de torrent.
-        let other = generate_files(&root.join("outra"), "copia", 100_000);
+        let other = generate_files(&root.join("another"), "copy", 100_000);
         std::fs::write(other.join("trilha.raw"), content(9, 102_000)).unwrap();
-        let torrent = root.join("copia.torrent");
+        let torrent = root.join("copy.torrent");
         make_torrent(&other, &torrent).await;
-        let seeder =
-            start_seeder(&root.join("semeador"), &scene.torrent, &root.join("origem")).await;
+        let seeder = start_seeder(&root.join("seeder"), &scene.torrent, &root.join("origin")).await;
         scene
             .engine
             .add(scene.preview.id, to_dir(&scene.destination))
@@ -115,7 +113,7 @@ fn link_to_another_torrents_dir_is_rejected_even_with_confirmation() {
         wait_for_state(&scene.engine, scene.preview.id, State::Seeding).await;
         let first = scene.destination.join("fotos-da-serra");
         let before = hashes(&first);
-        std::os::unix::fs::symlink(&first, scene.destination.join("copia")).unwrap();
+        std::os::unix::fs::symlink(&first, scene.destination.join("copy")).unwrap();
         let id = read(&scene.engine, &torrent).await;
 
         let error = scene.engine.add(id, confirming(&scene.destination)).await;
@@ -148,15 +146,15 @@ fn two_torrents_with_a_readme_do_not_overwrite_each_other_or_the_users() {
     with_network(|| async {
         let temp = temp_dir();
         let root = temp.path();
-        let destination = root.join("destino");
+        let destination = root.join("destination");
         std::fs::create_dir(&destination).unwrap();
         let users_file = destination.join("README.txt");
         std::fs::write(&users_file, "da pessoa").unwrap();
         let before = sha256(&users_file);
-        let engine = open(&root.join("estado")).await;
+        let engine = open(&root.join("state")).await;
 
         // Cada um com a sua subpasta.
-        for (name, seed) in [("disco", 1), ("fotos", 2)] {
+        for (name, seed) in [("disc", 1), ("fotos", 2)] {
             let (torrent, _) = readme(root, name, seed, false).await;
             let id = read(&engine, &torrent).await;
             engine.add(id, to_dir(&destination)).await.unwrap();
@@ -164,8 +162,8 @@ fn two_torrents_with_a_readme_do_not_overwrite_each_other_or_the_users() {
         assert_eq!(engine.snapshot().torrents.len(), 2);
 
         // Soltos, os dois iriam para o `README.txt` que já é da pessoa.
-        let (one, _) = readme(root, "um", 3, true).await;
-        let (other, _) = readme(root, "outro", 4, true).await;
+        let (one, _) = readme(root, "one", 3, true).await;
+        let (other, _) = readme(root, "other", 4, true).await;
         let (one, other) = (read(&engine, &one).await, read(&engine, &other).await);
         let error = engine.add(one, to_dir(&destination)).await;
         assert!(
@@ -175,7 +173,7 @@ fn two_torrents_with_a_readme_do_not_overwrite_each_other_or_the_users() {
         assert_eq!(sha256(&users_file), before);
 
         // Sem o arquivo da pessoa, o primeiro entra e o segundo é recusado, com ou sem confirmação.
-        let free = root.join("livre");
+        let free = root.join("free");
         std::fs::create_dir(&free).unwrap();
         engine.add(one, to_dir(&free)).await.unwrap();
         for add_options in [to_dir(&free), confirming(&free)] {

@@ -1,5 +1,5 @@
 //! Cada comando pelo binário: saída, código de retorno e o que fica no disco.
-#![allow(clippy::unwrap_used, reason = "código de teste")]
+#![allow(clippy::unwrap_used, reason = "test code")]
 #![cfg(unix)]
 
 mod common;
@@ -29,13 +29,13 @@ impl Scene {
     async fn new(name: &str, bytes_per_file: usize) -> Self {
         let temp = temp_dir();
         let root = temp.path();
-        let origin = generate_files(&root.join("origem"), name, bytes_per_file);
+        let origin = generate_files(&root.join("origin"), name, bytes_per_file);
         let torrent = root.join(format!("{name}.torrent"));
         make_torrent(&origin, &torrent).await;
-        let destination = root.join("destino");
+        let destination = root.join("destination");
         std::fs::create_dir(&destination).unwrap();
         Self {
-            state: root.join("estado"),
+            state: root.join("state"),
             temp,
             torrent,
             origin,
@@ -71,7 +71,7 @@ fn files_and_list_neither_open_the_engine_nor_change_anything() {
         let output = succeed(&scene.state, &["files", text(&scene.torrent)]);
         assert!(output.contains("mirante.raw"), "{output}");
         assert_eq!(scene.preview(&scene.torrent).files.len(), 3);
-        assert!(!scene.state.exists(), "nada foi criado");
+        assert!(!scene.state.exists(), "nothing was created");
     });
 }
 
@@ -100,7 +100,7 @@ fn changes_are_saved_and_the_second_instance_exits_with_3() {
             let error = rejected(state, &[command, "ffffffffffff"]);
             assert!(error.contains("ffffffffffff"), "{error}");
         }
-        assert!(rejected(state, &["queue", "nao-e-hash", "1"]).contains("nao-e-hash"));
+        assert!(rejected(state, &["queue", "not-a-hash", "1"]).contains("not-a-hash"));
         assert!(rejected(state, &["pause", ""]).contains("lista"));
         assert_eq!(
             seedpace(state, &["queue", prefix, "0"]).status.code(),
@@ -124,7 +124,9 @@ fn changes_are_saved_and_the_second_instance_exits_with_3() {
         assert_eq!(scene.list().config.down_limit, Some(2 << 20));
         assert!(rejected(state, &["limit", "--down", "1K"]).contains("16 KiB"));
         assert_eq!(
-            seedpace(state, &["limit", "--down", "muito"]).status.code(),
+            seedpace(state, &["limit", "--down", "plenty"])
+                .status
+                .code(),
             Some(2)
         );
 
@@ -132,14 +134,18 @@ fn changes_are_saved_and_the_second_instance_exits_with_3() {
         assert_eq!(scene.list().torrents.len(), 1);
         assert!(
             scene.destination.join("fotos-da-serra").exists(),
-            "sem apagar, fica"
+            "kept unless deletion is asked for"
         );
 
         let running = Running::start(state, &["run"]);
         running.next_snapshot();
         let output = seedpace(state, &["pause", &two.id.to_string()]);
         assert_eq!(output.status.code(), Some(3), "{output:?}");
-        assert_eq!(scene.list().torrents.len(), 1, "lista não disputa a trava");
+        assert_eq!(
+            scene.list().torrents.len(),
+            1,
+            "list does not compete for the lock"
+        );
         running.interrupt();
     });
 }
@@ -166,9 +172,9 @@ fn foreign_file_is_used_only_with_confirmation() {
 
         // O magnet é aceito na hora, e a recusa chega junto com os metadados.
         let seeder = start_seeder(
-            &scene.root().join("semeador"),
+            &scene.root().join("seeder"),
             &scene.torrent,
-            &scene.root().join("origem"),
+            &scene.root().join("origin"),
         )
         .await;
         let id = scene.preview(&scene.torrent).id;
@@ -211,7 +217,7 @@ fn removing_with_delete_takes_only_the_torrents_files_and_reports_what_stayed() 
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::copy(scene.origin.join("trilha.raw"), dir.join("trilha.raw")).unwrap();
         std::fs::write(dir.join("notas.txt"), b"notas").unwrap();
-        std::fs::write(scene.destination.join("outro.txt"), b"outro").unwrap();
+        std::fs::write(scene.destination.join("outro.txt"), b"other").unwrap();
         let staying = [
             dir.join("trilha.raw"),
             dir.join("notas.txt"),
@@ -220,9 +226,9 @@ fn removing_with_delete_takes_only_the_torrents_files_and_reports_what_stayed() 
         let before = staying.each_ref().map(|file| sha256(file));
 
         let seeder = start_seeder(
-            &scene.root().join("semeador"),
+            &scene.root().join("seeder"),
             &scene.torrent,
-            &scene.root().join("origem"),
+            &scene.root().join("origin"),
         )
         .await;
         let preview = scene.preview(&scene.torrent);
@@ -275,7 +281,7 @@ fn until_ratio_stops_the_torrent_at_the_target() {
         running.wait_for_state(State::Seeding);
         // Quem baixa dele é outro motor, na porta do semeador: o enviado passa do tamanho.
         let other = seedpace_engine::Engine::open(
-            &scene.root().join("outro"),
+            &scene.root().join("other"),
             Some(seedpace_core::Network::local_only(SEEDER_PORT)),
         )
         .await
@@ -285,7 +291,7 @@ fn until_ratio_stops_the_torrent_at_the_target() {
             .await
             .unwrap()
             .id;
-        let copy = scene.root().join("copia");
+        let copy = scene.root().join("copy");
         std::fs::create_dir(&copy).unwrap();
         other.add(id, to_dir(&copy)).await.unwrap();
 

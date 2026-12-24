@@ -1,4 +1,4 @@
-#![allow(clippy::unwrap_used, reason = "código de teste")]
+#![allow(clippy::unwrap_used, reason = "test code")]
 
 mod support;
 
@@ -11,31 +11,31 @@ fn downloads_into_the_torrent_subdir_and_stays_listed_after_reopening() {
     with_network(|| async {
         let temp = temp_dir();
         let root = temp.path();
-        let origin = generate_files(&root.join("origem"), "fotos-da-serra", 1 << 20);
+        let origin = generate_files(&root.join("origin"), "fotos-da-serra", 1 << 20);
         let torrent = root.join("fotos.torrent");
         make_torrent(&origin, &torrent).await;
-        let seeder = start_seeder(&root.join("semeador"), &torrent, &root.join("origem")).await;
+        let seeder = start_seeder(&root.join("seeder"), &torrent, &root.join("origin")).await;
 
-        let (state, destination) = (root.join("estado"), root.join("destino"));
+        let (state, destination) = (root.join("state"), root.join("destination"));
         std::fs::create_dir(&destination).unwrap();
         let network = Some(Network::local_only(CLIENT_PORT));
         let client = Engine::open(&state, network).await.unwrap();
         let preview = client.preview(Source::File(torrent)).await.unwrap();
         assert!(
             hashes(&destination).is_empty(),
-            "a prévia não escreve no destino"
+            "the preview does not write to the destination"
         );
         client.add(preview.id, to_dir(&destination)).await.unwrap();
         client.add(preview.id, to_dir(&destination)).await.unwrap();
         let seeding = |snapshot: &seedpace_core::Snapshot| {
             snapshot.torrents.len() == 1 && snapshot.torrents[0].state == State::Seeding
         };
-        wait_for(&client, preview.id, "semeando", seeding).await;
+        wait_for(&client, preview.id, "seeding", seeding).await;
         assert_eq!(hashes(&destination.join("fotos-da-serra")), hashes(&origin));
         client.close().await.unwrap();
 
         let client = Engine::open(&state, network).await.unwrap();
-        wait_for(&client, preview.id, "semeando depois de reabrir", seeding).await;
+        wait_for(&client, preview.id, "seeding after reopening", seeding).await;
         assert_eq!(client.snapshot().torrents[0].downloaded, preview.total);
         client.close().await.unwrap();
         seeder.close().await.unwrap();
@@ -101,12 +101,12 @@ fn creates_torrent_whose_size_is_an_exact_multiple_of_the_piece() {
     with_network(|| async {
         let temp = temp_dir();
         let root = temp.path();
-        std::fs::create_dir(root.join("origem")).unwrap();
-        let iso = root.join("origem/distribuicao-exemplo.iso");
+        std::fs::create_dir(root.join("origin")).unwrap();
+        let iso = root.join("origin/distribuicao-exemplo.iso");
         std::fs::write(&iso, content(1, 3 * PIECE as usize)).unwrap();
         let torrent = root.join("iso.torrent");
         make_torrent(&iso, &torrent).await;
-        let seeder = start_seeder(&root.join("semeador"), &torrent, &root.join("origem")).await;
+        let seeder = start_seeder(&root.join("seeder"), &torrent, &root.join("origin")).await;
         let id = seeder.snapshot().torrents[0].id;
         assert_eq!(seeder.details(id).await.unwrap().piece_count, 3);
     });
@@ -141,7 +141,7 @@ fn unnamed_single_file_torrent_does_not_touch_the_users_file() {
         } = scenario().await;
         std::fs::write(destination.join("torrent-content"), vec![7; 300_000]).unwrap();
         let before = hashes(&destination);
-        let torrent = destination.parent().unwrap().join("sem-nome.torrent");
+        let torrent = destination.parent().unwrap().join("nameless.torrent");
         let bytes = b"d4:infod6:lengthi10e12:piece lengthi16384e6:pieces20:hhhhhhhhhhhhhhhhhhhhee";
         std::fs::write(&torrent, bytes).unwrap();
 
@@ -175,7 +175,7 @@ fn destination_of_another_listed_torrent_is_rejected() {
         let bytes = seedpace_engine::create(&origin, vec![], Some(PIECE / 2))
             .await
             .unwrap();
-        let torrent = destination.parent().unwrap().join("outro.torrent");
+        let torrent = destination.parent().unwrap().join("other.torrent");
         std::fs::write(&torrent, bytes).unwrap();
         let other = engine.preview(Source::File(torrent)).await.unwrap();
 
@@ -203,7 +203,7 @@ fn listed_torrent_with_another_dir_or_other_files_is_rejected() {
             preview,
             ..
         } = scenario().await;
-        let other = destination.parent().unwrap().join("outra");
+        let other = destination.parent().unwrap().join("another");
         std::fs::create_dir(&other).unwrap();
         let only = |indices: &[usize], dir| AddOptions {
             files: Some(indices.to_vec()),
@@ -268,7 +268,7 @@ fn symlink_leading_outside_the_dir_is_rejected() {
             preview,
             ..
         } = scenario().await;
-        let outside = destination.parent().unwrap().join("fora");
+        let outside = destination.parent().unwrap().join("outside");
         std::fs::create_dir(&outside).unwrap();
         std::os::unix::fs::symlink(&outside, destination.join("fotos-da-serra")).unwrap();
 
@@ -293,7 +293,7 @@ fn missing_dir_and_missing_index_are_rejected() {
             preview,
             ..
         } = scenario().await;
-        let missing = to_dir(&destination.join("sumida"));
+        let missing = to_dir(&destination.join("missing"));
         let bad_index = AddOptions {
             files: Some(vec![0, 9]),
             ..to_dir(&destination)
@@ -318,7 +318,7 @@ fn torrent_above_32_mib_is_rejected() {
             destination,
             ..
         } = scenario().await;
-        let big = destination.join("grande.torrent");
+        let big = destination.join("big.torrent");
         std::fs::File::create(&big)
             .unwrap()
             .set_len((32 << 20) + 1)
@@ -375,8 +375,7 @@ fn added_stopped_checks_and_stays_stopped_until_resumed() {
     with_network(|| async {
         let scene = scenario().await;
         let root = scene.destination.parent().unwrap();
-        let seeder =
-            start_seeder(&root.join("semeador"), &scene.torrent, &root.join("origem")).await;
+        let seeder = start_seeder(&root.join("seeder"), &scene.torrent, &root.join("origin")).await;
         let id = scene.preview.id;
         let add_options = AddOptions {
             stopped: true,
@@ -420,8 +419,7 @@ fn selecting_one_more_file_downloads_what_was_missing() {
     with_network(|| async {
         let scene = scenario().await;
         let root = scene.destination.parent().unwrap();
-        let seeder =
-            start_seeder(&root.join("semeador"), &scene.torrent, &root.join("origem")).await;
+        let seeder = start_seeder(&root.join("seeder"), &scene.torrent, &root.join("origin")).await;
         let (id, engine) = (scene.preview.id, &scene.engine);
         let add_options = AddOptions {
             files: Some(vec![0]),
@@ -434,7 +432,7 @@ fn selecting_one_more_file_downloads_what_was_missing() {
         assert!(engine.select_files(id, vec![]).await.is_err());
         assert!(engine.select_files(id, vec![0, 9]).await.is_err());
         engine.select_files(id, vec![0, 1, 2]).await.unwrap();
-        wait_for(engine, id, "tudo baixado", |snapshot| {
+        wait_for(engine, id, "everything downloaded", |snapshot| {
             snapshot.torrents[0].downloaded == scene.preview.total
                 && snapshot.torrents[0].state == State::Seeding
         })
@@ -489,8 +487,7 @@ fn removing_without_delete_leaves_the_files_and_with_delete_takes_the_empty_dir(
     with_network(|| async {
         let scene = scenario().await;
         let root = scene.destination.parent().unwrap();
-        let seeder =
-            start_seeder(&root.join("semeador"), &scene.torrent, &root.join("origem")).await;
+        let seeder = start_seeder(&root.join("seeder"), &scene.torrent, &root.join("origin")).await;
         let (id, engine) = (scene.preview.id, &scene.engine);
         engine.add(id, to_dir(&scene.destination)).await.unwrap();
         wait_for_state(engine, id, State::Seeding).await;
@@ -517,7 +514,7 @@ fn removing_with_delete_a_single_file_keeps_the_chosen_dir() {
     with_network(|| async {
         let scene = scenario().await;
         let single = scene.origin.join("trilha.raw");
-        let torrent = scene.destination.parent().unwrap().join("solto.torrent");
+        let torrent = scene.destination.parent().unwrap().join("loose.torrent");
         make_torrent(&single, &torrent).await;
         let id = scene
             .engine
@@ -600,7 +597,7 @@ fn removing_with_delete_does_not_follow_links_outside() {
             .await
             .unwrap();
         wait_for_state(&scene.engine, scene.preview.id, State::Seeding).await;
-        let outside = scene.destination.parent().unwrap().join("fora");
+        let outside = scene.destination.parent().unwrap().join("outside");
         std::fs::rename(final_dir.join("dia 2"), &outside).unwrap();
         std::os::unix::fs::symlink(&outside, final_dir.join("dia 2")).unwrap();
         let before = hashes(&outside);
@@ -622,11 +619,11 @@ fn dir_without_permission_fails_without_affecting_the_others() {
     with_network(|| async {
         let scene = scenario().await;
         let root = scene.destination.parent().unwrap();
-        let other_origin = generate_files(&root.join("origem"), "disco-ao-vivo-flac", 50_000);
+        let other_origin = generate_files(&root.join("origin"), "disco-ao-vivo-flac", 50_000);
         let other = root.join("disco.torrent");
         make_torrent(&other_origin, &other).await;
         let other = scene.engine.preview(Source::File(other)).await.unwrap().id;
-        let free = root.join("livre");
+        let free = root.join("free");
         std::fs::create_dir(&free).unwrap();
         scene.engine.add(other, to_dir(&free)).await.unwrap();
 
@@ -670,8 +667,7 @@ fn retry_does_not_write_to_a_file_the_user_added_later_without_confirmation() {
         set_mode(&scene.destination, 0o755);
         std::fs::create_dir(scene.destination.join("fotos-da-serra")).unwrap();
         std::fs::write(&users_file, "da pessoa").unwrap();
-        let seeder =
-            start_seeder(&root.join("semeador"), &scene.torrent, &root.join("origem")).await;
+        let seeder = start_seeder(&root.join("seeder"), &scene.torrent, &root.join("origin")).await;
 
         let rejection = Err(Error::DestinationOccupied {
             existing: vec![users_file.clone()],
@@ -739,7 +735,7 @@ fn empty_leftover_of_a_failed_attempt_does_not_block_a_retry() {
         set_mode(&locked, 0o755);
         assert!(result.is_err());
         let leftovers = hashes(&scene.destination);
-        assert!(!leftovers.is_empty(), "o cenário precisa deixar sobra");
+        assert!(!leftovers.is_empty(), "the scenario must leave a remainder");
 
         scene.engine.resume(id).await.unwrap();
         wait_for_state(&scene.engine, id, State::Downloading).await;
@@ -763,7 +759,7 @@ fn pausing_during_the_check_shows_stopped_and_resuming_verifies_again() {
         .into_bytes();
         bytes.extend(vec![b'h'; PIECES as usize * 20]);
         bytes.extend(b"ee");
-        let torrent = scene.destination.parent().unwrap().join("grande.torrent");
+        let torrent = scene.destination.parent().unwrap().join("big.torrent");
         std::fs::write(&torrent, bytes).unwrap();
         let iso = std::fs::File::create(scene.destination.join(name)).unwrap();
         iso.set_len(BIG_PIECE * PIECES).unwrap();
@@ -784,7 +780,7 @@ fn pausing_during_the_check_shows_stopped_and_resuming_verifies_again() {
         assert_eq!(summary(engine, id).state, State::Stopped);
 
         engine.resume(id).await.unwrap();
-        wait_for(engine, id, "verificando de novo", |snapshot| {
+        wait_for(engine, id, "verifying again", |snapshot| {
             let torrent = &snapshot.torrents[0];
             torrent.state == State::Verifying && torrent.downloaded > 0
         })

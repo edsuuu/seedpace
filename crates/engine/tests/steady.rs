@@ -1,5 +1,5 @@
 //! O motor em regime: fila, limites, ratio, mapa de pedaços e tracker hostil.
-#![allow(clippy::unwrap_used, clippy::expect_used, reason = "código de teste")]
+#![allow(clippy::unwrap_used, clippy::expect_used, reason = "test code")]
 
 mod support;
 
@@ -19,11 +19,11 @@ async fn fill_list(
     names: &[&str],
     bytes: usize,
 ) -> Vec<(Id, PathBuf)> {
-    let destination = root.join("destino");
+    let destination = root.join("destination");
     std::fs::create_dir_all(&destination).unwrap();
     let mut list = Vec::new();
     for name in names {
-        let origin = generate_files(&root.join("origem"), name, bytes);
+        let origin = generate_files(&root.join("origin"), name, bytes);
         let torrent = root.join(format!("{name}.torrent"));
         make_torrent(&origin, &torrent).await;
         let source = Source::File(torrent.clone());
@@ -59,10 +59,10 @@ fn queue_respects_the_maximum_the_order_and_the_users_pause() {
     with_network(|| async {
         let temp = temp_dir();
         let root = temp.path();
-        let state = root.join("estado");
+        let state = root.join("state");
         let engine = open(&state).await;
         update_config(&engine, |config| config.max_downloading = 2).await;
-        let names = ["um", "dois", "tres", "quatro"];
+        let names = ["one", "two", "three", "four"];
         let list = fill_list(&engine, root, &names, 100_000).await;
         let [one, two, three, four] = [0, 1, 2, 3].map(|position: usize| list[position].0);
         let queue = [
@@ -92,7 +92,7 @@ fn queue_respects_the_maximum_the_order_and_the_users_pause() {
         wait_for_queue(&engine, &queue).await;
 
         // Um conclui e semeia fora das vagas; o próximo da ordem entra, e o pausado continua onde estava.
-        let seeder = start_seeder(&root.join("semeador"), &list[0].1, &root.join("origem")).await;
+        let seeder = start_seeder(&root.join("seeder"), &list[0].1, &root.join("origin")).await;
         let queue = [
             (four, Stopped),
             (one, Seeding),
@@ -138,9 +138,9 @@ fn resuming_without_a_slot_waits_in_the_queue() {
     with_network(|| async {
         let temp = temp_dir();
         let root = temp.path();
-        let engine = open(&root.join("estado")).await;
+        let engine = open(&root.join("state")).await;
         update_config(&engine, |config| config.max_downloading = 1).await;
-        let list = fill_list(&engine, root, &["um", "dois"], 100_000).await;
+        let list = fill_list(&engine, root, &["one", "two"], 100_000).await;
         let [one, two] = [0, 1].map(|position: usize| list[position].0);
         wait_for_queue(&engine, &[(one, State::Downloading), (two, State::Queued)]).await;
         engine.pause(two).await.unwrap();
@@ -170,24 +170,24 @@ fn limits_change_while_the_download_runs() {
     with_network(|| async {
         let temp = temp_dir();
         let root = temp.path();
-        let engine = open(&root.join("estado")).await;
+        let engine = open(&root.join("state")).await;
         update_config(&engine, |config| config.down_limit = Some(MIB as u32)).await;
-        let list = fill_list(&engine, root, &["distribuicao"], 20 << 20).await;
+        let list = fill_list(&engine, root, &["distribution"], 20 << 20).await;
         let (id, torrent) = &list[0];
-        let seeder = start_seeder(&root.join("semeador"), torrent, &root.join("origem")).await;
-        wait_for(&engine, *id, "baixar", |snapshot| {
+        let seeder = start_seeder(&root.join("seeder"), torrent, &root.join("origin")).await;
+        wait_for(&engine, *id, "downloading", |snapshot| {
             let torrent = &snapshot.torrents[0];
             torrent.state == State::Downloading && torrent.downloaded > 0
         })
         .await;
         let accepted = MIB / 2..MIB * 12 / 10;
         let down_rate = measure(&engine, *id).await;
-        assert!(accepted.contains(&down_rate), "descida: {down_rate} B/s");
+        assert!(accepted.contains(&down_rate), "down: {down_rate} B/s");
 
         update_config(&seeder, |config| config.up_limit = Some(MIB as u32)).await;
         update_config(&engine, |config| config.down_limit = None).await;
         let up_rate = measure(&engine, *id).await;
-        assert!(accepted.contains(&up_rate), "subida: {up_rate} B/s");
+        assert!(accepted.contains(&up_rate), "up: {up_rate} B/s");
 
         update_config(&seeder, |config| config.up_limit = None).await;
         let missing = summary(&engine, *id).size - summary(&engine, *id).downloaded;
@@ -197,7 +197,7 @@ fn limits_change_while_the_download_runs() {
             assert_eq!(
                 summary(&engine, *id).state,
                 State::Downloading,
-                "não reiniciou"
+                "did not restart"
             );
             assert!(start.elapsed() < DEADLINE);
             snapshots.changed().await.unwrap();
@@ -205,7 +205,7 @@ fn limits_change_while_the_download_runs() {
         let at_limit = Duration::from_secs(missing / MIB);
         assert!(
             start.elapsed() < at_limit / 3,
-            "{missing} B em {:?}",
+            "{missing} B in {:?}",
             start.elapsed()
         );
         seeder.close().await.unwrap();
@@ -218,8 +218,8 @@ fn uploaded_never_resets_and_the_ratio_target_still_holds() {
         let scene = scenario().await;
         let root = scene.destination.parent().unwrap();
         let (id, total) = (scene.preview.id, scene.preview.total);
-        let state = root.join("semeador");
-        let seeder = start_seeder(&state, &scene.torrent, &root.join("origem")).await;
+        let state = root.join("seeder");
+        let seeder = start_seeder(&state, &scene.torrent, &root.join("origin")).await;
         let has_uploaded = |minimum: u64| {
             move |snapshot: &seedpace_core::Snapshot| snapshot.torrents[0].uploaded >= minimum
         };
@@ -228,7 +228,13 @@ fn uploaded_never_resets_and_the_ratio_target_still_holds() {
             .add(id, to_dir(&scene.destination))
             .await
             .unwrap();
-        wait_for(&seeder, id, "enviar tudo uma vez", has_uploaded(total)).await;
+        wait_for(
+            &seeder,
+            id,
+            "uploading everything once",
+            has_uploaded(total),
+        )
+        .await;
         wait_for_state(&scene.engine, id, State::Seeding).await;
         scene.engine.close().await.unwrap();
 
@@ -243,16 +249,16 @@ fn uploaded_never_resets_and_the_ratio_target_still_holds() {
         }
 
         // Quem baixa depois das pausas soma: o contador da librqbit sozinho pararia em 1 vez.
-        let second = open(&root.join("segundo")).await;
+        let second = open(&root.join("second")).await;
         let preview = second.preview(Source::File(scene.torrent.clone())).await;
-        let destination = root.join("segundo-destino");
+        let destination = root.join("second-destination");
         std::fs::create_dir(&destination).unwrap();
         let add_options = to_dir(&destination);
         second.add(preview.unwrap().id, add_options).await.unwrap();
         wait_for(
             &seeder,
             id,
-            "enviar tudo duas vezes",
+            "uploading everything twice",
             has_uploaded(2 * total),
         )
         .await;
@@ -300,7 +306,7 @@ fn bad_setting_is_rejected_and_good_one_survives_reopening() {
             |config| config.ratio_target = Some(0.0),
             |config| config.ratio_target = Some(f32::NAN),
             |config| config.ratio_target = Some(f32::INFINITY),
-            |config| config.default_dir = "nao-existe".into(),
+            |config| config.default_dir = "does-not-exist".into(),
         ];
         for damage in bad_ones {
             let mut config = before.clone();
@@ -317,7 +323,7 @@ fn bad_setting_is_rejected_and_good_one_survives_reopening() {
         })
         .await;
         let adjusted = scene.engine.snapshot().config.clone();
-        assert_eq!(adjusted.max_downloading, 7, "o retrato mostra na hora");
+        assert_eq!(adjusted.max_downloading, 7, "the snapshot shows it at once");
         scene.engine.close().await.unwrap();
 
         // `--so-local` vale só naquela vez: salvar outro ajuste não pode desligar a DHT para sempre.
@@ -350,7 +356,7 @@ fn piece_bar_and_details_show_what_is_missing_and_where() {
         // A parte tem a cachoeira e não tem a trilha.
         add_options.files = Some(vec![index("cachoeira.raw"), index("trilha.raw")]);
         engine.add(id, add_options).await.unwrap();
-        wait_for(engine, id, "a cachoeira", |snapshot| {
+        wait_for(engine, id, "the waterfall file", |snapshot| {
             let torrent = &snapshot.torrents[0];
             torrent.state == State::Downloading && torrent.downloaded > MIB * 9 / 10
         })
@@ -365,21 +371,20 @@ fn piece_bar_and_details_show_what_is_missing_and_where() {
         assert_eq!(details.piece_size, PIECE);
         let pieces = scene.preview.total.div_ceil(u64::from(PIECE));
         assert_eq!(u64::from(details.piece_count), pieces);
-        assert_eq!(details.pieces.len() as u64, pieces, "um por pedaço");
+        assert_eq!(details.pieces.len() as u64, pieces, "one per piece");
         assert_eq!(details.trackers, 1);
         let details_of = |name: &str| -> &FileDetails {
             let mut files = details.files.iter();
             files.find(|file| file.path.ends_with(name)).unwrap()
         };
         let trail = details_of("trilha.raw");
-        assert!(trail.downloaded < trail.size, "é o que falta na parte");
+        assert!(trail.downloaded < trail.size, "it is what the part lacks");
         let selected_files = details.files.iter().filter(|file| file.selected);
         assert_eq!(selected_files.count(), 2);
 
         // O magnet serve para outra pessoa: acha os metadados sozinho.
-        let seeder =
-            start_seeder(&root.join("semeador"), &scene.torrent, &root.join("origem")).await;
-        let (state, network) = (root.join("outro"), Some(Network::local_only(4253)));
+        let seeder = start_seeder(&root.join("seeder"), &scene.torrent, &root.join("origin")).await;
+        let (state, network) = (root.join("other"), Some(Network::local_only(4253)));
         let other = Engine::open(&state, network).await.unwrap();
         let magnet = Source::Magnet(details.magnet.clone());
         assert_eq!(other.preview(magnet).await.unwrap(), scene.preview);
@@ -424,17 +429,17 @@ fn hostile_tracker_is_cut_off_and_the_torrent_completes_through_the_good_one() {
         let hostile = HostileTracker::start();
         let scene = scenario().await;
         let root = scene.destination.parent().unwrap();
-        let torrent = root.join("com-hostil.torrent");
+        let torrent = root.join("with-hostile.torrent");
         let trackers = vec![
-            HostileTracker::url("gigante"),
-            HostileTracker::url("sem-fim"),
+            HostileTracker::url("huge"),
+            HostileTracker::url("endless"),
             Tracker::url(),
         ];
         let bytes = seedpace_engine::create(&scene.origin, trackers, Some(PIECE))
             .await
             .unwrap();
         std::fs::write(&torrent, bytes).unwrap();
-        let seeder = start_seeder(&root.join("semeador"), &torrent, &root.join("origem")).await;
+        let seeder = start_seeder(&root.join("seeder"), &torrent, &root.join("origin")).await;
         let id = scene
             .engine
             .preview(Source::File(torrent))
@@ -451,7 +456,7 @@ fn hostile_tracker_is_cut_off_and_the_torrent_completes_through_the_good_one() {
         let (mut saw_huge, mut saw_endless) = (false, false);
         while !(saw_huge && saw_endless) {
             let attack = hostile.attacks.recv_timeout(Duration::from_secs(45));
-            let attack = attack.expect("o pedido ao tracker que nunca termina não foi cortado");
+            let attack = attack.expect("the endless tracker request was not cut off");
             if attack.huge {
                 // O que passa de 1 MiB ficou nos buffers do sistema.
                 assert!(attack.sent < 16 << 20, "{attack:?}");

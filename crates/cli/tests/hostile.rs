@@ -1,5 +1,5 @@
 //! Tracker hostil contra o binário `seedpace`, com a memória (RSS) do processo medida por `ps`.
-#![allow(clippy::unwrap_used, clippy::expect_used, reason = "código de teste")]
+#![allow(clippy::unwrap_used, clippy::expect_used, reason = "test code")]
 #![cfg(unix)]
 
 mod common;
@@ -25,7 +25,7 @@ fn rss(pid: u32) -> u64 {
         .output()
         .unwrap();
     let text = String::from_utf8(output.stdout).unwrap();
-    text.trim().parse().expect("o processo sumiu")
+    text.trim().parse().expect("the process is gone")
 }
 
 /// Baixa pelo binário um torrent que aponta os trackers hostis das `routes` e o bom. Os hostis só
@@ -37,8 +37,8 @@ fn attack(routes: &[&str], lasting: Duration) -> u64 {
         hostile.hold();
         let temp = temp_dir();
         let root = temp.path();
-        let origin = generate_files(&root.join("origem"), "fotos-da-serra", 1 << 20);
-        let (good, bad) = (root.join("bom.torrent"), root.join("ruim.torrent"));
+        let origin = generate_files(&root.join("origin"), "fotos-da-serra", 1 << 20);
+        let (good, bad) = (root.join("good.torrent"), root.join("bad.torrent"));
         make_torrent(&origin, &good).await;
         let mut trackers: Vec<_> = routes
             .iter()
@@ -50,17 +50,17 @@ fn attack(routes: &[&str], lasting: Duration) -> u64 {
             .unwrap();
         std::fs::write(&bad, bytes).unwrap();
         // Quem semeia só conhece o tracker bom: o info hash é o mesmo, e o ataque pega só o binário.
-        let seeder = start_seeder(&root.join("semeador"), &good, &root.join("origem")).await;
-        let destination = root.join("destino");
+        let seeder = start_seeder(&root.join("seeder"), &good, &root.join("origin")).await;
+        let destination = root.join("destination");
         std::fs::create_dir(&destination).unwrap();
 
         let arguments = ["download", text(&bad), "--dir", text(&destination)];
-        let binary = Running::start(&root.join("estado"), &arguments);
+        let binary = Running::start(&root.join("state"), &arguments);
         let start = Instant::now();
         while hostile.requests.load(Ordering::Relaxed) < routes.len() {
             assert!(
                 start.elapsed() < DEADLINE,
-                "o binário não perguntou aos hostis"
+                "the binary did not ask the hostile trackers"
             );
             std::thread::sleep(Duration::from_millis(20));
         }
@@ -77,10 +77,10 @@ fn attack(routes: &[&str], lasting: Duration) -> u64 {
         assert_eq!(
             hashes(&destination.join("fotos-da-serra")),
             hashes(&origin),
-            "o torrent não concluiu pelo tracker bom"
+            "the torrent did not complete through the good tracker"
         );
         println!(
-            "{routes:?}: RSS antes {} KiB, pico {peak} KiB em {lasting:?}",
+            "{routes:?}: RSS before {} KiB, peak {peak} KiB in {lasting:?}",
             before
         );
         growth = peak - before;
@@ -93,13 +93,13 @@ fn attack(routes: &[&str], lasting: Duration) -> u64 {
 #[test]
 fn huge_junk_and_endless_responses_do_not_bloat_the_process() {
     // 35 s passam do prazo de 30 s do pedido que nunca termina.
-    let growth = attack(&["gigante", "lixo", "sem-fim"], Duration::from_secs(35));
-    assert!(growth < CEILING_KIB, "cresceu {growth} KiB");
+    let growth = attack(&["huge", "junk", "endless"], Duration::from_secs(35));
+    assert!(growth < CEILING_KIB, "grew {growth} KiB");
 }
 
 /// Cada resposta cabe no teto de 1 MiB, mas a soma delas não tinha teto: a librqbit guarda todo endereço.
 #[test]
 fn swarm_of_addresses_does_not_bloat_the_process() {
-    let growth = attack(&["enxame"], Duration::from_secs(20));
-    assert!(growth < CEILING_KIB, "cresceu {growth} KiB");
+    let growth = attack(&["swarm"], Duration::from_secs(20));
+    assert!(growth < CEILING_KIB, "grew {growth} KiB");
 }

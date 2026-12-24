@@ -1,5 +1,5 @@
 //! Fechar, cair, perder a pasta e perder o estado: nenhum torrent some e nenhum arquivo fica estragado.
-#![allow(clippy::unwrap_used, reason = "código de teste")]
+#![allow(clippy::unwrap_used, reason = "test code")]
 
 mod support;
 
@@ -48,7 +48,7 @@ fn closing_midway_and_reopening_continues_where_it_stopped() {
             .add(id, to_dir(&scene.destination))
             .await
             .unwrap();
-        wait_for(&scene.engine, id, "a parte", |snapshot| {
+        wait_for(&scene.engine, id, "the part", |snapshot| {
             let torrent = &snapshot.torrents[0];
             torrent.state == State::Downloading && torrent.downloaded == has
         })
@@ -59,8 +59,7 @@ fn closing_midway_and_reopening_continues_where_it_stopped() {
         let engine = open(&scene.state).await;
         wait_for_state(&engine, id, State::Downloading).await;
         assert_eq!(summary(&engine, id).downloaded, has);
-        let seeder =
-            start_seeder(&root.join("semeador"), &scene.torrent, &root.join("origem")).await;
+        let seeder = start_seeder(&root.join("seeder"), &scene.torrent, &root.join("origin")).await;
         wait_for_state(&engine, id, State::Seeding).await;
         assert_eq!(
             hashes(&scene.destination.join("fotos-da-serra")),
@@ -103,21 +102,20 @@ fn crash_with_a_lost_section_checks_everything_and_downloads_again() {
         let scene = scenario().await;
         let root = scene.destination.parent().unwrap();
         let id = scene.preview.id;
-        let seeder =
-            start_seeder(&root.join("semeador"), &scene.torrent, &root.join("origem")).await;
+        let seeder = start_seeder(&root.join("seeder"), &scene.torrent, &root.join("origin")).await;
         scene
             .engine
             .add(id, to_dir(&scene.destination))
             .await
             .unwrap();
         wait_for_state(&scene.engine, id, State::Seeding).await;
-        let copy = root.join("copia");
-        copy_dir(&scene.state, &copy.join("estado"));
-        copy_dir(&scene.destination, &copy.join("destino"));
+        let copy = root.join("copy");
+        copy_dir(&scene.state, &copy.join("state"));
+        copy_dir(&scene.destination, &copy.join("destination"));
         scene.engine.close().await.unwrap();
         seeder.close().await.unwrap();
 
-        let (state, destination) = (copy.join("estado"), copy.join("destino"));
+        let (state, destination) = (copy.join("state"), copy.join("destination"));
         replace_in_state(
             &state,
             scene.destination.to_str().unwrap(),
@@ -136,8 +134,7 @@ fn crash_with_a_lost_section_checks_everything_and_downloads_again() {
             downloaded > 0 && downloaded < scene.preview.total,
             "{downloaded}"
         );
-        let seeder =
-            start_seeder(&root.join("semeador"), &scene.torrent, &root.join("origem")).await;
+        let seeder = start_seeder(&root.join("seeder"), &scene.torrent, &root.join("origin")).await;
         wait_for_state(&engine, id, State::Seeding).await;
         assert_eq!(
             hashes(&destination.join("fotos-da-serra")),
@@ -153,8 +150,7 @@ fn verify_finds_what_was_damaged_on_disk() {
         let scene = scenario().await;
         let root = scene.destination.parent().unwrap();
         let id = scene.preview.id;
-        let seeder =
-            start_seeder(&root.join("semeador"), &scene.torrent, &root.join("origem")).await;
+        let seeder = start_seeder(&root.join("seeder"), &scene.torrent, &root.join("origin")).await;
         scene
             .engine
             .add(id, to_dir(&scene.destination))
@@ -181,8 +177,7 @@ fn verify_with_the_dir_missing_fails_and_resuming_recovers() {
         let scene = scenario().await;
         let root = scene.destination.parent().unwrap();
         let id = scene.preview.id;
-        let seeder =
-            start_seeder(&root.join("semeador"), &scene.torrent, &root.join("origem")).await;
+        let seeder = start_seeder(&root.join("seeder"), &scene.torrent, &root.join("origin")).await;
         scene
             .engine
             .add(id, to_dir(&scene.destination))
@@ -194,13 +189,13 @@ fn verify_with_the_dir_missing_fails_and_resuming_recovers() {
         // O disco externo desligou, e depois só a pasta do torrent sumiu.
         let final_dir = scene.destination.join("fotos-da-serra");
         for missing in [&scene.destination, &final_dir] {
-            let saved = root.join("guardada");
+            let saved = root.join("set-aside");
             move_dir(missing, &saved);
             let error = scene.engine.verify(id).await.unwrap_err();
             assert!(matches!(error, Error::Disk(_)), "{error}");
             assert_eq!(summary(&scene.engine, id).state, State::Failed);
             assert!(scene.engine.resume(id).await.is_err());
-            assert!(!missing.exists(), "a pasta não é recriada vazia");
+            assert!(!missing.exists(), "the folder is not recreated empty");
             move_dir(&saved, missing);
             scene.engine.resume(id).await.unwrap();
             wait_for_state(&scene.engine, id, State::Seeding).await;
@@ -237,7 +232,7 @@ async fn reopened_with_damaged_dir() -> Scenario {
     let mut scene = seeding_60_mb().await;
     scene.engine.close().await.unwrap();
 
-    let saved = scene.destination.with_file_name("guardada");
+    let saved = scene.destination.with_file_name("set-aside");
     std::fs::rename(&scene.destination, &saved).unwrap();
     scene.engine = open(&scene.state).await;
     assert_eq!(
@@ -251,7 +246,7 @@ async fn reopened_with_damaged_dir() -> Scenario {
 
 async fn found_the_damage(scene: &Scenario) {
     let id = scene.preview.id;
-    wait_for(&scene.engine, id, "o fim da conferência", |snapshot| {
+    wait_for(&scene.engine, id, "the end of the check", |snapshot| {
         matches!(
             snapshot.torrents[0].state,
             State::Seeding | State::Downloading
@@ -296,7 +291,7 @@ fn reopening_after_a_failed_open_checks_every_piece() {
 fn closing_without_the_dir_checks_every_piece_when_it_returns() {
     with_network(|| async {
         let mut scene = seeding_60_mb().await;
-        let saved = scene.destination.with_file_name("guardada");
+        let saved = scene.destination.with_file_name("set-aside");
         move_dir(&scene.destination, &saved);
         scene.engine.close().await.unwrap();
         // Só este torrent paga a conferência: a marca dos outros continua limpa.
@@ -321,7 +316,7 @@ fn closing_without_the_dir_and_unable_to_delete_the_map_leaves_the_mark_on() {
         };
         std::fs::rename(
             &scene.destination,
-            scene.destination.with_file_name("guardada"),
+            scene.destination.with_file_name("set-aside"),
         )
         .unwrap();
         set_mode(0o555);
@@ -343,7 +338,7 @@ fn removing_one_that_opened_failed_leaves_no_trace_and_adding_again_checks_every
             let left = hashes(&scene.state.join(leftover))
                 .into_iter()
                 .any(|(name, _)| name.to_string_lossy().contains(&id.to_string()));
-            assert!(!left, "sobrou arquivo do torrent em {leftover}");
+            assert!(!left, "a file of the torrent was left in {leftover}");
         }
 
         let torrent = Source::File(scene.torrent.clone());
@@ -366,7 +361,7 @@ fn reopening_with_the_dir_missing_neither_loses_the_torrent_nor_recreates_the_di
             .unwrap();
         wait_for_state(&scene.engine, id, State::Downloading).await;
         scene.engine.close().await.unwrap();
-        let saved = scene.destination.with_file_name("guardada");
+        let saved = scene.destination.with_file_name("set-aside");
         std::fs::rename(&scene.destination, &saved).unwrap();
 
         let engine = open(&scene.state).await;
@@ -407,11 +402,11 @@ fn file_that_grew_while_closed_is_neither_truncated_nor_deleted() {
         };
         assert_eq!(remaining.len(), 1);
         assert_eq!(remaining[0].0, grown);
-        assert!(remaining[0].1.contains("maior"), "{}", remaining[0].1);
+        assert!(remaining[0].1.contains("bigger"), "{}", remaining[0].1);
         assert_eq!(
             hashes(&final_dir),
             [(PathBuf::from("trilha.raw"), before)],
-            "o resto era do torrent"
+            "the rest belonged to the torrent"
         );
         assert!(engine.snapshot().torrents.is_empty());
     });

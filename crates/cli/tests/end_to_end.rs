@@ -1,5 +1,5 @@
 //! O fio inteiro pelo binário: criar o `.torrent`, baixar de um semeador local e comparar os arquivos.
-#![allow(clippy::unwrap_used, reason = "código de teste")]
+#![allow(clippy::unwrap_used, reason = "test code")]
 
 #[path = "../../engine/tests/support/mod.rs"]
 mod support;
@@ -14,11 +14,11 @@ fn creates_downloads_and_the_files_match() {
     with_network(|| async {
         let temp = temp_dir();
         let root = temp.path();
-        let origin = generate_files(&root.join("origem"), "fotos-da-serra", 3 << 20);
+        let origin = generate_files(&root.join("origin"), "fotos-da-serra", 3 << 20);
         let (torrent, state, destination) = (
             root.join("fotos.torrent"),
-            root.join("estado"),
-            root.join("destino"),
+            root.join("state"),
+            root.join("destination"),
         );
         std::fs::create_dir(&destination).unwrap();
 
@@ -36,10 +36,10 @@ fn creates_downloads_and_the_files_match() {
         assert_eq!(
             again.status.code(),
             Some(1),
-            "não substitui o que já existe"
+            "does not replace what already exists"
         );
 
-        let seeder = start_seeder(&root.join("semeador"), &torrent, &root.join("origem")).await;
+        let seeder = start_seeder(&root.join("seeder"), &torrent, &root.join("origin")).await;
         let download = [
             "download",
             text(&torrent),
@@ -64,11 +64,11 @@ fn downloads_only_the_selected_files() {
     with_network(|| async {
         let temp = temp_dir();
         let root = temp.path();
-        let origin = generate_files(&root.join("origem"), "fotos-da-serra", 1 << 20);
-        let (torrent, destination) = (root.join("fotos.torrent"), root.join("destino"));
+        let origin = generate_files(&root.join("origin"), "fotos-da-serra", 1 << 20);
+        let (torrent, destination) = (root.join("fotos.torrent"), root.join("destination"));
         std::fs::create_dir(&destination).unwrap();
         make_torrent(&origin, &torrent).await;
-        let seeder = start_seeder(&root.join("semeador"), &torrent, &root.join("origem")).await;
+        let seeder = start_seeder(&root.join("seeder"), &torrent, &root.join("origin")).await;
         let preview = seeder
             .preview(seedpace_core::Source::File(torrent.clone()))
             .await
@@ -85,7 +85,7 @@ fn downloads_only_the_selected_files() {
             &index,
             "--exit-when-done",
         ];
-        let output = seedpace(&root.join("estado"), &arguments);
+        let output = seedpace(&root.join("state"), &arguments);
 
         assert!(output.status.success(), "{output:?}");
         let downloaded = hashes(&destination.join("fotos-da-serra"));
@@ -102,12 +102,12 @@ fn downloads_only_the_selected_files() {
 fn error_exits_with_1_and_wrong_usage_with_2() {
     with_network(|| async {
         let temp = temp_dir();
-        let state = temp.path().join("estado");
-        let missing = temp.path().join("sumido.torrent");
+        let state = temp.path().join("state");
+        let missing = temp.path().join("missing.torrent");
         let output = seedpace(&state, &["download", text(&missing)]);
         assert_eq!(output.status.code(), Some(1), "{output:?}");
         assert!(
-            String::from_utf8_lossy(&output.stderr).contains("sumido.torrent"),
+            String::from_utf8_lossy(&output.stderr).contains("missing.torrent"),
             "{output:?}"
         );
         assert_eq!(seedpace(&state, &["download"]).status.code(), Some(2));

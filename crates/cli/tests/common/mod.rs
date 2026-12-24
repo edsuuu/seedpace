@@ -1,6 +1,6 @@
 //! Roda o binário `seedpace` de verdade, com prazo e sem deixar processo para trás.
-#![allow(dead_code, reason = "cada teste usa uma parte")]
-#![allow(clippy::unwrap_used, reason = "código de teste")]
+#![allow(dead_code, reason = "each test uses a part")]
+#![allow(clippy::unwrap_used, reason = "test code")]
 
 use std::{
     io::{BufRead, BufReader},
@@ -32,7 +32,7 @@ impl Process {
             if let Some(output) = self.0.try_wait().unwrap() {
                 return output;
             }
-            assert!(start.elapsed() < DEADLINE, "{what} não terminou");
+            assert!(start.elapsed() < DEADLINE, "{what} did not finish");
             std::thread::sleep(Duration::from_millis(20));
         }
     }
@@ -119,7 +119,7 @@ impl Running {
             if let Some(torrent) = snapshot.torrents.into_iter().find(|t| condition(t)) {
                 return torrent;
             }
-            assert!(start.elapsed() < DEADLINE, "não chegou a {what}");
+            assert!(start.elapsed() < DEADLINE, "did not reach {what}");
         }
     }
 
@@ -138,7 +138,7 @@ impl Running {
         let pid = self.process.0.id().to_string();
         let signal = Command::new("kill").args(["-INT", &pid]).status().unwrap();
         assert!(signal.success());
-        assert!(self.process.wait_for("depois do Ctrl-C").success());
+        assert!(self.process.wait_for("after Ctrl-C").success());
     }
 }
 

@@ -367,7 +367,7 @@ pub fn persisted_list(state: &Path) -> Vec<Persisted> {
             torrents.into_iter().map(|(_, torrent)| torrent).collect()
         }
         Err(error) => {
-            tracing::warn!(%error, "a lista da librqbit está ilegível");
+            tracing::warn!(%error, "librqbit list is unreadable");
             Vec::new()
         }
     }
@@ -445,7 +445,7 @@ impl RqbitSession {
         };
         // Ela segura um arquivo aberto por arquivo de torrent, e o app aberto pelo Finder começa com 256.
         if let Err(error) = librqbit::try_increase_nofile_limit() {
-            tracing::warn!("o limite de arquivos abertos não subiu: {error:#}");
+            tracing::warn!("open file limit was not raised: {error:#}");
         }
         let open = Session::new_with_opts(config.default_dir.clone(), options);
         let session = ONLY_LOOPBACK
@@ -516,7 +516,7 @@ impl RqbitSession {
     pub async fn forget(&self, handle: &Handle) {
         // Sem apagar arquivos, ela só falha se o torrent já não está lá.
         if let Err(error) = self.0.delete(handle.0.id().into(), false).await {
-            tracing::warn!("a librqbit não esqueceu o torrent: {error:#}");
+            tracing::warn!("librqbit did not forget the torrent: {error:#}");
         }
     }
 
@@ -646,7 +646,7 @@ mod tests {
             let temp = support::temp_dir();
             let root = temp.path();
             let origin = support::generate_files(root, "fotos-da-serra", 1000);
-            let trackers = vec![support::HostileTracker::url("vizinho")];
+            let trackers = vec![support::HostileTracker::url("neighbor")];
             let bytes = create(&origin, trackers, None).await.unwrap();
             let torrent = Torrent::parse(bytes, Rules::for_this_system()).unwrap();
             let config = Config::new(root.into(), Network::local_only(support::CLIENT_PORT));

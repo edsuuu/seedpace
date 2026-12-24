@@ -1,5 +1,5 @@
 //! Entrada hostil: `.torrent` feito para escrever fora da pasta, estourar a memória ou derrubar o processo.
-#![allow(clippy::unwrap_used, reason = "código de teste")]
+#![allow(clippy::unwrap_used, reason = "test code")]
 
 mod support;
 
@@ -49,18 +49,18 @@ fn all_rejected(cases: impl FnOnce(&Path) -> Vec<(String, Vec<u8>)>) {
     with_network(|| async {
         let scene = scenario().await;
         let root = temp_dir();
-        let destination = root.path().join("a/b/destino");
+        let destination = root.path().join("a/b/destination");
         std::fs::create_dir_all(&destination).unwrap();
         let before = tree(root.path());
         let files = scene.destination.parent().unwrap();
         for (case, bytes) in cases(root.path()) {
-            let torrent = files.join("hostil.torrent");
+            let torrent = files.join("hostile.torrent");
             std::fs::write(&torrent, bytes).unwrap();
             let result = scene.engine.preview(Source::File(torrent)).await;
             if let Ok(preview) = &result {
                 let added = scene.engine.add(preview.id, to_dir(&destination)).await;
                 tokio::time::sleep(Duration::from_secs(1)).await;
-                panic!("{case}: a prévia passou; adicionar deu {added:?}");
+                panic!("{case}: the preview passed; adding gave {added:?}");
             }
             assert!(
                 matches!(
@@ -69,7 +69,11 @@ fn all_rejected(cases: impl FnOnce(&Path) -> Vec<(String, Vec<u8>)>) {
                 ),
                 "{case}: {result:?}"
             );
-            assert_eq!(tree(root.path()), before, "{case}: nasceu algo no disco");
+            assert_eq!(
+                tree(root.path()),
+                before,
+                "{case}: something was created on disk"
+            );
         }
         assert!(scene.engine.snapshot().torrents.is_empty());
     });
@@ -78,24 +82,24 @@ fn all_rejected(cases: impl FnOnce(&Path) -> Vec<(String, Vec<u8>)>) {
 #[test]
 fn every_form_of_dangerous_path_is_rejected_and_nothing_is_created() {
     all_rejected(|root| {
-        let absolute = root.join("fora.txt").display().to_string();
+        let absolute = root.join("outside.txt").display().to_string();
         let long = "a".repeat(256);
         let names: [(&str, &str, &[&str]); 16] = [
-            ("nome ..", "..", &["a"]),
-            ("nome .", ".", &["a"]),
-            ("nome absoluto", &absolute, &["a"]),
-            ("nome com barra", "x/../../..", &["a"]),
-            ("nome com contrabarra", "..\\..", &["a"]),
-            ("..", "x", &["..", "..", "fora.txt"]),
-            ("absoluto", "x", &[&absolute]),
-            ("barra inicial", "x", &["/", "fora.txt"]),
-            ("barra dentro", "x", &["../../fora.txt"]),
-            ("contrabarra", "x", &["..\\..\\fora.txt"]),
-            ("vazio", "x", &["", "a"]),
-            ("ponto", "x", &[".", "a"]),
-            ("sem componente", "x", &[]),
-            ("nulo", "x", &["a\0b"]),
-            ("controle", "x", &["a\u{1b}[2Jb"]),
+            ("name ..", "..", &["a"]),
+            ("name .", ".", &["a"]),
+            ("absolute name", &absolute, &["a"]),
+            ("name with slash", "x/../../..", &["a"]),
+            ("name with backslash", "..\\..", &["a"]),
+            ("..", "x", &["..", "..", "outside.txt"]),
+            ("absolute", "x", &[&absolute]),
+            ("leading slash", "x", &["/", "outside.txt"]),
+            ("slash inside", "x", &["../../outside.txt"]),
+            ("backslash", "x", &["..\\..\\outside.txt"]),
+            ("empty", "x", &["", "a"]),
+            ("dot", "x", &[".", "a"]),
+            ("no component", "x", &[]),
+            ("nul byte", "x", &["a\0b"]),
+            ("control character", "x", &["a\u{1b}[2Jb"]),
             ("256 bytes", "x", &[&long]),
         ];
         names
@@ -110,20 +114,20 @@ fn every_form_of_dangerous_path_is_rejected_and_nothing_is_created() {
 fn truncated_deep_or_junk_bencode_is_rejected_without_crashing() {
     all_rejected(|_| {
         let good = torrent("fotos", &["a.txt"]);
-        let cuts = (0..good.len()).map(|end| (format!("corte em {end}"), good[..end].to_vec()));
+        let cuts = (0..good.len()).map(|end| (format!("cut at {end}"), good[..end].to_vec()));
         let deep = |opening: &str, times: usize| {
             let mut bytes = b"d4:info".to_vec();
             bytes.extend(opening.repeat(times).bytes());
             bytes
         };
         cuts.chain([
-            ("listas sem fim".to_owned(), deep("l", 4 << 20)),
-            ("dicionários sem fim".to_owned(), deep("d1:a", 1 << 20)),
+            ("endless lists".to_owned(), deep("l", 4 << 20)),
+            ("endless dictionaries".to_owned(), deep("d1:a", 1 << 20)),
             (
-                "tamanho de texto gigante".to_owned(),
+                "huge text length".to_owned(),
                 b"d4:info99999999999999999999:x".to_vec(),
             ),
-            ("lixo".to_owned(), content(7, 1 << 20)),
+            ("junk".to_owned(), content(7, 1 << 20)),
         ])
         .collect()
     });
@@ -133,7 +137,7 @@ fn truncated_deep_or_junk_bencode_is_rejected_without_crashing() {
 fn torrent_of_33_mib_is_rejected_even_with_a_valid_start() {
     with_network(|| async {
         let scene = scenario().await;
-        let big = scene.destination.parent().unwrap().join("grande.torrent");
+        let big = scene.destination.parent().unwrap().join("big.torrent");
         let mut bytes = std::fs::read(&scene.torrent).unwrap();
         bytes.resize(33 << 20, 0);
         std::fs::write(&big, bytes).unwrap();
@@ -161,15 +165,15 @@ fn dir_named_e_t_and_file_with_a_colon_download() {
     with_network(|| async {
         let temp = temp_dir();
         let root = temp.path();
-        let origin = root.join("origem/E.T.");
+        let origin = root.join("origin/E.T.");
         std::fs::create_dir_all(&origin).unwrap();
         for (n, name) in ["a: b.txt", "CON", "fim.", "o que?.txt"].iter().enumerate() {
             std::fs::write(origin.join(name), content(n as u64 + 1, 50_000)).unwrap();
         }
         let torrent = root.join("et.torrent");
         make_torrent(&origin, &torrent).await;
-        let seeder = start_seeder(&root.join("semeador"), &torrent, &root.join("origem")).await;
-        let (engine, destination) = (open(&root.join("estado")).await, root.join("destino"));
+        let seeder = start_seeder(&root.join("seeder"), &torrent, &root.join("origin")).await;
+        let (engine, destination) = (open(&root.join("state")).await, root.join("destination"));
         std::fs::create_dir(&destination).unwrap();
         let id = engine.preview(Source::File(torrent)).await.unwrap().id;
 
@@ -189,22 +193,22 @@ fn tracker_asking_for_haste_is_not_called_nonstop() {
         let hostile = HostileTracker::start();
         let temp = temp_dir();
         let root = temp.path();
-        let origin = generate_files(&root.join("origem"), "fotos-da-serra", 100_000);
+        let origin = generate_files(&root.join("origin"), "fotos-da-serra", 100_000);
         let bytes =
-            seedpace_engine::create(&origin, vec![HostileTracker::url("pressa")], Some(PIECE))
+            seedpace_engine::create(&origin, vec![HostileTracker::url("haste")], Some(PIECE))
                 .await
                 .unwrap();
-        let torrent = root.join("pressa.torrent");
+        let torrent = root.join("haste.torrent");
         std::fs::write(&torrent, bytes).unwrap();
-        let destination = root.join("destino");
+        let destination = root.join("destination");
         std::fs::create_dir(&destination).unwrap();
-        let engine = open(&root.join("estado")).await;
+        let engine = open(&root.join("state")).await;
         let id = engine.preview(Source::File(torrent)).await.unwrap().id;
         engine.add(id, to_dir(&destination)).await.unwrap();
 
         tokio::time::sleep(Duration::from_secs(5)).await;
 
         let requests = hostile.requests.load(std::sync::atomic::Ordering::Relaxed);
-        assert!((2..=8).contains(&requests), "{requests} pedidos em 5 s");
+        assert!((2..=8).contains(&requests), "{requests} requests in 5 s");
     });
 }

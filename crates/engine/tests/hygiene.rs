@@ -1,6 +1,6 @@
 //! Teste, demonstração e script só montam rede em 127.0.0.1, sem DHT, LSD nem UPnP.
 //! A conferência é sobre o código-fonte: é o que pega o teste novo antes de ele sair para a rede.
-#![allow(clippy::unwrap_used, reason = "código de teste")]
+#![allow(clippy::unwrap_used, reason = "test code")]
 
 use std::path::{Path, PathBuf};
 
@@ -43,7 +43,7 @@ fn violations(code: &str) -> Vec<String> {
         }
     }
     if joined.contains("CARGO_BIN_EXE_seedpace") && !joined.contains("\"--local-only\"") {
-        found.push("binário sem --local-only".to_owned());
+        found.push("binary without --local-only".to_owned());
     }
     found
 }
@@ -86,11 +86,11 @@ fn no_test_builds_a_network_other_than_local_only() {
             );
         }
     }
-    assert!(checked > 10, "a varredura achou só {checked} arquivos");
+    assert!(checked > 10, "the scan found only {checked} files");
 }
 
 #[test]
-fn todo_script_abre_o_seedpace_so_local() {
+fn every_script_opens_seedpace_local_only() {
     let scripts = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts");
     let mut sources = Vec::new();
     files(&scripts, "sh", &mut sources);
@@ -111,7 +111,7 @@ fn todo_script_abre_o_seedpace_so_local() {
             );
         }
     }
-    assert!(calls > 0, "nenhuma chamada achada nos scripts");
+    assert!(calls > 0, "no call found in the scripts");
 }
 
 #[test]

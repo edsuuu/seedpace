@@ -1,5 +1,5 @@
 //! Estado estragado por fora: o app abre, não apaga nem muda arquivo, e diz o que houve.
-#![allow(clippy::unwrap_used, reason = "código de teste")]
+#![allow(clippy::unwrap_used, reason = "test code")]
 
 mod support;
 
@@ -53,7 +53,7 @@ fn list_damaged_in_several_ways_uses_the_backup() {
             assert_eq!(
                 std::fs::read(set_aside).unwrap(),
                 junk,
-                "o estragado fica guardado"
+                "the damaged file is kept"
             );
         }
     });
@@ -88,7 +88,7 @@ fn damaged_map_changes_no_file_and_verifying_again_recovers() {
         let id = scene.preview.id;
         scene.engine.close().await.unwrap();
         let piece_map = scene.state.join(format!("librqbit/{id}.bitv"));
-        assert!(piece_map.exists(), "o cenário precisa do mapa");
+        assert!(piece_map.exists(), "the scenario needs the map");
         for junk in [&b""[..], b"{", &[0; 64], &[0xff; 3]] {
             std::fs::write(&piece_map, junk).unwrap();
             let engine = open(&scene.state).await;
@@ -116,7 +116,7 @@ fn map_claiming_everything_is_ready_is_disproved_by_verifying_again() {
             .add(id, to_dir(&scene.destination))
             .await
             .unwrap();
-        wait_for(&scene.engine, id, "a parte", |r| {
+        wait_for(&scene.engine, id, "the part", |r| {
             r.torrents[0].state == State::Downloading && r.torrents[0].downloaded == has
         })
         .await;
@@ -218,7 +218,7 @@ fn unreadable_dir_fails_without_deleting_and_recovers_on_retry() {
 fn state_dir_that_is_not_a_dir_is_a_clear_error() {
     with_network(|| async {
         let temp = temp_dir();
-        let file = temp.path().join("estado");
+        let file = temp.path().join("state");
         std::fs::write(&file, "da pessoa").unwrap();
         let error = try_open(&file).await.err();
         assert!(matches!(error, Some(Error::Disk(_))), "{error:?}");

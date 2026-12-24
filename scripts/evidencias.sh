@@ -134,7 +134,7 @@ janela "$casa" "$lista"
 
 # Remover apagando: os três já estavam na pasta. Os dois escolhidos também saem, o outro fica.
 casa=$(nova_casa remover)
-cp -R "$pasta/origem/fotos-da-serra" "$casa/Downloads/"
+cp -R "$pasta/origin/fotos-da-serra" "$casa/Downloads/"
 cli "$casa" download "$pasta/fotos-da-serra.torrent" --only 0,1 --use-existing --exit-when-done > /dev/null
 # Do "Cancelar", Shift+Tab chega em "Apagar também os arquivos".
 remover="espera 1.5;tecla ArrowDown;tecla Delete;espera 0.4;tecla shift+Tab;tecla Space;espera 0.6;"
@@ -146,7 +146,7 @@ janela "$casa" "espera 1.5;$(fotos adicionar 960x600 1280x800 1600x1000)" "$past
 
 # Arquivos que já existem no destino: Enter adiciona e o aviso aparece.
 casa=$(nova_casa existentes)
-cp -R "$pasta/origem/fotos-da-serra" "$casa/Downloads/"
+cp -R "$pasta/origin/fotos-da-serra" "$casa/Downloads/"
 janela "$casa" "espera 1.5;tecla Enter;espera 1;$(fotos existentes 960x600)" "$pasta/fotos-da-serra.torrent"
 
 # Três de uma vez, e um arquivo que não é torrent.

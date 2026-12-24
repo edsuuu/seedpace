@@ -41,13 +41,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let dir = std::env::args_os()
         .nth(1)
         .map_or_else(|| PathBuf::from("target/demo"), PathBuf::from);
-    let origin = dir.join("origem");
+    let origin = dir.join("origin");
     std::fs::create_dir_all(&origin)?;
     eprintln!("Preparando o conteúdo em {}...", dir.display());
 
     let _tracker = support::Tracker::start();
     let network = Some(Network::local_only(support::SEEDER_PORT));
-    let seeder = Engine::open(&dir.join("semeador"), network).await?;
+    let seeder = Engine::open(&dir.join("seeder"), network).await?;
     let config = Config {
         up_limit: Some(UP_LIMIT),
         ..seeder.snapshot().config.clone()

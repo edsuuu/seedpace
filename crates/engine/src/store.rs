@@ -140,7 +140,7 @@ impl Store {
             .and_then(|bytes| std::fs::write(&new, bytes))
             .and_then(|()| std::fs::rename(&new, &path));
         if let Err(error) = saved {
-            tracing::warn!(%error, "o retrato não foi gravado");
+            tracing::warn!(%error, "snapshot was not saved");
         }
     }
 
@@ -181,7 +181,7 @@ impl Store {
             if let Err(error) = std::fs::remove_file(&path)
                 && error.kind() != ErrorKind::NotFound
             {
-                tracing::warn!(%id, %error, "a cópia do .torrent não foi apagada");
+                tracing::warn!(%id, %error, "copy of the .torrent was not deleted");
             }
         }
     }
@@ -216,7 +216,7 @@ fn read_or_set_aside(path: &Path) -> Result<Option<SavedState>, Error> {
         Err(error) => error,
     };
     let set_aside = path.with_added_extension("corrupt");
-    tracing::error!(%error, file = %set_aside.display(), "estado ilegível guardado à parte");
+    tracing::error!(%error, file = %set_aside.display(), "unreadable state set aside");
     std::fs::rename(path, &set_aside).map_err(|error| failure(path, error))?;
     Ok(None)
 }
