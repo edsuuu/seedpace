@@ -158,8 +158,12 @@ h1 { font-size: clamp(3.25rem, 15vw, 10rem); font-weight: 750; letter-spacing: -
 .fluxo figcaption span { max-width: 62ch; }
 
 .janela { margin: 2.5rem 0 0; }
-.janela img, .avisos img { width: 100%; border: 1px solid var(--borda-controle); border-radius: 8px; }
-.janela figcaption, .avisos figcaption { margin-top: 0.5rem; color: var(--texto-2); font-size: 0.9375rem; }
+.janela img, .janela video, .avisos img { width: 100%; border: 1px solid var(--borda-controle); border-radius: 8px; }
+/* A altura já vem certa antes de o vídeo carregar. */
+.janela video { display: block; height: auto; aspect-ratio: 16 / 10; background: #0f1317; }
+.janela figcaption { max-width: 78ch; margin-top: 0.75rem; color: var(--texto-2); font-size: 0.9375rem; text-wrap: pretty; }
+/* Alvo de toque de 24 px, sem afastar as linhas do texto em volta. */
+.janela figcaption a, footer a { display: inline-block; padding-block: 0.25rem; margin-block: -0.25rem; }
 
 section { padding-block: clamp(3.5rem, 8vw, 6rem) 0; }
 

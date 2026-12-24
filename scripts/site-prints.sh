@@ -103,6 +103,7 @@ const conferir = (certo, oQue) => certo || falhas.push(oQue);
 // Roda dentro da página: rolagem, fontes, imagens, texto cortado e contraste AA.
 const pagina = `(async () => {
   await document.fonts.ready;
+  for (const imagem of document.images) imagem.loading = "eager";
   await Promise.all([...document.images].map((imagem) => imagem.decode().catch(() => {})));
   const ruins = [];
   const raiz = document.documentElement;
@@ -192,8 +193,8 @@ try {
         `${cena}: o canal não está na primeira dobra`,
       );
       conferir(
-        await avaliar("document.querySelector('.janela img').getBoundingClientRect().top < innerHeight"),
-        `${cena}: a janela não começa na primeira dobra`,
+        await avaliar("document.querySelector('.janela video').getBoundingClientRect().top < innerHeight"),
+        `${cena}: o vídeo não começa na primeira dobra`,
       );
       await fotografar(cena);
       if (largura === 1440) await fotografar(`${cena}-dobra`, false);
@@ -223,6 +224,12 @@ try {
   await ate("document.querySelector('[data-campo=baixado]').textContent.startsWith('10,')", "o quadro do meio");
   await dormir(300);
   await fotografar("1440-enchendo", false);
+
+  // O vídeo espera a pessoa mandar, e toca.
+  conferir(await avaliar("document.querySelector('video').paused"), "o vídeo começou sozinho");
+  await avaliar("document.querySelector('video').play()");
+  await ate("document.querySelector('video').currentTime > 0.5", "o vídeo andar");
+  conferir(await avaliar("document.querySelector('video').videoWidth === 1280"), "o vídeo não tem 1280 px");
 
   for (const { method, params } of eventos) {
     if (method === "Runtime.exceptionThrown") conferir(false, `erro na página: ${params.exceptionDetails.text}`);

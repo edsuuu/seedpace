@@ -40,15 +40,8 @@
     </figure>
 
     <figure class="janela">
-      <a href="midia/janela-lista-escuro-1440x900.png">
-        <picture>
-          <source media="(max-width: 40rem) and (prefers-color-scheme: light)" srcset="midia/janela-lista-claro-960x600.png" width="960" height="600">
-          <source media="(max-width: 40rem)" srcset="midia/janela-lista-escuro-960x600.png" width="960" height="600">
-          <source media="(prefers-color-scheme: light)" srcset="midia/janela-lista-claro-1440x900.png">
-          <img src="midia/janela-lista-escuro-1440x900.png" width="1440" height="900" alt="Janela do Correnteza com cinco torrents: um semeando, dois baixando, um concluído e um magnet buscando metadados. Embaixo, o detalhe do selecionado, com o mapa de pedaços.">
-        </picture>
-      </a>
-      <figcaption>A janela. Clique para ver em tamanho real.</figcaption>
+      <video src="midia/demo.mp4" poster="midia/janela-lista-escuro-1440x900.png" width="1280" height="800" controls muted playsinline preload="none" aria-label="A janela do Correnteza baixando três torrents de exemplo" aria-describedby="sobre-o-video"></video>
+      <figcaption id="sobre-o-video">Vídeo de 54 segundos, sem som, gravado do app. Três torrents são adicionados e o primeiro vai só com dois dos três arquivos. Um baixa por vez: o segundo é pausado no meio, o terceiro ocupa a vaga, e ao retomar ele volta a baixar. No fim os três semeiam. <a href="midia/janela-lista-escuro-1440x900.png">Ver a janela em tamanho real</a></figcaption>
     </figure>
 
     <section aria-labelledby="t-estados">
@@ -95,6 +88,13 @@
             <p>A linha diz o motivo, como pasta que sumiu, e “Tentar de novo” repete.</p>
           </li>
       </ul>
+      <figure class="janela">
+        <picture>
+          <source media="(max-width: 40rem)" srcset="midia/janela-lista-claro-960x600.png" width="960" height="600">
+          <img src="midia/janela-lista-claro-1440x900.png" width="1440" height="900" loading="lazy" alt="Janela do Correnteza no tema claro com cinco torrents: um semeando, dois baixando, um concluído e um magnet buscando metadados. Embaixo, o detalhe do selecionado, com o mapa de pedaços.">
+        </picture>
+        <figcaption>Quatro desses estados na lista, no tema claro.</figcaption>
+      </figure>
     </section>
 
     <section class="avisos" aria-labelledby="t-arquivos">
