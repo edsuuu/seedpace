@@ -24,11 +24,11 @@ pub fn velocidade(bytes_por_segundo: u64) -> String {
 }
 
 /// As duas maiores unidades: `2 d 3 h`, `4 min 10 s`. Sem previsão, `∞`.
-pub fn tempo_restante(resta: Option<Duration>) -> String {
-    let Some(resta) = resta else {
+pub fn tempo_restante(eta: Option<Duration>) -> String {
+    let Some(eta) = eta else {
         return "∞".to_owned();
     };
-    let segundos = resta.as_secs();
+    let segundos = eta.as_secs();
     let (dias, horas, minutos) = (segundos / 86_400, segundos / 3600 % 24, segundos / 60 % 60);
     if dias > 0 {
         return format!("{dias} d {horas} h");
@@ -51,11 +51,11 @@ pub fn porcentagem(parte: u64, total: u64) -> String {
     format!("{inteiro}%")
 }
 
-pub fn ratio(enviado: u64, tamanho: u64) -> String {
-    if tamanho == 0 {
+pub fn ratio(uploaded: u64, size: u64) -> String {
+    if size == 0 {
         return "0,00".to_owned();
     }
-    format!("{:.2}", enviado as f64 / tamanho as f64).replace('.', ",")
+    format!("{:.2}", uploaded as f64 / size as f64).replace('.', ",")
 }
 
 /// Lê `500K`, `2M`, `1,5G` ou bytes puros, em múltiplos de 1024. Aceita também `2MB`, `2MiB` e `2 MiB/s`.

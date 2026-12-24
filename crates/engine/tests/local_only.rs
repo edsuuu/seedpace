@@ -10,7 +10,7 @@ use std::{
     time::Duration,
 };
 
-use seedpace_core::Fonte;
+use seedpace_core::Source;
 use support::*;
 
 /// Espera o tracker do desvio, o de 127.0.0.1 em UDP e mais dois segundos para os outros.
@@ -46,7 +46,7 @@ fn tracker_fora_de_127_0_0_1_nao_e_chamado() {
 
         let hostil = TrackerHostil::iniciar();
         let cena = cenario().await;
-        let raiz = cena.destino.parent().unwrap();
+        let root = cena.destino.parent().unwrap();
         let trackers = vec![
             format!("http://[::1]:{PORTA_FORA}/announce"),
             format!("http://localhost:{PORTA_FORA}/announce"),
@@ -58,9 +58,9 @@ fn tracker_fora_de_127_0_0_1_nao_e_chamado() {
         let bytes = seedpace_engine::criar(&cena.origem, trackers, Some(PEDACO))
             .await
             .unwrap();
-        let torrent = raiz.join("de-fora.torrent");
+        let torrent = root.join("de-fora.torrent");
         std::fs::write(&torrent, bytes).unwrap();
-        let id = cena.motor.previa(Fonte::Arquivo(torrent)).await.unwrap().id;
+        let id = cena.motor.previa(Source::File(torrent)).await.unwrap().id;
         cena.motor.adicionar(id, em(&cena.destino)).await.unwrap();
 
         esperar_os_trackers(&hostil, &perto, 0).await;

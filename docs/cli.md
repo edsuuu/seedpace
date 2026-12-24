@@ -6,7 +6,7 @@
 cargo build --release --locked -p seedpace-cli   # gera target/release/seedpace
 ```
 
-Comandos e opções são em inglês. Ajuda, mensagens e a saída em texto são em português.
+Comandos, opções e as chaves do JSON são em inglês. Ajuda, mensagens e a saída em texto são em português.
 
 ## Comandos
 
@@ -63,7 +63,33 @@ A variável `SEEDPACE_LOG` liga o log na saída de erro, como `SEEDPACE_LOG=info
 
 Com `--json`, `download` e `run` escrevem um retrato a cada mudança. Os outros comandos que mudam a lista escrevem um retrato no fim. `list` escreve o último gravado, ou nada se nunca houve um. `files` escreve a prévia. `create` escreve só o caminho, com ou sem `--json`.
 
-O retrato tem `serie`, `torrents`, `descida`, `subida` e `config`, e cada item de `torrents` traz o resumo inteiro.
+O retrato:
+
+| Chave | Conteúdo |
+|---|---|
+| `serial` | cresce a cada mudança publicada |
+| `torrents` | a lista, na ordem da fila |
+| `down_rate`, `up_rate` | bytes por segundo, somando todos |
+| `config` | os ajustes: `default_dir`, `max_downloading`, `down_limit`, `up_limit`, `ratio_target`, `network` (`listen`, `port`, `dht`, `lsd`, `upnp`), `theme` (`dark` ou `light`) e `reduce_motion` |
+
+Cada item de `torrents`:
+
+| Chave | Conteúdo |
+|---|---|
+| `id`, `name` | info hash e nome |
+| `dir` | destino final, já com a subpasta do torrent |
+| `state` | `fetching_metadata`, `verifying`, `downloading`, `seeding`, `queued`, `stopped`, `completed` ou `failed` |
+| `error` | o motivo, quando `state` é `failed` |
+| `awaiting_choice` | magnet com metadados e ainda sem pasta nem arquivos escolhidos |
+| `size`, `downloaded` | bytes, só dos arquivos escolhidos |
+| `uploaded` | bytes enviados ao todo; não zera ao pausar nem ao reabrir |
+| `down_rate`, `up_rate` | bytes por segundo |
+| `eta` | tempo que falta, em `secs` e `nanos`, ou `null` |
+| `peers`, `position` | pares conectados e lugar na fila, a partir de 0 |
+| `piece_bar` | mapa de pedaços em 48 células, de 0 a 255; vazio enquanto não há mapa |
+| `added_at`, `completed_at` | segundos Unix |
+
+A prévia tem `id`, `name`, `total`, `root` (a subpasta, ou `null` num arquivo solto) e `files`, com `index`, `path` e `size` de cada um. Um torrent pode pular índices: arquivo de preenchimento não aparece.
 
 ## Códigos de saída
 

@@ -9,8 +9,8 @@ use std::{path::PathBuf, process::ExitCode};
 
 use clap::Parser;
 use eframe::egui::ViewportBuilder;
-use seedpace_core::{Erro, Rede};
-use seedpace_engine::{Motor, pasta_estado_padrao};
+use seedpace_core::{Error, Network};
+use seedpace_engine::{Engine, pasta_estado_padrao};
 
 use crate::{
     janela::Janela,
@@ -46,33 +46,37 @@ struct Opcoes {
 }
 
 fn main() -> ExitCode {
-    let Err(erro) = rodar(Opcoes::parse()) else {
+    let Err(error) = rodar(Opcoes::parse()) else {
         return ExitCode::SUCCESS;
     };
-    eprintln!("seedpace-app: {erro}");
-    match erro {
-        Erro::EstadoEmUso => ExitCode::from(3),
+    eprintln!("seedpace-app: {error}");
+    match error {
+        Error::StateInUse => ExitCode::from(3),
         _ => ExitCode::FAILURE,
     }
 }
 
-fn rodar(opcoes: Opcoes) -> Result<(), Erro> {
-    let prova = montar_prova(&opcoes).map_err(Erro::Motor)?;
+fn rodar(opcoes: Opcoes) -> Result<(), Error> {
+    let prova = montar_prova(&opcoes).map_err(Error::Engine)?;
     let sozinha = prova.as_ref().is_some_and(Prova::sozinha);
-    let estado = match opcoes.state {
-        Some(estado) => estado,
+    let state = match opcoes.state {
+        Some(state) => state,
         None => pasta_estado_padrao()?,
     };
-    let runtime = tokio::runtime::Runtime::new().map_err(|erro| Erro::Motor(erro.to_string()))?;
-    let motor = runtime.block_on(Motor::abrir(&estado, opcoes.local_only.map(Rede::so_local)));
-    if matches!(motor, Err(Erro::EstadoEmUso)) && !sozinha {
+    let runtime =
+        tokio::runtime::Runtime::new().map_err(|error| Error::Engine(error.to_string()))?;
+    let motor = runtime.block_on(Engine::abrir(
+        &state,
+        opcoes.local_only.map(Network::local_only),
+    ));
+    if matches!(motor, Err(Error::StateInUse)) && !sozinha {
         // Quem abriu pelo ícone não vê o terminal.
         rfd::MessageDialog::new()
             .set_title("Correnteza")
             .set_description("O Correnteza já está aberto.")
             .show();
     }
-    let mut ponte = Ponte::nova(motor?, runtime.handle());
+    let mut ponte = Ponte::new(motor?, runtime.handle());
     let resultado_da_prova = prova.as_ref().map(Prova::resultado);
 
     let janela = ViewportBuilder::default()
@@ -89,7 +93,7 @@ fn rodar(opcoes: Opcoes) -> Result<(), Erro> {
         "Correnteza",
         nativas,
         Box::new(move |criacao| {
-            Ok(Box::new(Janela::nova(
+            Ok(Box::new(Janela::new(
                 &criacao.egui_ctx,
                 da_janela,
                 fontes,
@@ -98,7 +102,7 @@ fn rodar(opcoes: Opcoes) -> Result<(), Erro> {
         }),
     );
     let fechado = runtime.block_on(ponte.fechar());
-    janela.map_err(|erro| Erro::Motor(format!("a janela não abriu: {erro}")))?;
+    janela.map_err(|error| Error::Engine(format!("a janela não abriu: {error}")))?;
     fechado?;
     resultado_da_prova.map_or(Ok(()), |resultado| resultado.conferir())
 }
@@ -115,5 +119,5 @@ fn montar_prova(opcoes: &Opcoes) -> Result<Option<Prova>, String> {
     let roteiro = prontos.or_else(|| opcoes.roteiro.clone());
     let roteiro = roteiro.as_deref().map(ler_roteiro).transpose()?;
     let filme = opcoes.filme.as_deref().map(Filme::novo).transpose()?;
-    Ok(Prova::nova(roteiro, filme))
+    Ok(Prova::new(roteiro, filme))
 }

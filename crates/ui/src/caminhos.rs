@@ -2,9 +2,9 @@
 
 use std::path::{Path, PathBuf};
 
-pub fn curto(casa: Option<&Path>, caminho: &Path) -> String {
-    let Some(resto) = casa.and_then(|casa| caminho.strip_prefix(casa).ok()) else {
-        return caminho.display().to_string();
+pub fn curto(casa: Option<&Path>, path: &Path) -> String {
+    let Some(resto) = casa.and_then(|casa| path.strip_prefix(casa).ok()) else {
+        return path.display().to_string();
     };
     if resto.as_os_str().is_empty() {
         return "~".to_owned();
@@ -13,10 +13,10 @@ pub fn curto(casa: Option<&Path>, caminho: &Path) -> String {
 }
 
 pub fn por_extenso(casa: Option<&Path>, texto: &str) -> PathBuf {
-    let caminho = Path::new(texto);
-    match (casa, caminho.strip_prefix("~")) {
+    let path = Path::new(texto);
+    match (casa, path.strip_prefix("~")) {
         (Some(casa), Ok(resto)) => casa.join(resto),
-        _ => caminho.to_owned(),
+        _ => path.to_owned(),
     }
 }
 

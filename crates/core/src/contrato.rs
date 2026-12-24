@@ -36,9 +36,9 @@ impl FromStr for Id {
             return Err(invalido());
         }
         let mut bytes = [0; 20];
-        for (indice, byte) in bytes.iter_mut().enumerate() {
-            *byte = u8::from_str_radix(&texto[indice * 2..indice * 2 + 2], 16)
-                .map_err(|_| invalido())?;
+        for (index, byte) in bytes.iter_mut().enumerate() {
+            *byte =
+                u8::from_str_radix(&texto[index * 2..index * 2 + 2], 16).map_err(|_| invalido())?;
         }
         Ok(Self(bytes))
     }
@@ -59,189 +59,189 @@ impl TryFrom<String> for Id {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Fonte {
-    Arquivo(PathBuf),
+pub enum Source {
+    File(PathBuf),
     Magnet(String),
     /// Magnet que já está na lista e já tem os metadados.
-    Pendente(Id),
+    Pending(Id),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Previa {
+pub struct Preview {
     pub id: Id,
-    pub nome: String,
+    pub name: String,
     pub total: u64,
     /// Subpasta do torrent. `None` quando o torrent é um arquivo solto.
-    pub raiz: Option<String>,
-    pub arquivos: Vec<ArquivoPrevia>,
+    pub root: Option<String>,
+    pub files: Vec<PreviewFile>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ArquivoPrevia {
+pub struct PreviewFile {
     /// Posição no torrent. Pode pular números: arquivo de preenchimento não aparece.
-    pub indice: usize,
+    pub index: usize,
     /// Relativo à raiz do torrent.
-    pub caminho: PathBuf,
-    pub tamanho: u64,
+    pub path: PathBuf,
+    pub size: u64,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Adicao {
-    pub pasta: PathBuf,
-    /// Índices de `ArquivoPrevia`. `None` baixa tudo.
-    pub arquivos: Option<Vec<usize>>,
-    pub parado: bool,
-    pub no_topo: bool,
+pub struct AddOptions {
+    pub dir: PathBuf,
+    /// Índices de `PreviewFile`. `None` baixa tudo.
+    pub files: Option<Vec<usize>>,
+    pub stopped: bool,
+    pub at_top: bool,
     /// A pessoa confirmou que os arquivos que já estão no destino são deste torrent.
-    pub usar_existentes: bool,
+    pub use_existing: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum Estado {
-    BuscandoMetadados,
-    Verificando,
-    Baixando,
-    Semeando,
-    NaFila,
-    Parado,
-    Concluido,
-    ComErro,
+pub enum State {
+    FetchingMetadata,
+    Verifying,
+    Downloading,
+    Seeding,
+    Queued,
+    Stopped,
+    Completed,
+    Failed,
 }
 
-impl fmt::Display for Estado {
+impl fmt::Display for State {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.pad(match self {
-            Self::BuscandoMetadados => "buscando metadados",
-            Self::Verificando => "verificando",
-            Self::Baixando => "baixando",
-            Self::Semeando => "semeando",
-            Self::NaFila => "na fila",
-            Self::Parado => "parado",
-            Self::Concluido => "concluído",
-            Self::ComErro => "com erro",
+            Self::FetchingMetadata => "buscando metadados",
+            Self::Verifying => "verificando",
+            Self::Downloading => "baixando",
+            Self::Seeding => "semeando",
+            Self::Queued => "na fila",
+            Self::Stopped => "parado",
+            Self::Completed => "concluído",
+            Self::Failed => "com erro",
         })
     }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Resumo {
+pub struct Summary {
     pub id: Id,
-    pub nome: String,
+    pub name: String,
     /// Destino final, já com a subpasta do torrent.
-    pub pasta: PathBuf,
-    pub estado: Estado,
-    pub erro: Option<String>,
+    pub dir: PathBuf,
+    pub state: State,
+    pub error: Option<String>,
     /// Magnet resolvido sem pasta nem arquivos escolhidos.
-    pub aguarda_escolha: bool,
+    pub awaiting_choice: bool,
     /// Só dos arquivos escolhidos.
-    pub tamanho: u64,
-    pub baixado: u64,
+    pub size: u64,
+    pub downloaded: u64,
     /// Acumulado: não zera ao pausar nem ao reabrir.
-    pub enviado: u64,
+    pub uploaded: u64,
     /// Bytes por segundo.
-    pub descida: u64,
+    pub down_rate: u64,
     /// Bytes por segundo.
-    pub subida: u64,
-    pub resta: Option<Duration>,
-    pub pares: u32,
-    pub ordem: u32,
+    pub up_rate: u64,
+    pub eta: Option<Duration>,
+    pub peers: u32,
+    pub position: u32,
     /// Mapa de pedaços reduzido a 48 células, de 0 a 255. Vazio enquanto o motor não tem o mapa.
-    pub canal: Vec<u8>,
+    pub piece_bar: Vec<u8>,
     /// Segundos Unix.
-    pub adicionado_em: u64,
+    pub added_at: u64,
     /// Segundos Unix.
-    pub concluido_em: Option<u64>,
+    pub completed_at: Option<u64>,
 }
 
-impl Resumo {
+impl Summary {
     /// De 0 a 1.
-    pub fn progresso(&self) -> f32 {
-        if self.tamanho == 0 {
+    pub fn progress(&self) -> f32 {
+        if self.size == 0 {
             return 0.0;
         }
-        (self.baixado as f64 / self.tamanho as f64).min(1.0) as f32
+        (self.downloaded as f64 / self.size as f64).min(1.0) as f32
     }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Retrato {
+pub struct Snapshot {
     /// Cresce a cada publicação.
-    pub serie: u64,
-    pub torrents: Vec<Resumo>,
-    pub descida: u64,
-    pub subida: u64,
+    pub serial: u64,
+    pub torrents: Vec<Summary>,
+    pub down_rate: u64,
+    pub up_rate: u64,
     pub config: Config,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Detalhe {
-    pub arquivos: Vec<ArquivoDetalhe>,
+pub struct Details {
+    pub files: Vec<FileDetails>,
     /// Um valor por célula do canal grande, de 0 a 255.
-    pub pedacos: Vec<u8>,
-    pub total_pedacos: u32,
-    pub tamanho_pedaco: u32,
+    pub pieces: Vec<u8>,
+    pub piece_count: u32,
+    pub piece_size: u32,
     pub trackers: u32,
     pub magnet: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ArquivoDetalhe {
-    pub indice: usize,
-    pub caminho: PathBuf,
-    pub tamanho: u64,
-    pub baixado: u64,
-    pub escolhido: bool,
+pub struct FileDetails {
+    pub index: usize,
+    pub path: PathBuf,
+    pub size: u64,
+    pub downloaded: u64,
+    pub selected: bool,
     /// Já estava no destino antes de adicionar. "Remover apagando" o leva se estiver escolhido e não
     /// toca nele se estiver fora da escolha.
-    pub ja_existia: bool,
+    pub preexisting: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Config {
-    pub pasta_padrao: PathBuf,
-    pub max_baixando: u32,
+    pub default_dir: PathBuf,
+    pub max_downloading: u32,
     /// Bytes por segundo.
-    pub limite_descida: Option<u32>,
+    pub down_limit: Option<u32>,
     /// Bytes por segundo.
-    pub limite_subida: Option<u32>,
-    pub alvo_ratio: Option<f32>,
-    pub rede: Rede,
-    pub tema: Tema,
-    pub reduzir_movimento: bool,
+    pub up_limit: Option<u32>,
+    pub ratio_target: Option<f32>,
+    pub network: Network,
+    pub theme: Theme,
+    pub reduce_motion: bool,
 }
 
 impl Config {
-    pub fn nova(pasta_padrao: PathBuf, rede: Rede) -> Self {
+    pub fn new(default_dir: PathBuf, network: Network) -> Self {
         Self {
-            pasta_padrao,
-            max_baixando: 3,
-            limite_descida: None,
-            limite_subida: None,
-            alvo_ratio: None,
-            rede,
-            tema: Tema::Escuro,
-            reduzir_movimento: false,
+            default_dir,
+            max_downloading: 3,
+            down_limit: None,
+            up_limit: None,
+            ratio_target: None,
+            network,
+            theme: Theme::Dark,
+            reduce_motion: false,
         }
     }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Rede {
-    pub escuta: IpAddr,
+pub struct Network {
+    pub listen: IpAddr,
     /// Zero deixa o sistema sortear.
-    pub porta: u16,
+    pub port: u16,
     pub dht: bool,
     pub lsd: bool,
     pub upnp: bool,
 }
 
-impl Rede {
+impl Network {
     /// UPnP fica desligado porque mexe no roteador da pessoa.
-    pub fn publica(porta: u16) -> Self {
+    pub fn public(port: u16) -> Self {
         Self {
-            escuta: Ipv6Addr::UNSPECIFIED.into(),
-            porta,
+            listen: Ipv6Addr::UNSPECIFIED.into(),
+            port,
             dht: true,
             lsd: true,
             upnp: false,
@@ -250,10 +250,10 @@ impl Rede {
 
     /// Para teste e demonstração: nada sai desta máquina. Com a escuta em loopback, o motor também
     /// ignora os trackers e os pares de fora.
-    pub fn so_local(porta: u16) -> Self {
+    pub fn local_only(port: u16) -> Self {
         Self {
-            escuta: Ipv4Addr::LOCALHOST.into(),
-            porta,
+            listen: Ipv4Addr::LOCALHOST.into(),
+            port,
             dht: false,
             lsd: false,
             upnp: false,
@@ -263,80 +263,80 @@ impl Rede {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum Tema {
+pub enum Theme {
     #[default]
-    Escuro,
-    Claro,
+    Dark,
+    Light,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Erro {
-    NaoEncontrado(Id),
-    EstadoEmUso,
-    TorrentInvalido(String),
-    CaminhoRecusado {
-        nome: String,
-        motivo: String,
+pub enum Error {
+    NotFound(Id),
+    StateInUse,
+    InvalidTorrent(String),
+    PathRejected {
+        name: String,
+        reason: String,
     },
-    /// Só segue com `Adicao::usar_existentes`.
-    DestinoOcupado {
-        existentes: Vec<PathBuf>,
+    /// Só segue com `AddOptions::use_existing`.
+    DestinationOccupied {
+        existing: Vec<PathBuf>,
     },
     /// O arquivo no disco é maior que o do torrent e seria cortado: nunca segue.
-    ArquivoMaior {
-        caminho: PathBuf,
+    FileLarger {
+        path: PathBuf,
     },
     /// O caminho pertence a outro torrent da lista: nunca segue.
-    DestinoDeOutro {
-        caminho: PathBuf,
-        de: Id,
+    DestinationOwned {
+        path: PathBuf,
+        owner: Id,
     },
     /// Caminho e motivo de cada arquivo que ficou.
-    NaoApagados {
-        restaram: Vec<(PathBuf, String)>,
+    NotDeleted {
+        remaining: Vec<(PathBuf, String)>,
     },
-    Disco(String),
-    Motor(String),
+    Disk(String),
+    Engine(String),
 }
 
-impl fmt::Display for Erro {
+impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NaoEncontrado(id) => write!(f, "o torrent {id} não está na lista"),
-            Self::EstadoEmUso => f.write_str("o Seedpace já está aberto com esta pasta de estado"),
-            Self::TorrentInvalido(motivo) => write!(f, "torrent inválido: {motivo}"),
-            Self::CaminhoRecusado { nome, motivo } => {
-                write!(f, "torrent recusado: o nome {nome:?} {motivo}")
+            Self::NotFound(id) => write!(f, "o torrent {id} não está na lista"),
+            Self::StateInUse => f.write_str("o Seedpace já está aberto com esta pasta de estado"),
+            Self::InvalidTorrent(reason) => write!(f, "torrent inválido: {reason}"),
+            Self::PathRejected { name, reason } => {
+                write!(f, "torrent recusado: o nome {name:?} {reason}")
             }
-            Self::DestinoOcupado { existentes } => {
+            Self::DestinationOccupied { existing } => {
                 f.write_str("já existem arquivos com esses nomes no destino:")?;
-                existentes
+                existing
                     .iter()
-                    .try_for_each(|caminho| write!(f, "\n  {}", caminho.display()))
+                    .try_for_each(|path| write!(f, "\n  {}", path.display()))
             }
-            Self::ArquivoMaior { caminho } => write!(
+            Self::FileLarger { path } => write!(
                 f,
                 "{} já existe e é maior que o arquivo do torrent; escolha outra pasta",
-                caminho.display()
+                path.display()
             ),
-            Self::DestinoDeOutro { caminho, de } => write!(
+            Self::DestinationOwned { path, owner } => write!(
                 f,
-                "{} já é usado pelo torrent {de}; escolha outra pasta",
-                caminho.display()
+                "{} já é usado pelo torrent {owner}; escolha outra pasta",
+                path.display()
             ),
-            Self::NaoApagados { restaram } => {
+            Self::NotDeleted { remaining } => {
                 f.write_str("estes arquivos não foram apagados:")?;
-                restaram.iter().try_for_each(|(caminho, motivo)| {
-                    write!(f, "\n  {}: {motivo}", caminho.display())
-                })
+                remaining
+                    .iter()
+                    .try_for_each(|(path, reason)| write!(f, "\n  {}: {reason}", path.display()))
             }
-            Self::Disco(motivo) => write!(f, "erro de disco: {motivo}"),
-            Self::Motor(motivo) => write!(f, "erro no motor: {motivo}"),
+            Self::Disk(reason) => write!(f, "erro de disco: {reason}"),
+            Self::Engine(reason) => write!(f, "erro no motor: {reason}"),
         }
     }
 }
 
-impl std::error::Error for Erro {}
+impl std::error::Error for Error {}
 
 #[cfg(test)]
 mod tests {
@@ -358,7 +358,7 @@ mod tests {
 
     #[test]
     fn rede_so_local_nao_descobre_pares_fora_da_maquina() {
-        let rede = Rede::so_local(4251);
-        assert!(rede.escuta.is_loopback() && !rede.dht && !rede.lsd && !rede.upnp);
+        let network = Network::local_only(4251);
+        assert!(network.listen.is_loopback() && !network.dht && !network.lsd && !network.upnp);
     }
 }

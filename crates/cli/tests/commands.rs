@@ -13,29 +13,29 @@ use std::{
 };
 
 use common::{Aberto, certo, recusado, seedpace, texto};
-use seedpace_core::{Estado, Previa, Retrato};
+use seedpace_core::{Preview, Snapshot, State};
 use support::*;
 
 /// Um `.torrent` de três arquivos e uma pasta de destino vazia, sem motor aberto neste processo.
 struct Cena {
     temporaria: tempfile::TempDir,
-    estado: PathBuf,
+    state: PathBuf,
     torrent: PathBuf,
     origem: PathBuf,
     destino: PathBuf,
 }
 
 impl Cena {
-    async fn nova(nome: &str, bytes_por_arquivo: usize) -> Self {
+    async fn new(name: &str, bytes_por_arquivo: usize) -> Self {
         let temporaria = pasta_temporaria();
-        let raiz = temporaria.path();
-        let origem = gerar_arquivos(&raiz.join("origem"), nome, bytes_por_arquivo);
-        let torrent = raiz.join(format!("{nome}.torrent"));
+        let root = temporaria.path();
+        let origem = gerar_arquivos(&root.join("origem"), name, bytes_por_arquivo);
+        let torrent = root.join(format!("{name}.torrent"));
         criar_torrent(&origem, &torrent).await;
-        let destino = raiz.join("destino");
+        let destino = root.join("destino");
         std::fs::create_dir(&destino).unwrap();
         Self {
-            estado: raiz.join("estado"),
+            state: root.join("estado"),
             temporaria,
             torrent,
             origem,
@@ -43,47 +43,47 @@ impl Cena {
         }
     }
 
-    fn raiz(&self) -> &Path {
+    fn root(&self) -> &Path {
         self.temporaria.path()
     }
 
-    fn previa(&self, torrent: &Path) -> Previa {
-        serde_json::from_str(&certo(&self.estado, &["files", texto(torrent), "--json"])).unwrap()
+    fn previa(&self, torrent: &Path) -> Preview {
+        serde_json::from_str(&certo(&self.state, &["files", texto(torrent), "--json"])).unwrap()
     }
 
-    fn lista(&self) -> Retrato {
-        serde_json::from_str(&certo(&self.estado, &["list", "--json"])).unwrap()
+    fn lista(&self) -> Snapshot {
+        serde_json::from_str(&certo(&self.state, &["list", "--json"])).unwrap()
     }
 }
 
-fn indice(previa: &Previa, nome: &str) -> String {
+fn index(previa: &Preview, name: &str) -> String {
     let arquivo = previa
-        .arquivos
+        .files
         .iter()
-        .find(|arquivo| arquivo.caminho.ends_with(nome));
-    arquivo.unwrap().indice.to_string()
+        .find(|arquivo| arquivo.path.ends_with(name));
+    arquivo.unwrap().index.to_string()
 }
 
 #[test]
 fn arquivos_e_lista_nao_abrem_o_motor_nem_mudam_nada() {
     com_rede(|| async {
-        let cena = Cena::nova("fotos-da-serra", 100_000).await;
+        let cena = Cena::new("fotos-da-serra", 100_000).await;
 
-        assert!(certo(&cena.estado, &["list"]).contains("nenhum torrent"));
-        assert_eq!(certo(&cena.estado, &["list", "--json"]), "");
-        let saida = certo(&cena.estado, &["files", texto(&cena.torrent)]);
+        assert!(certo(&cena.state, &["list"]).contains("nenhum torrent"));
+        assert_eq!(certo(&cena.state, &["list", "--json"]), "");
+        let saida = certo(&cena.state, &["files", texto(&cena.torrent)]);
         assert!(saida.contains("mirante.raw"), "{saida}");
-        assert_eq!(cena.previa(&cena.torrent).arquivos.len(), 3);
-        assert!(!cena.estado.exists(), "nada foi criado");
+        assert_eq!(cena.previa(&cena.torrent).files.len(), 3);
+        assert!(!cena.state.exists(), "nada foi criado");
     });
 }
 
 #[test]
 fn muda_e_grava_e_a_segunda_instancia_sai_com_3() {
     com_rede(|| async {
-        let cena = Cena::nova("fotos-da-serra", 100_000).await;
-        let outra = Cena::nova("disco-ao-vivo-flac", 50_000).await;
-        let estado = &cena.estado;
+        let cena = Cena::new("fotos-da-serra", 100_000).await;
+        let outra = Cena::new("disco-ao-vivo-flac", 50_000).await;
+        let state = &cena.state;
         for torrent in [&cena.torrent, &outra.torrent] {
             let argumentos = [
                 "download",
@@ -92,57 +92,55 @@ fn muda_e_grava_e_a_segunda_instancia_sai_com_3() {
                 texto(&cena.destino),
                 "--stopped",
             ];
-            certo(estado, &argumentos);
+            certo(state, &argumentos);
         }
         let (um, dois) = (cena.previa(&cena.torrent), cena.previa(&outra.torrent));
         let prefixo = &um.id.to_string()[..8];
         assert_eq!(cena.lista().torrents.len(), 2);
-        assert_eq!(cena.lista().torrents[0].estado, Estado::Parado);
+        assert_eq!(cena.lista().torrents[0].state, State::Stopped);
 
         for comando in ["pause", "resume", "verify", "remove"] {
-            let erro = recusado(estado, &[comando, "ffffffffffff"]);
-            assert!(erro.contains("ffffffffffff"), "{erro}");
+            let error = recusado(state, &[comando, "ffffffffffff"]);
+            assert!(error.contains("ffffffffffff"), "{error}");
         }
-        assert!(recusado(estado, &["queue", "nao-e-hash", "1"]).contains("nao-e-hash"));
-        assert!(recusado(estado, &["pause", ""]).contains("lista"));
+        assert!(recusado(state, &["queue", "nao-e-hash", "1"]).contains("nao-e-hash"));
+        assert!(recusado(state, &["pause", ""]).contains("lista"));
         assert_eq!(
-            seedpace(estado, &["queue", prefixo, "0"]).status.code(),
+            seedpace(state, &["queue", prefixo, "0"]).status.code(),
             Some(2)
         );
 
-        certo(estado, &["queue", &dois.id.to_string(), "1"]);
+        certo(state, &["queue", &dois.id.to_string(), "1"]);
         assert_eq!(cena.lista().torrents[0].id, dois.id);
-        certo(estado, &["resume", prefixo]);
-        assert_ne!(cena.lista().torrents[1].estado, Estado::Parado);
-        certo(estado, &["pause", prefixo]);
-        assert_eq!(cena.lista().torrents[1].estado, Estado::Parado);
-        certo(estado, &["verify", prefixo]);
+        certo(state, &["resume", prefixo]);
+        assert_ne!(cena.lista().torrents[1].state, State::Stopped);
+        certo(state, &["pause", prefixo]);
+        assert_eq!(cena.lista().torrents[1].state, State::Stopped);
+        certo(state, &["verify", prefixo]);
 
-        certo(estado, &["limit", "--down", "2M", "--up", "500K"]);
+        certo(state, &["limit", "--down", "2M", "--up", "500K"]);
         let limites = cena.lista().config;
-        assert_eq!(limites.limite_descida, Some(2 << 20));
-        assert_eq!(limites.limite_subida, Some(500 << 10));
-        certo(estado, &["limit", "--up", "0"]);
-        assert!(certo(estado, &["limit"]).contains("sem limite"));
-        assert_eq!(cena.lista().config.limite_descida, Some(2 << 20));
-        assert!(recusado(estado, &["limit", "--down", "1K"]).contains("16 KiB"));
+        assert_eq!(limites.down_limit, Some(2 << 20));
+        assert_eq!(limites.up_limit, Some(500 << 10));
+        certo(state, &["limit", "--up", "0"]);
+        assert!(certo(state, &["limit"]).contains("sem limite"));
+        assert_eq!(cena.lista().config.down_limit, Some(2 << 20));
+        assert!(recusado(state, &["limit", "--down", "1K"]).contains("16 KiB"));
         assert_eq!(
-            seedpace(estado, &["limit", "--down", "muito"])
-                .status
-                .code(),
+            seedpace(state, &["limit", "--down", "muito"]).status.code(),
             Some(2)
         );
 
-        certo(estado, &["remove", prefixo]);
+        certo(state, &["remove", prefixo]);
         assert_eq!(cena.lista().torrents.len(), 1);
         assert!(
             cena.destino.join("fotos-da-serra").exists(),
             "sem apagar, fica"
         );
 
-        let rodando = Aberto::iniciar(estado, &["run"]);
+        let rodando = Aberto::iniciar(state, &["run"]);
         rodando.proximo();
-        let saida = seedpace(estado, &["pause", &dois.id.to_string()]);
+        let saida = seedpace(state, &["pause", &dois.id.to_string()]);
         assert_eq!(saida.status.code(), Some(3), "{saida:?}");
         assert_eq!(cena.lista().torrents.len(), 1, "lista não disputa a trava");
         rodando.interromper();
@@ -152,7 +150,7 @@ fn muda_e_grava_e_a_segunda_instancia_sai_com_3() {
 #[test]
 fn arquivo_alheio_so_e_usado_com_a_confirmacao() {
     com_rede(|| async {
-        let cena = Cena::nova("fotos-da-serra", 100_000).await;
+        let cena = Cena::new("fotos-da-serra", 100_000).await;
         let alheio = cena.destino.join("fotos-da-serra/trilha.raw");
         std::fs::create_dir_all(alheio.parent().unwrap()).unwrap();
         std::fs::write(&alheio, b"anotacoes da pessoa").unwrap();
@@ -165,32 +163,32 @@ fn arquivo_alheio_so_e_usado_com_a_confirmacao() {
             "--exit-when-done",
         ];
 
-        assert!(recusado(&cena.estado, &baixar).contains("trilha.raw"));
+        assert!(recusado(&cena.state, &baixar).contains("trilha.raw"));
         assert_eq!(sha256(&alheio), antes);
-        assert!(certo(&cena.estado, &["list"]).contains("nenhum torrent"));
+        assert!(certo(&cena.state, &["list"]).contains("nenhum torrent"));
 
         // O magnet é aceito na hora, e a recusa chega junto com os metadados.
         let semeador = semear(
-            &cena.raiz().join("semeador"),
+            &cena.root().join("semeador"),
             &cena.torrent,
-            &cena.raiz().join("origem"),
+            &cena.root().join("origem"),
         )
         .await;
         let id = cena.previa(&cena.torrent).id;
         let magnet = format!("magnet:?xt=urn:btih:{id}&tr={}", Tracker::url());
         let pelo_magnet = ["download", &magnet, "--dir", texto(&cena.destino)];
-        assert!(recusado(&cena.estado, &pelo_magnet).contains("trilha.raw"));
+        assert!(recusado(&cena.state, &pelo_magnet).contains("trilha.raw"));
         assert_eq!(sha256(&alheio), antes);
-        certo(&cena.estado, &["remove", &id.to_string()]);
+        certo(&cena.state, &["remove", &id.to_string()]);
         semeador.fechar().await.unwrap();
         let duas = ["download", "a.torrent", "b.torrent", "--only", "0"];
-        assert_eq!(seedpace(&cena.estado, &duas).status.code(), Some(2));
+        assert_eq!(seedpace(&cena.state, &duas).status.code(), Some(2));
 
         // Com o conteúdo certo no lugar e a confirmação, nem precisa de quem semeie.
         std::fs::remove_dir_all(cena.destino.join("fotos-da-serra")).unwrap();
         copiar(&cena.origem, &cena.destino.join("fotos-da-serra"));
         let confirmado = [&baixar[..], &["--use-existing"]].concat();
-        assert!(certo(&cena.estado, &confirmado).contains("100%"));
+        assert!(certo(&cena.state, &confirmado).contains("100%"));
         assert_eq!(
             hashes(&cena.destino.join("fotos-da-serra")),
             hashes(&cena.origem)
@@ -210,31 +208,31 @@ impl Drop for SoLeitura {
 #[test]
 fn remover_apagando_so_leva_o_que_e_do_torrent_e_conta_o_que_ficou() {
     com_rede(|| async {
-        let cena = Cena::nova("fotos-da-serra", 100_000).await;
-        let pasta = cena.destino.join("fotos-da-serra");
+        let cena = Cena::new("fotos-da-serra", 100_000).await;
+        let dir = cena.destino.join("fotos-da-serra");
         // O que já existia e não foi escolhido, mais dois arquivos que não são do torrent.
-        std::fs::create_dir_all(&pasta).unwrap();
-        std::fs::copy(cena.origem.join("trilha.raw"), pasta.join("trilha.raw")).unwrap();
-        std::fs::write(pasta.join("notas.txt"), b"notas").unwrap();
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::copy(cena.origem.join("trilha.raw"), dir.join("trilha.raw")).unwrap();
+        std::fs::write(dir.join("notas.txt"), b"notas").unwrap();
         std::fs::write(cena.destino.join("outro.txt"), b"outro").unwrap();
         let ficam = [
-            pasta.join("trilha.raw"),
-            pasta.join("notas.txt"),
+            dir.join("trilha.raw"),
+            dir.join("notas.txt"),
             cena.destino.join("outro.txt"),
         ];
         let antes = ficam.each_ref().map(|arquivo| sha256(arquivo));
 
         let semeador = semear(
-            &cena.raiz().join("semeador"),
+            &cena.root().join("semeador"),
             &cena.torrent,
-            &cena.raiz().join("origem"),
+            &cena.root().join("origem"),
         )
         .await;
         let previa = cena.previa(&cena.torrent);
         let so = format!(
             "{},{}",
-            indice(&previa, "cachoeira.raw"),
-            indice(&previa, "mirante.raw")
+            index(&previa, "cachoeira.raw"),
+            index(&previa, "mirante.raw")
         );
         let baixar = [
             "download",
@@ -246,17 +244,17 @@ fn remover_apagando_so_leva_o_que_e_do_torrent_e_conta_o_que_ficou() {
             "--use-existing",
             "--exit-when-done",
         ];
-        certo(&cena.estado, &baixar);
+        certo(&cena.state, &baixar);
         semeador.fechar().await.unwrap();
 
-        let trancada = SoLeitura(pasta.join("dia 2"));
+        let trancada = SoLeitura(dir.join("dia 2"));
         set_permissions(&trancada.0, Permissions::from_mode(0o555)).unwrap();
         let id = previa.id.to_string();
-        let erro = recusado(&cena.estado, &["remove", &id, "--delete-files"]);
+        let error = recusado(&cena.state, &["remove", &id, "--delete-files"]);
 
-        assert!(erro.contains("mirante.raw"), "{erro}");
+        assert!(error.contains("mirante.raw"), "{error}");
         assert!(trancada.0.join("mirante.raw").exists());
-        assert!(!pasta.join("cachoeira.raw").exists());
+        assert!(!dir.join("cachoeira.raw").exists());
         assert_eq!(ficam.each_ref().map(|arquivo| sha256(arquivo)), antes);
         assert!(cena.lista().torrents.is_empty());
     });
@@ -265,7 +263,7 @@ fn remover_apagando_so_leva_o_que_e_do_torrent_e_conta_o_que_ficou() {
 #[test]
 fn ate_ratio_para_o_torrent_na_meta() {
     com_rede(|| async {
-        let cena = Cena::nova("fotos-da-serra", 100_000).await;
+        let cena = Cena::new("fotos-da-serra", 100_000).await;
         copiar(&cena.origem, &cena.destino.join("fotos-da-serra"));
         let baixar = [
             "download",
@@ -276,30 +274,30 @@ fn ate_ratio_para_o_torrent_na_meta() {
             "--until-ratio",
             "0.5",
         ];
-        let rodando = Aberto::iniciar(&cena.estado, &baixar);
-        rodando.esperar_estado(Estado::Semeando);
+        let rodando = Aberto::iniciar(&cena.state, &baixar);
+        rodando.esperar_estado(State::Seeding);
         // Quem baixa dele é outro motor, na porta do semeador: o enviado passa do tamanho.
-        let outro = seedpace_engine::Motor::abrir(
-            &cena.raiz().join("outro"),
-            Some(seedpace_core::Rede::so_local(PORTA_SEMEADOR)),
+        let outro = seedpace_engine::Engine::abrir(
+            &cena.root().join("outro"),
+            Some(seedpace_core::Network::local_only(PORTA_SEMEADOR)),
         )
         .await
         .unwrap();
         let id = outro
-            .previa(seedpace_core::Fonte::Arquivo(cena.torrent.clone()))
+            .previa(seedpace_core::Source::File(cena.torrent.clone()))
             .await
             .unwrap()
             .id;
-        let copia = cena.raiz().join("copia");
+        let copia = cena.root().join("copia");
         std::fs::create_dir(&copia).unwrap();
         outro.adicionar(id, em(&copia)).await.unwrap();
 
-        let torrent = rodando.esperar_estado(Estado::Concluido);
-        assert!(torrent.enviado * 2 >= torrent.tamanho, "{torrent:?}");
+        let torrent = rodando.esperar_estado(State::Completed);
+        assert!(torrent.uploaded * 2 >= torrent.size, "{torrent:?}");
         outro.fechar().await.unwrap();
         assert_eq!(
             seedpace(
-                &cena.estado,
+                &cena.state,
                 &["download", texto(&cena.torrent), "--until-ratio", "0"]
             )
             .status

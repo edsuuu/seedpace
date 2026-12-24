@@ -1,4 +1,4 @@
-//! Um torrent da lista: lê os fatos e monta o `Resumo`.
+//! Um torrent da lista: lê os fatos e monta o `Summary`.
 
 use std::{
     collections::HashSet,
@@ -8,9 +8,8 @@ use std::{
 };
 
 use seedpace_core::{
-    ArquivoDetalhe, ArquivoPrevia, Detalhe, Erro, Id, Previa, Resumo, caminho,
-    estado::{Fatos, Intencao, Situacao},
-    fila,
+    Details, Error, FileDetails, Id, Preview, PreviewFile, Summary, fila, path,
+    state::{Fatos, Intencao, Situacao},
 };
 use tokio::task::AbortHandle;
 
@@ -26,18 +25,18 @@ const CELULAS_DO_DETALHE: usize = 480;
 pub struct Item {
     pub registro: Registro,
     /// `None` enquanto o magnet não traz os metadados, ou se a cópia do `.torrent` se perdeu.
-    previa: Option<Arc<Previa>>,
+    previa: Option<Arc<Preview>>,
     /// Guardada na primeira vez que alguém pede o detalhe.
     pub ficha: Option<Ficha>,
     /// `None` fora da librqbit.
     pub punho: Option<Punho>,
     /// Por que o torrent está fora da librqbit.
-    pub falha: Option<Erro>,
+    pub falha: Option<Error>,
     /// Alguém pausou no meio da conferência. A librqbit não diferencia isso de "conferindo".
     pub conferencia_interrompida: bool,
     pub busca: Option<Busca>,
     /// Só dos arquivos escolhidos.
-    tamanho: u64,
+    size: u64,
     /// Última leitura do contador da librqbit. Ver `fila::acumular`.
     ultimo_enviado: u64,
 }
@@ -52,20 +51,20 @@ impl Drop for Busca {
 }
 
 impl Item {
-    pub fn novo(id: Id, nome: String) -> Self {
+    pub fn novo(id: Id, name: String) -> Self {
         Self::guardado(Registro {
             id,
-            nome,
+            name,
             magnet: None,
             adicao: None,
-            pasta: None,
-            arquivos: None,
+            dir: None,
+            files: None,
             ja_existiam: Vec::new(),
             colocado: false,
             intencao: Intencao::Rodar,
-            enviado: 0,
-            adicionado_em: agora(),
-            concluido_em: None,
+            uploaded: 0,
+            added_at: agora(),
+            completed_at: None,
         })
     }
 
@@ -78,31 +77,31 @@ impl Item {
             falha: None,
             conferencia_interrompida: false,
             busca: None,
-            tamanho: 0,
+            size: 0,
             ultimo_enviado: 0,
         }
     }
 
-    pub fn previa(&self) -> Option<&Arc<Previa>> {
+    pub fn previa(&self) -> Option<&Arc<Preview>> {
         self.previa.as_ref()
     }
 
-    pub fn conhecer(&mut self, previa: Previa) {
-        self.registro.nome.clone_from(&previa.nome);
+    pub fn conhecer(&mut self, previa: Preview) {
+        self.registro.name.clone_from(&previa.name);
         self.previa = Some(Arc::new(previa));
         self.ficha = None;
         self.medir();
     }
 
-    pub fn escolher(&mut self, arquivos: Option<Vec<usize>>) {
-        self.registro.arquivos = arquivos;
+    pub fn escolher(&mut self, files: Option<Vec<usize>>) {
+        self.registro.files = files;
         self.medir();
     }
 
     fn medir(&mut self) {
-        self.tamanho = self.previa.as_ref().map_or(0, |previa| {
-            escolhidos(previa, self.registro.arquivos.as_deref())
-                .map(|arquivo| arquivo.tamanho)
+        self.size = self.previa.as_ref().map_or(0, |previa| {
+            escolhidos(previa, self.registro.files.as_deref())
+                .map(|arquivo| arquivo.size)
                 .sum()
         });
     }
@@ -110,13 +109,13 @@ impl Item {
     /// Pasta final, já com a subpasta do torrent.
     pub fn destino(&self) -> Option<PathBuf> {
         let previa = self.previa.as_ref()?;
-        let pasta = self.registro.pasta.as_ref()?;
-        Some(caminho::destino(pasta, previa))
+        let dir = self.registro.dir.as_ref()?;
+        Some(path::destino(dir, previa))
     }
 
     /// Onde caem todos os arquivos dele, conhecidos ou não: a subpasta do torrent ou o arquivo solto.
     pub fn lugar(&self) -> Option<PathBuf> {
-        Some(self.registro.pasta.as_ref()?.join(&self.registro.nome))
+        Some(self.registro.dir.as_ref()?.join(&self.registro.name))
     }
 
     /// Caminho final de cada arquivo do torrent.
@@ -125,9 +124,9 @@ impl Item {
             return Vec::new();
         };
         previa
-            .arquivos
+            .files
             .iter()
-            .map(|arquivo| destino.join(&arquivo.caminho))
+            .map(|arquivo| destino.join(&arquivo.path))
             .collect()
     }
 
@@ -143,8 +142,11 @@ impl Item {
         if self.conferencia_interrompida {
             leitura.situacao = Situacao::ConferenciaInterrompida;
         }
-        (self.registro.enviado, self.ultimo_enviado) =
-            fila::acumular(self.registro.enviado, self.ultimo_enviado, leitura.enviado);
+        (self.registro.uploaded, self.ultimo_enviado) = fila::acumular(
+            self.registro.uploaded,
+            self.ultimo_enviado,
+            leitura.uploaded,
+        );
         leitura
     }
 
@@ -152,7 +154,7 @@ impl Item {
         if let Some(falha) = &self.falha {
             return Situacao::ForaDoMotor(falha.to_string());
         }
-        if self.registro.pasta.is_some() {
+        if self.registro.dir.is_some() {
             // Entre registrar e a librqbit aceitar, a conferência está por começar.
             return Situacao::Conferindo;
         }
@@ -169,47 +171,47 @@ impl Item {
             situacao: leitura.situacao.clone(),
             concluido: leitura.concluido,
             intencao: self.registro.intencao,
-            enviado: self.registro.enviado,
-            tamanho: self.tamanho,
+            uploaded: self.registro.uploaded,
+            size: self.size,
         };
         (fatos, leitura)
     }
 
-    pub fn resumir(&mut self, ordem: u32) -> Resumo {
+    pub fn resumir(&mut self, position: u32) -> Summary {
         let (fatos, leitura) = self.fatos();
         if matches!(fatos.situacao, Situacao::Ativo | Situacao::Pausado) {
-            self.registro.concluido_em = fatos
+            self.registro.completed_at = fatos
                 .concluido
-                .then(|| self.registro.concluido_em.unwrap_or_else(agora));
+                .then(|| self.registro.completed_at.unwrap_or_else(agora));
         }
-        let baixado = leitura.baixado.min(self.tamanho);
-        let falta = self.tamanho - baixado;
-        let pasta = self
+        let downloaded = leitura.downloaded.min(self.size);
+        let falta = self.size - downloaded;
+        let dir = self
             .destino()
-            .or_else(|| self.registro.pasta.clone())
-            .or_else(|| Some(self.registro.adicao.as_ref()?.pasta.clone()))
+            .or_else(|| self.registro.dir.clone())
+            .or_else(|| Some(self.registro.adicao.as_ref()?.dir.clone()))
             .unwrap_or_default();
-        Resumo {
+        Summary {
             id: fatos.id,
-            nome: self.registro.nome.clone(),
-            pasta,
-            estado: fatos.estado(),
-            erro: fatos.erro().map(ToOwned::to_owned),
-            aguarda_escolha: self.previa.is_some() && self.registro.pasta.is_none(),
-            tamanho: self.tamanho,
-            baixado,
-            enviado: self.registro.enviado,
-            descida: leitura.descida,
-            subida: leitura.subida,
-            resta: falta
-                .checked_div(leitura.descida)
+            name: self.registro.name.clone(),
+            dir,
+            state: fatos.state(),
+            error: fatos.error().map(ToOwned::to_owned),
+            awaiting_choice: self.previa.is_some() && self.registro.dir.is_none(),
+            size: self.size,
+            downloaded,
+            uploaded: self.registro.uploaded,
+            down_rate: leitura.down_rate,
+            up_rate: leitura.up_rate,
+            eta: falta
+                .checked_div(leitura.down_rate)
                 .filter(|_| !leitura.concluido)
                 .map(Duration::from_secs),
-            pares: leitura.pares,
-            ordem,
-            canal: self.mapa(CELULAS_DO_CANAL),
-            adicionado_em: self.registro.adicionado_em,
-            concluido_em: self.registro.concluido_em,
+            peers: leitura.peers,
+            position,
+            piece_bar: self.mapa(CELULAS_DO_CANAL),
+            added_at: self.registro.added_at,
+            completed_at: self.registro.completed_at,
         }
     }
 
@@ -219,30 +221,30 @@ impl Item {
             .map_or_else(Vec::new, |punho| punho.mapa(celulas))
     }
 
-    pub fn detalhar(&mut self, ficha: Ficha) -> Detalhe {
+    pub fn detalhar(&mut self, ficha: Ficha) -> Details {
         let por_arquivo = self.ler().por_arquivo;
         let registro = &self.registro;
         let ja_existiam: HashSet<_> = registro.ja_existiam.iter().collect();
         let escolha: Option<HashSet<_>> = registro
-            .arquivos
+            .files
             .as_ref()
             .map(|indices| indices.iter().collect());
-        let arquivos = self.previa.iter().flat_map(|previa| &previa.arquivos);
-        let arquivos = arquivos.map(|arquivo| ArquivoDetalhe {
-            indice: arquivo.indice,
-            caminho: arquivo.caminho.clone(),
-            tamanho: arquivo.tamanho,
-            baixado: por_arquivo.get(arquivo.indice).copied().unwrap_or(0),
-            escolhido: escolha
+        let files = self.previa.iter().flat_map(|previa| &previa.files);
+        let files = files.map(|arquivo| FileDetails {
+            index: arquivo.index,
+            path: arquivo.path.clone(),
+            size: arquivo.size,
+            downloaded: por_arquivo.get(arquivo.index).copied().unwrap_or(0),
+            selected: escolha
                 .as_ref()
-                .is_none_or(|escolha| escolha.contains(&arquivo.indice)),
-            ja_existia: ja_existiam.contains(&arquivo.indice),
+                .is_none_or(|escolha| escolha.contains(&arquivo.index)),
+            preexisting: ja_existiam.contains(&arquivo.index),
         });
-        Detalhe {
-            arquivos: arquivos.collect(),
-            pedacos: self.mapa(CELULAS_DO_DETALHE.min(ficha.total_pedacos as usize)),
-            total_pedacos: ficha.total_pedacos,
-            tamanho_pedaco: ficha.tamanho_pedaco,
+        Details {
+            files: files.collect(),
+            pieces: self.mapa(CELULAS_DO_DETALHE.min(ficha.piece_count as usize)),
+            piece_count: ficha.piece_count,
+            piece_size: ficha.piece_size,
             trackers: ficha.trackers,
             magnet: ficha.magnet,
         }
@@ -251,13 +253,13 @@ impl Item {
 
 /// Arquivos da prévia que a escolha inclui. `None` são todos.
 pub fn escolhidos<'a>(
-    previa: &'a Previa,
+    previa: &'a Preview,
     escolha: Option<&'a [usize]>,
-) -> impl Iterator<Item = &'a ArquivoPrevia> {
+) -> impl Iterator<Item = &'a PreviewFile> {
     previa
-        .arquivos
+        .files
         .iter()
-        .filter(move |arquivo| escolha.is_none_or(|indices| indices.contains(&arquivo.indice)))
+        .filter(move |arquivo| escolha.is_none_or(|indices| indices.contains(&arquivo.index)))
 }
 
 fn agora() -> u64 {

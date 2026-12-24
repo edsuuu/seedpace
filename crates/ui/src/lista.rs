@@ -11,7 +11,7 @@ use egui::{
     accesskit::{Role, SortDirection},
     pos2,
 };
-use seedpace_core::{Estado, Id, Resumo, formato};
+use seedpace_core::{Id, State, Summary, formato};
 
 use crate::{
     canal::{CELULAS, Canais, celulas},
@@ -22,7 +22,7 @@ use crate::{
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Coluna {
     Nome,
-    Estado,
+    State,
     Pedacos,
     Descida,
     Subida,
@@ -33,7 +33,7 @@ pub enum Coluna {
 
 const COLUNAS: [Coluna; 8] = [
     Coluna::Nome,
-    Coluna::Estado,
+    Coluna::State,
     Coluna::Pedacos,
     Coluna::Descida,
     Coluna::Subida,
@@ -46,7 +46,7 @@ impl Coluna {
     fn titulo(self) -> &'static str {
         match self {
             Self::Nome => "Nome",
-            Self::Estado => "Estado",
+            Self::State => "Estado",
             Self::Pedacos => "Pedaços",
             Self::Descida => "Descida",
             Self::Subida => "Subida",
@@ -58,7 +58,7 @@ impl Coluna {
 
     /// Número alinha à direita para as casas ficarem uma embaixo da outra.
     fn e_numero(self) -> bool {
-        !matches!(self, Self::Nome | Self::Estado | Self::Pedacos)
+        !matches!(self, Self::Nome | Self::State | Self::Pedacos)
     }
 }
 
@@ -76,7 +76,7 @@ fn apertada(area: Rect) -> bool {
 fn trilhos(area: Rect) -> [Rect; 8] {
     let largura = area.width();
     // Largura do canal em múltiplo das células, para cada uma cair em pontos inteiros.
-    let (espaco, estado, pontos_por_celula) = match largura {
+    let (espaco, state, pontos_por_celula) = match largura {
         _ if apertada(area) => (10.0, 98.0, 2.0),
         ..1250.0 => (16.0, 146.0, 3.0),
         _ => (24.0, 146.0, 4.0),
@@ -84,7 +84,7 @@ fn trilhos(area: Rect) -> [Rect; 8] {
     let canal = CELULAS as f32 * pontos_por_celula + 2.0;
     let fixas = [
         0.0,
-        estado,
+        state,
         canal + LARGURA_DO_NUMERO,
         88.0,
         88.0,
@@ -113,7 +113,7 @@ pub fn cabecalho(ui: &mut Ui, tokens: &Tokens, ordem: Ordem, largura: f32) -> Op
     let (area, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), ALTURA), Sense::hover());
     ui.painter().rect_filled(area, 0.0, tokens.superficie_2);
     let area_das_linhas = Rect::from_min_size(area.min, Vec2::new(largura, ALTURA));
-    let mut nova = None;
+    let mut new = None;
     for (coluna, trilho) in COLUNAS.into_iter().zip(trilhos(area_das_linhas)) {
         let resposta = ui.interact(
             trilho.expand2(Vec2::new(6.0, 0.0)),
@@ -164,7 +164,7 @@ pub fn cabecalho(ui: &mut Ui, tokens: &Tokens, ordem: Ordem, largura: f32) -> Op
         componentes::foco(ui, tokens, &resposta);
         if resposta.clicked() {
             // Terceiro clique volta para a ordem da fila.
-            nova = Some(match direcao {
+            new = Some(match direcao {
                 None => Some((coluna, false)),
                 Some((_, false)) => Some((coluna, true)),
                 Some((_, true)) => None,
@@ -178,34 +178,29 @@ pub fn cabecalho(ui: &mut Ui, tokens: &Tokens, ordem: Ordem, largura: f32) -> Op
     }
     ui.painter()
         .hline(area.x_range(), area.bottom() - 0.5, (1.0, tokens.borda));
-    nova
+    new
 }
 
 /// Posições de `torrents` que passam no filtro, já na ordem pedida.
-pub fn vista(
-    torrents: &[Resumo],
-    filtro: &str,
-    estado: Option<Estado>,
-    ordem: Ordem,
-) -> Vec<usize> {
+pub fn vista(torrents: &[Summary], filtro: &str, state: Option<State>, ordem: Ordem) -> Vec<usize> {
     let filtro = filtro.trim().to_lowercase();
     let mut vista: Vec<usize> = (0..torrents.len())
         .filter(|posicao| {
             let torrent = &torrents[*posicao];
-            estado.is_none_or(|estado| torrent.estado == estado)
-                && (filtro.is_empty() || torrent.nome.to_lowercase().contains(&filtro))
+            state.is_none_or(|state| torrent.state == state)
+                && (filtro.is_empty() || torrent.name.to_lowercase().contains(&filtro))
         })
         .collect();
-    vista.sort_by_key(|posicao| torrents[*posicao].ordem);
+    vista.sort_by_key(|posicao| torrents[*posicao].position);
     let Some((coluna, decrescente)) = ordem else {
         return vista;
     };
     if coluna == Coluna::Nome {
-        let nome = |posicao: &usize| torrents[*posicao].nome.to_lowercase();
+        let name = |posicao: &usize| torrents[*posicao].name.to_lowercase();
         if decrescente {
-            vista.sort_by_cached_key(|posicao| Reverse(nome(posicao)));
+            vista.sort_by_cached_key(|posicao| Reverse(name(posicao)));
         } else {
-            vista.sort_by_cached_key(nome);
+            vista.sort_by_cached_key(name);
         }
         return vista;
     }
@@ -220,20 +215,20 @@ pub fn vista(
     vista
 }
 
-fn comparar(um: &Resumo, outro: &Resumo, coluna: Coluna) -> Ordering {
-    let ratio = |torrent: &Resumo| torrent.enviado as f64 / torrent.tamanho.max(1) as f64;
+fn comparar(um: &Summary, outro: &Summary, coluna: Coluna) -> Ordering {
+    let ratio = |torrent: &Summary| torrent.uploaded as f64 / torrent.size.max(1) as f64;
     match coluna {
-        Coluna::Nome => um.nome.cmp(&outro.nome),
-        Coluna::Estado => (um.estado as u8).cmp(&(outro.estado as u8)),
-        Coluna::Pedacos => um.progresso().total_cmp(&outro.progresso()),
-        Coluna::Descida => um.descida.cmp(&outro.descida),
-        Coluna::Subida => um.subida.cmp(&outro.subida),
+        Coluna::Nome => um.name.cmp(&outro.name),
+        Coluna::State => (um.state as u8).cmp(&(outro.state as u8)),
+        Coluna::Pedacos => um.progress().total_cmp(&outro.progress()),
+        Coluna::Descida => um.down_rate.cmp(&outro.down_rate),
+        Coluna::Subida => um.up_rate.cmp(&outro.up_rate),
         Coluna::Resta => um
-            .resta
+            .eta
             .unwrap_or(Duration::MAX)
-            .cmp(&outro.resta.unwrap_or(Duration::MAX)),
+            .cmp(&outro.eta.unwrap_or(Duration::MAX)),
         Coluna::Ratio => ratio(um).total_cmp(&ratio(outro)),
-        Coluna::Tamanho => um.tamanho.cmp(&outro.tamanho),
+        Coluna::Tamanho => um.size.cmp(&outro.size),
     }
 }
 
@@ -295,60 +290,60 @@ impl Selecao {
 }
 
 /// Baixando com zero pares não é o mesmo que baixar: a pessoa precisa ver que está preso.
-pub fn sem_pares(torrent: &Resumo) -> bool {
-    torrent.estado == Estado::Baixando && torrent.pares == 0
+pub fn sem_pares(torrent: &Summary) -> bool {
+    torrent.state == State::Downloading && torrent.peers == 0
 }
 
-pub fn estado_mostrado(torrent: &Resumo) -> String {
+pub fn estado_mostrado(torrent: &Summary) -> String {
     if sem_pares(torrent) {
         return "sem pares".to_owned();
     }
-    if torrent.aguarda_escolha {
+    if torrent.awaiting_choice {
         return "aguardando escolha".to_owned();
     }
-    torrent.estado.to_string()
+    torrent.state.to_string()
 }
 
-pub fn marca_do_estado(estado: Estado, tokens: &Tokens) -> (char, Color32) {
-    match estado {
-        Estado::BuscandoMetadados => (icones::BUSCANDO, tokens.texto_2),
-        Estado::Verificando => (icones::VERIFICANDO, tokens.verificando),
-        Estado::Baixando => (icones::BAIXANDO, tokens.turquesa_texto),
-        Estado::Semeando => (icones::SEMEANDO, tokens.semeando),
-        Estado::NaFila => (icones::NA_FILA, tokens.texto_2),
-        Estado::Parado => (icones::PARADO, tokens.texto_2),
-        Estado::Concluido => (icones::CONCLUIDO, tokens.turquesa_texto),
-        Estado::ComErro => (icones::ALERTA, tokens.erro),
+pub fn marca_do_estado(state: State, tokens: &Tokens) -> (char, Color32) {
+    match state {
+        State::FetchingMetadata => (icones::BUSCANDO, tokens.texto_2),
+        State::Verifying => (icones::VERIFICANDO, tokens.verificando),
+        State::Downloading => (icones::BAIXANDO, tokens.turquesa_texto),
+        State::Seeding => (icones::SEMEANDO, tokens.semeando),
+        State::Queued => (icones::NA_FILA, tokens.texto_2),
+        State::Stopped => (icones::PARADO, tokens.texto_2),
+        State::Completed => (icones::CONCLUIDO, tokens.turquesa_texto),
+        State::Failed => (icones::ALERTA, tokens.error),
     }
 }
 
 /// O que o leitor de tela diz da linha: só o que faz sentido naquele estado.
-fn nome_acessivel(torrent: &Resumo) -> String {
-    let mut partes = vec![torrent.nome.clone(), torrent.estado.to_string()];
-    if sem_pares(torrent) || torrent.aguarda_escolha {
+fn nome_acessivel(torrent: &Summary) -> String {
+    let mut partes = vec![torrent.name.clone(), torrent.state.to_string()];
+    if sem_pares(torrent) || torrent.awaiting_choice {
         partes.push(estado_mostrado(torrent));
     }
-    if torrent.estado != Estado::BuscandoMetadados {
-        partes.push(formato::porcentagem(torrent.baixado, torrent.tamanho));
+    if torrent.state != State::FetchingMetadata {
+        partes.push(formato::porcentagem(torrent.downloaded, torrent.size));
     }
-    match torrent.estado {
-        Estado::Baixando => {
-            partes.push(formato::velocidade(torrent.descida));
-            if torrent.resta.is_some() {
-                partes.push(format!("restam {}", formato::tempo_restante(torrent.resta)));
+    match torrent.state {
+        State::Downloading => {
+            partes.push(formato::velocidade(torrent.down_rate));
+            if torrent.eta.is_some() {
+                partes.push(format!("restam {}", formato::tempo_restante(torrent.eta)));
             }
         }
-        Estado::Semeando => {
-            partes.push(format!("enviando {}", formato::velocidade(torrent.subida)));
+        State::Seeding => {
+            partes.push(format!("enviando {}", formato::velocidade(torrent.up_rate)));
         }
         _ => {}
     }
-    partes.extend(torrent.erro.clone());
+    partes.extend(torrent.error.clone());
     partes.join(", ")
 }
 
 pub struct Linha<'a> {
-    pub torrent: &'a Resumo,
+    pub torrent: &'a Summary,
     pub posicao: usize,
     pub selecionada: bool,
     /// Uma linha só recebe Tab; as setas andam nas outras.
@@ -364,7 +359,7 @@ pub fn linha(
     tokens: &Tokens,
     canais: &mut Canais,
     dados: &Linha,
-    reduzir_movimento: bool,
+    reduce_motion: bool,
 ) -> Response {
     let torrent = dados.torrent;
     let (_, area) = ui.allocate_space(Vec2::new(ui.available_width(), ALTURA));
@@ -380,8 +375,8 @@ pub fn linha(
         no.set_row_index(dados.posicao);
         no.set_description(format!(
             "{}, ratio {}",
-            formato::bytes(torrent.tamanho),
-            formato::ratio(torrent.enviado, torrent.tamanho)
+            formato::bytes(torrent.size),
+            formato::ratio(torrent.uploaded, torrent.size)
         ));
     });
 
@@ -393,63 +388,44 @@ pub fn linha(
         let fundo = tokens.superficie.lerp_to_gamma(tokens.superficie_2, 0.6);
         ui.painter().rect_filled(area, 0.0, fundo);
     }
-    let [
-        nome,
-        estado,
-        pedacos,
-        descida,
-        subida,
-        resta,
-        ratio,
-        tamanho,
-    ] = trilhos(area);
+    let [name, state, pieces, down_rate, up_rate, eta, ratio, size] = trilhos(area);
 
     let texto =
-        componentes::texto_cortado(ui, &torrent.nome, tema::corpo(), tokens.texto, nome.width());
-    let cortado = texto.job.text != torrent.nome;
-    componentes::texto_centrado(ui, nome.left(), nome, texto, tokens.texto);
+        componentes::texto_cortado(ui, &torrent.name, tema::corpo(), tokens.texto, name.width());
+    let cortado = texto.job.text != torrent.name;
+    componentes::texto_centrado(ui, name.left(), name, texto, tokens.texto);
 
     let (icone, cor) = if sem_pares(torrent) {
         (icones::SEM_PARES, tokens.verificando)
     } else {
-        marca_do_estado(torrent.estado, tokens)
+        marca_do_estado(torrent.state, tokens)
     };
-    componentes::desenhar_icone(ui, pos2(estado.left() + 8.0, estado.center().y), icone, cor);
-    let cor_do_texto = match torrent.estado {
-        Estado::ComErro => tokens.erro,
+    componentes::desenhar_icone(ui, pos2(state.left() + 8.0, state.center().y), icone, cor);
+    let cor_do_texto = match torrent.state {
+        State::Failed => tokens.error,
         _ if sem_pares(torrent) => tokens.verificando,
-        Estado::Baixando | Estado::Semeando | Estado::Verificando => tokens.texto,
+        State::Downloading | State::Seeding | State::Verifying => tokens.texto,
         _ => tokens.texto_2,
     };
     let mostrado = match estado_mostrado(torrent) {
         longo if !apertada(area) => longo,
-        _ if torrent.aguarda_escolha => "aguardando".to_owned(),
-        _ if torrent.estado == Estado::BuscandoMetadados => "metadados".to_owned(),
+        _ if torrent.awaiting_choice => "aguardando".to_owned(),
+        _ if torrent.state == State::FetchingMetadata => "metadados".to_owned(),
         curto => curto,
     };
     let texto = ui
         .painter()
         .layout_no_wrap(mostrado, tema::corpo(), cor_do_texto);
-    componentes::texto_centrado(ui, estado.left() + 22.0, estado, texto, cor_do_texto);
+    componentes::texto_centrado(ui, state.left() + 22.0, state, texto, cor_do_texto);
 
     let canal = Rect::from_min_max(
-        pos2(pedacos.left(), pedacos.center().y - 7.0),
-        pos2(
-            pedacos.right() - LARGURA_DO_NUMERO,
-            pedacos.center().y + 7.0,
-        ),
+        pos2(pieces.left(), pieces.center().y - 7.0),
+        pos2(pieces.right() - LARGURA_DO_NUMERO, pieces.center().y + 7.0),
     );
     let agua = celulas(torrent);
-    canais.desenhar(
-        ui.painter(),
-        canal,
-        torrent,
-        &agua,
-        tokens,
-        reduzir_movimento,
-    );
+    canais.desenhar(ui.painter(), canal, torrent, &agua, tokens, reduce_motion);
 
-    let conhecido = torrent.estado != Estado::BuscandoMetadados;
+    let conhecido = torrent.state != State::FetchingMetadata;
     let numero = |trilho: Rect, texto: Option<String>| {
         let cor = if texto.is_some() {
             tokens.texto
@@ -466,25 +442,25 @@ pub fn linha(
     };
     let velocidade = |valor: u64| (valor > 0).then(|| formato::velocidade(valor));
     numero(
-        pedacos,
-        conhecido.then(|| formato::porcentagem(torrent.baixado, torrent.tamanho)),
+        pieces,
+        conhecido.then(|| formato::porcentagem(torrent.downloaded, torrent.size)),
     );
-    numero(descida, velocidade(torrent.descida));
-    numero(subida, velocidade(torrent.subida));
+    numero(down_rate, velocidade(torrent.down_rate));
+    numero(up_rate, velocidade(torrent.up_rate));
     numero(
-        resta,
-        (torrent.estado == Estado::Baixando).then(|| formato::tempo_restante(torrent.resta)),
+        eta,
+        (torrent.state == State::Downloading).then(|| formato::tempo_restante(torrent.eta)),
     );
     numero(
         ratio,
-        conhecido.then(|| formato::ratio(torrent.enviado, torrent.tamanho)),
+        conhecido.then(|| formato::ratio(torrent.uploaded, torrent.size)),
     );
-    numero(tamanho, conhecido.then(|| formato::bytes(torrent.tamanho)));
+    numero(size, conhecido.then(|| formato::bytes(torrent.size)));
 
     componentes::foco(ui, tokens, &resposta);
-    match (&torrent.erro, cortado) {
-        (Some(erro), _) => resposta.on_hover_text(format!("{}\n{erro}", torrent.nome)),
-        (None, true) => resposta.on_hover_text(&torrent.nome),
+    match (&torrent.error, cortado) {
+        (Some(error), _) => resposta.on_hover_text(format!("{}\n{error}", torrent.name)),
+        (None, true) => resposta.on_hover_text(&torrent.name),
         (None, false) => resposta,
     }
 }
@@ -495,33 +471,33 @@ mod tests {
 
     use super::*;
 
-    fn torrent(numero: u8, nome: &str, estado: Estado, tamanho: u64) -> Resumo {
-        Resumo {
+    fn torrent(numero: u8, name: &str, state: State, size: u64) -> Summary {
+        Summary {
             id: Id([numero; 20]),
-            nome: nome.into(),
-            pasta: PathBuf::new(),
-            estado,
-            erro: None,
-            aguarda_escolha: false,
-            tamanho,
-            baixado: 0,
-            enviado: 0,
-            descida: 0,
-            subida: 0,
-            resta: None,
-            pares: 0,
-            ordem: u32::from(10 - numero),
-            canal: vec![],
-            adicionado_em: 0,
-            concluido_em: None,
+            name: name.into(),
+            dir: PathBuf::new(),
+            state,
+            error: None,
+            awaiting_choice: false,
+            size,
+            downloaded: 0,
+            uploaded: 0,
+            down_rate: 0,
+            up_rate: 0,
+            eta: None,
+            peers: 0,
+            position: u32::from(10 - numero),
+            piece_bar: vec![],
+            added_at: 0,
+            completed_at: None,
         }
     }
 
-    fn exemplos() -> Vec<Resumo> {
+    fn exemplos() -> Vec<Summary> {
         vec![
-            torrent(1, "Serra", Estado::Baixando, 300),
-            torrent(2, "disco", Estado::Parado, 100),
-            torrent(3, "Água", Estado::Parado, 200),
+            torrent(1, "Serra", State::Downloading, 300),
+            torrent(2, "disco", State::Stopped, 100),
+            torrent(3, "Água", State::Stopped, 200),
         ]
     }
 
@@ -530,7 +506,7 @@ mod tests {
         let torrents = exemplos();
         assert_eq!(vista(&torrents, "", None, None), [2, 1, 0]);
         assert_eq!(vista(&torrents, " SER ", None, None), [0]);
-        assert_eq!(vista(&torrents, "", Some(Estado::Parado), None), [2, 1]);
+        assert_eq!(vista(&torrents, "", Some(State::Stopped), None), [2, 1]);
         let por_nome = Some((Coluna::Nome, false));
         assert_eq!(vista(&torrents, "", None, por_nome), [1, 0, 2]);
         let maior_primeiro = Some((Coluna::Tamanho, true));

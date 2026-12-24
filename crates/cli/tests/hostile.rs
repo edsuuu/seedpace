@@ -13,7 +13,7 @@ use std::{
 };
 
 use common::{Aberto, texto};
-use seedpace_core::Estado;
+use seedpace_core::State;
 use support::*;
 
 const TETO_KIB: u64 = 64 << 10;
@@ -36,9 +36,9 @@ fn atacar(rotas: &[&str], por: Duration) -> u64 {
         let hostil = TrackerHostil::iniciar();
         hostil.segurar();
         let temporaria = pasta_temporaria();
-        let raiz = temporaria.path();
-        let origem = gerar_arquivos(&raiz.join("origem"), "fotos-da-serra", 1 << 20);
-        let (bom, ruim) = (raiz.join("bom.torrent"), raiz.join("ruim.torrent"));
+        let root = temporaria.path();
+        let origem = gerar_arquivos(&root.join("origem"), "fotos-da-serra", 1 << 20);
+        let (bom, ruim) = (root.join("bom.torrent"), root.join("ruim.torrent"));
         criar_torrent(&origem, &bom).await;
         let mut trackers: Vec<_> = rotas.iter().map(|rota| TrackerHostil::url(rota)).collect();
         trackers.push(Tracker::url());
@@ -47,12 +47,12 @@ fn atacar(rotas: &[&str], por: Duration) -> u64 {
             .unwrap();
         std::fs::write(&ruim, bytes).unwrap();
         // Quem semeia só conhece o tracker bom: o info hash é o mesmo, e o ataque pega só o binário.
-        let semeador = semear(&raiz.join("semeador"), &bom, &raiz.join("origem")).await;
-        let destino = raiz.join("destino");
+        let semeador = semear(&root.join("semeador"), &bom, &root.join("origem")).await;
+        let destino = root.join("destino");
         std::fs::create_dir(&destino).unwrap();
 
         let argumentos = ["download", texto(&ruim), "--dir", texto(&destino)];
-        let binario = Aberto::iniciar(&raiz.join("estado"), &argumentos);
+        let binario = Aberto::iniciar(&root.join("estado"), &argumentos);
         let comeco = Instant::now();
         while hostil.pedidos.load(Ordering::Relaxed) < rotas.len() {
             assert!(
@@ -70,7 +70,7 @@ fn atacar(rotas: &[&str], por: Duration) -> u64 {
             // Sem ler a saída o cano não enche o processo: o canal do teste não tem teto.
             std::thread::sleep(Duration::from_millis(100));
         }
-        binario.esperar_estado(Estado::Semeando);
+        binario.esperar_estado(State::Seeding);
         assert_eq!(
             hashes(&destino.join("fotos-da-serra")),
             hashes(&origem),

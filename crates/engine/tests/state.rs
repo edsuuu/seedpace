@@ -3,7 +3,7 @@
 
 mod support;
 
-use seedpace_core::{Erro, Estado};
+use seedpace_core::{Error, State};
 use support::*;
 
 /// Um torrent completo, que semeou o que já estava no destino, com o motor ainda aberto.
@@ -12,7 +12,7 @@ async fn completo() -> (Cenario, Vec<(std::path::PathBuf, String)>) {
     copiar(&cena.origem, &cena.destino.join("fotos-da-serra"));
     let adicao = confirmando(&cena.destino);
     cena.motor.adicionar(cena.previa.id, adicao).await.unwrap();
-    esperar_estado(&cena.motor, cena.previa.id, Estado::Semeando).await;
+    esperar_estado(&cena.motor, cena.previa.id, State::Seeding).await;
     let antes = hashes(&cena.destino);
     (cena, antes)
 }
@@ -25,7 +25,7 @@ fn lista_estragada_de_varios_jeitos_usa_a_reserva() {
         let id = cena.previa.id;
         cena.motor.adicionar(id, em(&cena.destino)).await.unwrap();
         cena.motor.fechar().await.unwrap();
-        let principal = cena.estado.join("correnteza.json");
+        let principal = cena.state.join("correnteza.json");
         let bom = std::fs::read(&principal).unwrap();
         let fundo = "[".repeat(1 << 20).into_bytes();
         let lixos = [
@@ -38,10 +38,10 @@ fn lista_estragada_de_varios_jeitos_usa_a_reserva() {
         ];
         for lixo in lixos {
             std::fs::write(&principal, &lixo).unwrap();
-            let motor = abrir(&cena.estado).await;
-            esperar_estado(&motor, id, Estado::Baixando).await;
+            let motor = abrir(&cena.state).await;
+            esperar_estado(&motor, id, State::Downloading).await;
             motor.fechar().await.unwrap();
-            let separado = cena.estado.join("correnteza.json.corrompido");
+            let separado = cena.state.join("correnteza.json.corrompido");
             assert_eq!(
                 std::fs::read(separado).unwrap(),
                 lixo,
@@ -58,13 +58,13 @@ fn session_json_estragado_nao_perde_torrent_nem_muda_arquivo() {
         let (cena, antes) = completo().await;
         let id = cena.previa.id;
         cena.motor.fechar().await.unwrap();
-        let sessao = cena.estado.join("librqbit/session.json");
+        let sessao = cena.state.join("librqbit/session.json");
         for lixo in [&b"{"[..], b"{\"torrents\":{\"0\":{}}}", &[0xff; 3]] {
             std::fs::write(&sessao, lixo).unwrap();
-            let motor = abrir(&cena.estado).await;
-            esperar_estado(&motor, id, Estado::Semeando).await;
+            let motor = abrir(&cena.state).await;
+            esperar_estado(&motor, id, State::Seeding).await;
             assert_eq!(motor.retrato().torrents.len(), 1);
-            assert_eq!(resumo(&motor, id).baixado, cena.previa.total);
+            assert_eq!(resumo(&motor, id).downloaded, cena.previa.total);
             motor.fechar().await.unwrap();
         }
         assert_eq!(hashes(&cena.destino), antes);
@@ -79,15 +79,15 @@ fn mapa_estragado_nao_muda_arquivo_e_verificar_de_novo_recupera() {
         let (cena, antes) = completo().await;
         let id = cena.previa.id;
         cena.motor.fechar().await.unwrap();
-        let mapa = cena.estado.join(format!("librqbit/{id}.bitv"));
+        let mapa = cena.state.join(format!("librqbit/{id}.bitv"));
         assert!(mapa.exists(), "o cenário precisa do mapa");
         for lixo in [&b""[..], b"{", &[0; 64], &[0xff; 3]] {
             std::fs::write(&mapa, lixo).unwrap();
-            let motor = abrir(&cena.estado).await;
+            let motor = abrir(&cena.state).await;
             assert_eq!(motor.retrato().torrents.len(), 1);
             motor.verificar(id).await.unwrap();
-            esperar_estado(&motor, id, Estado::Semeando).await;
-            assert_eq!(resumo(&motor, id).baixado, cena.previa.total);
+            esperar_estado(&motor, id, State::Seeding).await;
+            assert_eq!(resumo(&motor, id).downloaded, cena.previa.total);
             motor.fechar().await.unwrap();
         }
         assert_eq!(hashes(&cena.destino), antes);
@@ -100,25 +100,25 @@ fn mapa_estragado_nao_muda_arquivo_e_verificar_de_novo_recupera() {
 fn mapa_que_diz_tudo_pronto_e_desmentido_por_verificar_de_novo() {
     com_rede(|| async {
         let cena = cenario().await;
-        let raiz = cena.destino.parent().unwrap();
+        let root = cena.destino.parent().unwrap();
         let id = cena.previa.id;
-        let (parte, tem) = semear_parte(raiz, &cena.torrent, &cena.origem).await;
+        let (parte, tem) = semear_parte(root, &cena.torrent, &cena.origem).await;
         cena.motor.adicionar(id, em(&cena.destino)).await.unwrap();
         esperar(&cena.motor, id, "a parte", |r| {
-            r.torrents[0].estado == Estado::Baixando && r.torrents[0].baixado == tem
+            r.torrents[0].state == State::Downloading && r.torrents[0].downloaded == tem
         })
         .await;
         cena.motor.fechar().await.unwrap();
         parte.fechar().await.unwrap();
-        let mapa = cena.estado.join(format!("librqbit/{id}.bitv"));
-        let tamanho = std::fs::metadata(&mapa).unwrap().len() as usize;
-        std::fs::write(&mapa, vec![0xff; tamanho]).unwrap();
+        let mapa = cena.state.join(format!("librqbit/{id}.bitv"));
+        let size = std::fs::metadata(&mapa).unwrap().len() as usize;
+        std::fs::write(&mapa, vec![0xff; size]).unwrap();
 
-        let motor = abrir(&cena.estado).await;
+        let motor = abrir(&cena.state).await;
         motor.verificar(id).await.unwrap();
 
-        esperar_estado(&motor, id, Estado::Baixando).await;
-        assert!(resumo(&motor, id).baixado < cena.previa.total);
+        esperar_estado(&motor, id, State::Downloading).await;
+        assert!(resumo(&motor, id).downloaded < cena.previa.total);
     });
 }
 
@@ -130,20 +130,20 @@ fn tudo_estragado_abre_vazio_sem_apagar_nada() {
         let (cena, antes) = completo().await;
         let id = cena.previa.id;
         cena.motor.fechar().await.unwrap();
-        for nome in [
+        for name in [
             "correnteza.json",
             "correnteza.json.bak",
             "librqbit/session.json",
         ] {
-            std::fs::write(cena.estado.join(nome), "{").unwrap();
+            std::fs::write(cena.state.join(name), "{").unwrap();
         }
 
-        let motor = abrir(&cena.estado).await;
+        let motor = abrir(&cena.state).await;
 
         assert!(motor.retrato().torrents.is_empty());
         assert_eq!(hashes(&cena.destino), antes);
-        assert!(cena.estado.join(format!("torrents/{id}.torrent")).exists());
-        assert!(cena.estado.join("correnteza.json.corrompido").exists());
+        assert!(cena.state.join(format!("torrents/{id}.torrent")).exists());
+        assert!(cena.state.join("correnteza.json.corrompido").exists());
     });
 }
 
@@ -153,23 +153,23 @@ fn copia_do_torrent_cortada_e_refeita_e_sem_nenhuma_o_erro_diz_o_que_fazer() {
         let (cena, antes) = completo().await;
         let id = cena.previa.id;
         cena.motor.fechar().await.unwrap();
-        let nossa = cena.estado.join(format!("torrents/{id}.torrent"));
+        let nossa = cena.state.join(format!("torrents/{id}.torrent"));
         let inteira = std::fs::read(&nossa).unwrap();
 
         std::fs::write(&nossa, &inteira[..40]).unwrap();
-        let motor = abrir(&cena.estado).await;
-        esperar_estado(&motor, id, Estado::Semeando).await;
+        let motor = abrir(&cena.state).await;
+        esperar_estado(&motor, id, State::Seeding).await;
         assert_eq!(std::fs::read(&nossa).unwrap(), inteira);
         motor.fechar().await.unwrap();
 
         std::fs::write(&nossa, &inteira[..40]).unwrap();
-        std::fs::remove_file(cena.estado.join(format!("librqbit/{id}.torrent"))).unwrap();
-        let motor = abrir(&cena.estado).await;
+        std::fs::remove_file(cena.state.join(format!("librqbit/{id}.torrent"))).unwrap();
+        let motor = abrir(&cena.state).await;
         let perdido = resumo(&motor, id);
-        assert_eq!(perdido.estado, Estado::ComErro);
+        assert_eq!(perdido.state, State::Failed);
         assert!(
             perdido
-                .erro
+                .error
                 .unwrap()
                 .contains("adicione o .torrent de novo")
         );
@@ -185,25 +185,25 @@ fn pasta_sem_leitura_fica_com_erro_sem_apagar_e_volta_com_tentar_de_novo() {
         let (cena, antes) = completo().await;
         let id = cena.previa.id;
         cena.motor.fechar().await.unwrap();
-        let pasta = cena.destino.join("fotos-da-serra");
+        let dir = cena.destino.join("fotos-da-serra");
         let permitir = |modo| {
-            std::fs::set_permissions(&pasta, std::fs::Permissions::from_mode(modo)).unwrap();
+            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(modo)).unwrap();
         };
         permitir(0o000);
 
-        let motor = abrir(&cena.estado).await;
-        let estado = resumo(&motor, id).estado;
+        let motor = abrir(&cena.state).await;
+        let state = resumo(&motor, id).state;
         let apagado = motor.verificar(id).await;
         permitir(0o755);
 
-        assert_eq!(estado, Estado::ComErro);
+        assert_eq!(state, State::Failed);
         assert!(
-            matches!(apagado, Err(Erro::Disco(_) | Erro::Motor(_))),
+            matches!(apagado, Err(Error::Disk(_) | Error::Engine(_))),
             "{apagado:?}"
         );
         assert_eq!(hashes(&cena.destino), antes);
         motor.retomar(id).await.unwrap();
-        esperar_estado(&motor, id, Estado::Semeando).await;
+        esperar_estado(&motor, id, State::Seeding).await;
     });
 }
 
@@ -213,8 +213,8 @@ fn pasta_de_estado_que_nao_e_pasta_e_erro_claro() {
         let temporaria = pasta_temporaria();
         let arquivo = temporaria.path().join("estado");
         std::fs::write(&arquivo, "da pessoa").unwrap();
-        let erro = tentar_abrir(&arquivo).await.err();
-        assert!(matches!(erro, Some(Erro::Disco(_))), "{erro:?}");
+        let error = tentar_abrir(&arquivo).await.err();
+        assert!(matches!(error, Some(Error::Disk(_))), "{error:?}");
         assert_eq!(std::fs::read(&arquivo).unwrap(), b"da pessoa");
     });
 }

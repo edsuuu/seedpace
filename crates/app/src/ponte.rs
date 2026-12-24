@@ -7,8 +7,8 @@ use std::{
 };
 
 use eframe::egui::Context;
-use seedpace_core::{Detalhe, Erro, Fonte, Id, Previa, Retrato};
-use seedpace_engine::{Motor, id_do_magnet};
+use seedpace_core::{Details, Error, Id, Preview, Snapshot, Source};
+use seedpace_engine::{Engine, id_do_magnet};
 use seedpace_ui::{Entrada, JaExistiam, Pedido};
 use tokio::{
     runtime::Handle,
@@ -28,15 +28,15 @@ enum Acao {
 
 enum Evento {
     /// Com o número da busca: resposta de busca antiga não vale.
-    Previa(u64, Result<Previa, Erro>),
-    Resposta(Result<(), Erro>),
+    Preview(u64, Result<Preview, Error>),
+    Resposta(Result<(), Error>),
     JaExistiam(JaExistiam),
-    Detalhe(Box<(Id, Detalhe)>),
+    Details(Box<(Id, Details)>),
     Aviso(String),
 }
 
 struct Busca {
-    fonte: Fonte,
+    fonte: Source,
     tarefa: JoinHandle<()>,
     /// Só o magnet que ainda não estava na lista sai dela se a pessoa desistir.
     novo: Option<Id>,
@@ -61,7 +61,7 @@ impl Correio {
 }
 
 pub struct Ponte {
-    motor: Arc<Motor>,
+    motor: Arc<Engine>,
     runtime: Handle,
     correio: Correio,
     eventos: mpsc::Receiver<Evento>,
@@ -71,15 +71,15 @@ pub struct Ponte {
     detalhes: JoinHandle<()>,
     busca: Option<Busca>,
     buscas: u64,
-    previa: Option<Result<Previa, Erro>>,
-    resposta: Option<Result<(), Erro>>,
+    previa: Option<Result<Preview, Error>>,
+    resposta: Option<Result<(), Error>>,
     ja_existiam: Option<JaExistiam>,
-    detalhe: Option<(Id, Detalhe)>,
+    detalhe: Option<(Id, Details)>,
     avisos: Vec<String>,
 }
 
 impl Ponte {
-    pub fn nova(motor: Motor, runtime: &Handle) -> Self {
+    pub fn new(motor: Engine, runtime: &Handle) -> Self {
         let motor = Arc::new(motor);
         let (manda, eventos) = mpsc::channel();
         let correio = Correio {
@@ -87,10 +87,10 @@ impl Ponte {
             janela: Arc::default(),
         };
         let (acoes, pendentes) = fila::unbounded_channel();
-        let (alvo, escolhido) = watch::channel(None);
+        let (alvo, selected) = watch::channel(None);
         Self {
             trabalho: runtime.spawn(trabalhar(motor.clone(), pendentes, correio.clone())),
-            detalhes: runtime.spawn(acompanhar(motor.clone(), escolhido, correio.clone())),
+            detalhes: runtime.spawn(acompanhar(motor.clone(), selected, correio.clone())),
             motor,
             runtime: runtime.clone(),
             correio,
@@ -120,18 +120,20 @@ impl Ponte {
         });
     }
 
-    pub fn retrato(&self) -> Arc<Retrato> {
+    pub fn retrato(&self) -> Arc<Snapshot> {
         self.motor.retrato()
     }
 
     pub fn receber(&mut self) {
         while let Ok(evento) = self.eventos.try_recv() {
             match evento {
-                Evento::Previa(busca, previa) if busca == self.buscas => self.previa = Some(previa),
-                Evento::Previa(..) => {}
+                Evento::Preview(busca, previa) if busca == self.buscas => {
+                    self.previa = Some(previa)
+                }
+                Evento::Preview(..) => {}
                 Evento::Resposta(resposta) => self.resposta = Some(resposta),
                 Evento::JaExistiam(ja_existiam) => self.ja_existiam = Some(ja_existiam),
-                Evento::Detalhe(detalhe) => self.detalhe = Some(*detalhe),
+                Evento::Details(detalhe) => self.detalhe = Some(*detalhe),
                 Evento::Aviso(aviso) => {
                     self.avisos.push(aviso);
                     let sobram = self.avisos.len().saturating_sub(MAXIMO_DE_AVISOS);
@@ -141,7 +143,7 @@ impl Ponte {
         }
     }
 
-    pub fn entrada<'a>(&'a self, retrato: &'a Retrato) -> Entrada<'a> {
+    pub fn entrada<'a>(&'a self, retrato: &'a Snapshot) -> Entrada<'a> {
         Entrada {
             retrato,
             detalhe: self.detalhe.as_ref(),
@@ -155,7 +157,7 @@ impl Ponte {
     /// Volta na hora. Os pedidos que precisam da janela do sistema ficam com quem tem a janela.
     pub fn pedir(&mut self, pedido: Pedido) {
         match pedido {
-            Pedido::Previa(fonte) => self.buscar(fonte),
+            Pedido::Preview(fonte) => self.buscar(fonte),
             Pedido::Desistir(fonte) => self.desistir(&fonte),
             Pedido::Detalhar(alvo) => {
                 self.alvo.send_replace(alvo);
@@ -179,7 +181,7 @@ impl Ponte {
         self.correio.mandar(Evento::Aviso(aviso));
     }
 
-    fn buscar(&mut self, fonte: Fonte) {
+    fn buscar(&mut self, fonte: Source) {
         // Soltar o futuro não cancela a busca do magnet: quem cancela é `Desistir`.
         if let Some(anterior) = self.busca.take() {
             anterior.tarefa.abort();
@@ -187,7 +189,7 @@ impl Ponte {
         self.previa = None;
         self.buscas += 1;
         let novo = match &fonte {
-            Fonte::Magnet(magnet) => id_do_magnet(magnet)
+            Source::Magnet(magnet) => id_do_magnet(magnet)
                 .ok()
                 .filter(|id| !self.retrato().torrents.iter().any(|t| t.id == *id)),
             _ => None,
@@ -196,7 +198,7 @@ impl Ponte {
         let pedida = fonte.clone();
         let tarefa = self.runtime.spawn(async move {
             let previa = motor.previa(pedida).await;
-            correio.mandar(Evento::Previa(numero, previa));
+            correio.mandar(Evento::Preview(numero, previa));
         });
         self.busca = Some(Busca {
             fonte,
@@ -205,7 +207,7 @@ impl Ponte {
         });
     }
 
-    fn desistir(&mut self, fonte: &Fonte) {
+    fn desistir(&mut self, fonte: &Source) {
         let Some(busca) = self.busca.take_if(|busca| busca.fonte == *fonte) else {
             return;
         };
@@ -218,8 +220,8 @@ impl Ponte {
     /// Termina o que está em andamento e fecha o motor do jeito limpo.
     ///
     /// # Errors
-    /// `Motor` se uma ação não terminar ou se o motor não fechar a tempo.
-    pub async fn fechar(self) -> Result<(), Erro> {
+    /// `Engine` se uma ação não terminar ou se o motor não fechar a tempo.
+    pub async fn fechar(self) -> Result<(), Error> {
         let Self {
             motor,
             acoes,
@@ -237,10 +239,10 @@ impl Ponte {
         }
         tokio::time::timeout(PRAZO_DAS_ACOES, trabalho)
             .await
-            .map_err(|_| Erro::Motor("uma ação não terminou a tempo".to_owned()))?
-            .map_err(|erro| Erro::Motor(erro.to_string()))?;
+            .map_err(|_| Error::Engine("uma ação não terminou a tempo".to_owned()))?
+            .map_err(|error| Error::Engine(error.to_string()))?;
         Arc::into_inner(motor)
-            .ok_or_else(|| Erro::Motor("o motor ainda estava em uso".to_owned()))?
+            .ok_or_else(|| Error::Engine("o motor ainda estava em uso".to_owned()))?
             .fechar()
             .await
     }
@@ -248,7 +250,7 @@ impl Ponte {
 
 /// Uma ação por vez, na ordem em que foram pedidas.
 async fn trabalhar(
-    motor: Arc<Motor>,
+    motor: Arc<Engine>,
     mut pendentes: fila::UnboundedReceiver<Acao>,
     correio: Correio,
 ) {
@@ -260,15 +262,15 @@ async fn trabalhar(
                 let Some(id) = novo else { continue };
                 match motor.remover(id, false).await {
                     // Cancelado antes de chegar à lista.
-                    Ok(()) | Err(Erro::NaoEncontrado(_)) => {}
-                    Err(erro) => correio.mandar(Evento::Aviso(erro.to_string())),
+                    Ok(()) | Err(Error::NotFound(_)) => {}
+                    Err(error) => correio.mandar(Evento::Aviso(error.to_string())),
                 }
             }
         }
     }
 }
 
-async fn atender(motor: &Motor, pedido: Pedido, correio: &Correio) {
+async fn atender(motor: &Engine, pedido: Pedido, correio: &Correio) {
     let (id, resultado) = match pedido {
         Pedido::Adicionar(id, adicao) => {
             let resposta = motor.adicionar(id, adicao).await;
@@ -286,40 +288,40 @@ async fn atender(motor: &Motor, pedido: Pedido, correio: &Correio) {
         Pedido::Retomar(id) => (id, motor.retomar(id).await),
         Pedido::Verificar(id) => (id, motor.verificar(id).await),
         Pedido::MoverNaFila(id, para) => (id, motor.mover_na_fila(id, para).await),
-        Pedido::EscolherArquivos(id, arquivos) => {
-            let resultado = motor.escolher_arquivos(id, arquivos).await;
+        Pedido::EscolherArquivos(id, files) => {
+            let resultado = motor.escolher_arquivos(id, files).await;
             // Sem esperar o ciclo, para a caixa marcada não voltar atrás por um instante.
             if let Ok(detalhe) = motor.detalhe(id).await {
-                correio.mandar(Evento::Detalhe(Box::new((id, detalhe))));
+                correio.mandar(Evento::Details(Box::new((id, detalhe))));
             }
             (id, resultado)
         }
         Pedido::Remover(id, apagar) => {
             // O nome é lido antes: depois de remover ele não está mais na lista.
-            let nome = nome(motor, id);
-            if let Err(erro) = motor.remover(id, apagar).await {
-                correio.mandar(Evento::Aviso(format!("{nome}: {erro}")));
+            let name = name(motor, id);
+            if let Err(error) = motor.remover(id, apagar).await {
+                correio.mandar(Evento::Aviso(format!("{name}: {error}")));
             }
             return;
         }
         // `Ponte::pedir` já resolveu o resto.
         _ => return,
     };
-    if let Err(erro) = resultado {
-        correio.mandar(Evento::Aviso(format!("{}: {erro}", nome(motor, id))));
+    if let Err(error) = resultado {
+        correio.mandar(Evento::Aviso(format!("{}: {error}", name(motor, id))));
     }
 }
 
-fn nome(motor: &Motor, id: Id) -> String {
+fn name(motor: &Engine, id: Id) -> String {
     let retrato = motor.retrato();
     let torrent = retrato.torrents.iter().find(|torrent| torrent.id == id);
-    torrent.map_or_else(|| id.to_string(), |torrent| torrent.nome.clone())
+    torrent.map_or_else(|| id.to_string(), |torrent| torrent.name.clone())
 }
 
 /// Dos arquivos que já estavam na pasta, "remover apagando" leva os escolhidos e deixa os outros.
 // ponytail: não prevê arquivo que cresceu depois de baixado nem adição que falhou no meio; o motor
 // não apaga nenhum dos dois e avisa o primeiro. Para listar antes, o motor teria de simular a remoção.
-async fn o_que_ja_existia(motor: &Motor, ids: &[Id]) -> JaExistiam {
+async fn o_que_ja_existia(motor: &Engine, ids: &[Id]) -> JaExistiam {
     let retrato = motor.retrato();
     let mut ja_existiam = JaExistiam::default();
     for torrent in retrato.torrents.iter().filter(|t| ids.contains(&t.id)) {
@@ -327,20 +329,20 @@ async fn o_que_ja_existia(motor: &Motor, ids: &[Id]) -> JaExistiam {
         let Ok(detalhe) = motor.detalhe(torrent.id).await else {
             continue;
         };
-        for arquivo in detalhe.arquivos.iter().filter(|a| a.ja_existia) {
-            let lista = if arquivo.escolhido {
+        for arquivo in detalhe.files.iter().filter(|a| a.preexisting) {
+            let lista = if arquivo.selected {
                 &mut ja_existiam.saem
             } else {
                 &mut ja_existiam.ficam
             };
-            lista.push(torrent.pasta.join(&arquivo.caminho));
+            lista.push(torrent.dir.join(&arquivo.path));
         }
     }
     ja_existiam
 }
 
 /// Lê o detalhe do selecionado e só avisa a janela quando ele muda.
-async fn acompanhar(motor: Arc<Motor>, mut alvo: watch::Receiver<Option<Id>>, correio: Correio) {
+async fn acompanhar(motor: Arc<Engine>, mut alvo: watch::Receiver<Option<Id>>, correio: Correio) {
     let mut relogio = tokio::time::interval(CICLO_DO_DETALHE);
     let mut ultimo = None;
     loop {
@@ -357,27 +359,27 @@ async fn acompanhar(motor: Arc<Motor>, mut alvo: watch::Receiver<Option<Id>>, co
         }
         ultimo.clone_from(&atual);
         if let Some(detalhe) = atual {
-            correio.mandar(Evento::Detalhe(Box::new(detalhe)));
+            correio.mandar(Evento::Details(Box::new(detalhe)));
         }
     }
 }
 
 /// Argumento ou texto colado: magnet ou caminho de `.torrent`.
-pub fn fonte(texto: &str) -> Fonte {
+pub fn fonte(texto: &str) -> Source {
     let magnet = texto
         .get(..7)
         .is_some_and(|inicio| inicio.eq_ignore_ascii_case("magnet:"));
     if magnet {
-        return Fonte::Magnet(texto.to_owned());
+        return Source::Magnet(texto.to_owned());
     }
-    Fonte::Arquivo(Path::new(texto).to_owned())
+    Source::File(Path::new(texto).to_owned())
 }
 
 #[cfg(test)]
 mod tests {
     use std::fs;
 
-    use seedpace_core::{Adicao, Estado, Rede};
+    use seedpace_core::{AddOptions, Network, State};
     use tokio::runtime::Runtime;
 
     use super::*;
@@ -402,9 +404,9 @@ mod tests {
 
     #[test]
     fn magnet_e_argumento_sao_reconhecidos() {
-        assert!(matches!(fonte("MAGNET:?xt=urn:btih:00"), Fonte::Magnet(_)));
-        assert!(matches!(fonte("magnet.torrent"), Fonte::Arquivo(_)));
-        assert!(matches!(fonte("çãé"), Fonte::Arquivo(_)));
+        assert!(matches!(fonte("MAGNET:?xt=urn:btih:00"), Source::Magnet(_)));
+        assert!(matches!(fonte("magnet.torrent"), Source::File(_)));
+        assert!(matches!(fonte("çãé"), Source::File(_)));
     }
 
     #[test]
@@ -419,9 +421,9 @@ mod tests {
         let temporaria = tempfile::Builder::new()
             .prefix("seedpace-")
             .tempdir_in(base)?;
-        let raiz = temporaria.path().canonicalize()?;
-        let destino = raiz.join("destino");
-        let origem = raiz.join("fotos");
+        let root = temporaria.path().canonicalize()?;
+        let destino = root.join("destino");
+        let origem = root.join("fotos");
         fs::create_dir_all(destino.join("fotos"))?;
         fs::create_dir_all(&origem)?;
         fs::write(origem.join("a.bin"), vec![1; 40_000])?;
@@ -433,32 +435,32 @@ mod tests {
         fs::write(destino.join("fotos/c.bin"), vec![3; 40_000])?;
 
         let runtime = Runtime::new()?;
-        let torrent = raiz.join("fotos.torrent");
+        let torrent = root.join("fotos.torrent");
         fs::write(
             &torrent,
             runtime.block_on(seedpace_engine::criar(&origem, vec![], None))?,
         )?;
-        let estado = raiz.join("estado");
-        let motor = runtime.block_on(Motor::abrir(&estado, Some(Rede::so_local(PORTA))))?;
-        let mut ponte = Ponte::nova(motor, runtime.handle());
+        let state = root.join("estado");
+        let motor = runtime.block_on(Engine::abrir(&state, Some(Network::local_only(PORTA))))?;
+        let mut ponte = Ponte::new(motor, runtime.handle());
 
-        ponte.pedir(Pedido::Previa(Fonte::Arquivo(torrent)));
+        ponte.pedir(Pedido::Preview(Source::File(torrent)));
         esperar(&mut ponte, "a prévia", |ponte| ponte.previa.is_some());
         let previa = ponte.previa.clone().ok_or("sem prévia")??;
         let id = previa.id;
         let sem_o_b = previa
-            .arquivos
+            .files
             .iter()
-            .filter(|arquivo| arquivo.caminho != Path::new("b.bin"))
-            .map(|arquivo| arquivo.indice)
+            .filter(|arquivo| arquivo.path != Path::new("b.bin"))
+            .map(|arquivo| arquivo.index)
             .collect();
 
-        let adicao = Adicao {
-            pasta: destino.clone(),
-            arquivos: Some(sem_o_b),
-            parado: true,
-            usar_existentes: true,
-            ..Adicao::default()
+        let adicao = AddOptions {
+            dir: destino.clone(),
+            files: Some(sem_o_b),
+            stopped: true,
+            use_existing: true,
+            ..AddOptions::default()
         };
         ponte.pedir(Pedido::Adicionar(id, adicao));
         esperar(&mut ponte, "a resposta", |ponte| ponte.resposta.is_some());
@@ -471,7 +473,7 @@ mod tests {
         esperar(&mut ponte, "o que já existia", |ponte| {
             ponte.ja_existiam.is_some()
         });
-        let no_destino = |nome: &str| vec![destino.join("fotos").join(nome)];
+        let no_destino = |name: &str| vec![destino.join("fotos").join(name)];
         assert_eq!(
             ponte.ja_existiam,
             Some(JaExistiam {
@@ -491,14 +493,14 @@ mod tests {
 
         // Um magnet novo cancelado não fica na lista.
         // Sem DHT o magnet precisa de um tracker; nesta porta não há ninguém.
-        let magnet = Fonte::Magnet(format!(
+        let magnet = Source::Magnet(format!(
             "magnet:?xt=urn:btih:{}&tr=http://127.0.0.1:4259/announce",
             "7".repeat(40)
         ));
-        ponte.pedir(Pedido::Previa(magnet.clone()));
+        ponte.pedir(Pedido::Preview(magnet.clone()));
         esperar(&mut ponte, "buscar os metadados", |ponte| {
             let torrents = &ponte.retrato().torrents;
-            torrents.first().map(|t| t.estado) == Some(Estado::BuscandoMetadados)
+            torrents.first().map(|t| t.state) == Some(State::FetchingMetadata)
         });
         ponte.pedir(Pedido::Desistir(magnet));
         esperar(&mut ponte, "o magnet sair", |ponte| {

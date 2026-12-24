@@ -6,7 +6,7 @@ use egui::{
     Align, Layout, RichText, ScrollArea, Sense, Ui, UiBuilder, Vec2, WidgetInfo, accesskit::Role,
     pos2,
 };
-use seedpace_core::{ArquivoDetalhe, Detalhe, Estado, Fonte, Id, Resumo, Retrato, formato};
+use seedpace_core::{Details, FileDetails, Id, Snapshot, Source, State, Summary, formato};
 
 use crate::{
     Entrada, Pedido, Tela,
@@ -72,12 +72,12 @@ impl Tela {
 
         let area = ui.available_rect_before_wrap();
         let largura_dos_dados = (area.width() * 0.46).clamp(340.0, 520.0);
-        let mut arquivos = area;
-        arquivos.max.x -= largura_dos_dados + 16.0;
+        let mut files = area;
+        files.max.x -= largura_dos_dados + 16.0;
         let mut dados = area;
-        dados.min.x = arquivos.max.x + 16.0;
-        ui.scope_builder(UiBuilder::new().max_rect(arquivos), |ui| {
-            self.arquivos(ui, tokens, &torrent, detalhe, pedidos);
+        dados.min.x = files.max.x + 16.0;
+        ui.scope_builder(UiBuilder::new().max_rect(files), |ui| {
+            self.files(ui, tokens, &torrent, detalhe, pedidos);
         });
         ui.scope_builder(UiBuilder::new().max_rect(dados), |ui| {
             self.dados(ui, tokens, &torrent, detalhe);
@@ -89,7 +89,7 @@ impl Tela {
         &mut self,
         ui: &mut Ui,
         tokens: &Tokens,
-        torrent: &Resumo,
+        torrent: &Summary,
         pedidos: &mut Vec<Pedido>,
     ) {
         ui.allocate_ui_with_layout(
@@ -101,14 +101,14 @@ impl Tela {
                 });
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                     let largura = ui.available_width();
-                    let nome = componentes::texto_cortado(
+                    let name = componentes::texto_cortado(
                         ui,
-                        &torrent.nome,
+                        &torrent.name,
                         tema::titulo(),
                         tokens.texto,
                         largura,
                     );
-                    ui.label(nome).on_hover_text(&torrent.nome);
+                    ui.label(name).on_hover_text(&torrent.name);
                 });
             },
         );
@@ -118,11 +118,11 @@ impl Tela {
         &mut self,
         ui: &mut Ui,
         tokens: &Tokens,
-        torrent: &Resumo,
+        torrent: &Summary,
         pedidos: &mut Vec<Pedido>,
     ) {
         let id = torrent.id;
-        if torrent.estado == Estado::BuscandoMetadados {
+        if torrent.state == State::FetchingMetadata {
             let cancelar = botao(
                 ui,
                 tokens,
@@ -137,7 +137,7 @@ impl Tela {
             }
             return;
         }
-        if torrent.aguarda_escolha {
+        if torrent.awaiting_choice {
             let escolher = botao(
                 ui,
                 tokens,
@@ -147,13 +147,13 @@ impl Tela {
                 false,
             );
             if escolher.clicked() {
-                self.abrir([Fonte::Pendente(id)]);
+                self.abrir([Source::Pending(id)]);
                 ui.ctx().request_repaint();
             }
             return;
         }
-        if matches!(torrent.estado, Estado::NaFila | Estado::Baixando) {
-            let ordem = torrent.ordem;
+        if matches!(torrent.state, State::Queued | State::Downloading) {
+            let ordem = torrent.position;
             for (icone, texto, para) in [
                 (icones::TOPO, "Para o topo da fila", 0),
                 (icones::SUBIR, "Subir na fila", ordem.saturating_sub(1)),
@@ -164,7 +164,7 @@ impl Tela {
                 }
             }
         }
-        if !matches!(torrent.estado, Estado::Verificando | Estado::ComErro) {
+        if !matches!(torrent.state, State::Verifying | State::Failed) {
             let verificar = botao(
                 ui,
                 tokens,
@@ -177,7 +177,7 @@ impl Tela {
                 pedidos.push(Pedido::Verificar(id));
             }
         }
-        if !torrent.pasta.as_os_str().is_empty() {
+        if !torrent.dir.as_os_str().is_empty() {
             let abrir = botao(
                 ui,
                 tokens,
@@ -187,10 +187,10 @@ impl Tela {
                 false,
             );
             if abrir.clicked() {
-                pedidos.push(Pedido::AbrirPasta(torrent.pasta.clone()));
+                pedidos.push(Pedido::AbrirPasta(torrent.dir.clone()));
             }
         }
-        if torrent.estado == Estado::ComErro {
+        if torrent.state == State::Failed {
             let tentar = botao(
                 ui,
                 tokens,
@@ -209,30 +209,30 @@ impl Tela {
         &mut self,
         ui: &mut Ui,
         tokens: &Tokens,
-        torrent: &Resumo,
-        detalhe: Option<&Detalhe>,
+        torrent: &Summary,
+        detalhe: Option<&Details>,
     ) {
         let (area, resposta) =
             ui.allocate_exact_size(Vec2::new(ui.available_width(), 24.0), Sense::hover());
-        let mapa = detalhe.filter(|detalhe| !detalhe.pedacos.is_empty());
+        let mapa = detalhe.filter(|detalhe| !detalhe.pieces.is_empty());
         let (agua, texto) = match mapa {
             Some(detalhe) => {
                 let chegaram = pedacos_no_disco(detalhe);
-                let total = detalhe.total_pedacos;
+                let total = detalhe.piece_count;
                 (
-                    std::borrow::Cow::Borrowed(detalhe.pedacos.as_slice()),
+                    std::borrow::Cow::Borrowed(detalhe.pieces.as_slice()),
                     format!("{chegaram} de {total} pedaços"),
                 )
             }
             // Conferindo, com erro ou sem metadados: o motor não tem o mapa.
             None => (
                 celulas(torrent),
-                if torrent.estado == Estado::BuscandoMetadados {
+                if torrent.state == State::FetchingMetadata {
                     "sem a lista de pedaços".to_owned()
                 } else {
                     format!(
                         "{} no disco",
-                        formato::porcentagem(torrent.baixado, torrent.tamanho)
+                        formato::porcentagem(torrent.downloaded, torrent.size)
                     )
                 },
             ),
@@ -257,22 +257,22 @@ impl Tela {
         ui.ctx().accesskit_node_builder(resposta.id, |no| {
             no.set_min_numeric_value(0.0);
             no.set_max_numeric_value(100.0);
-            no.set_numeric_value(f64::from(torrent.progresso()) * 100.0);
+            no.set_numeric_value(f64::from(torrent.progress()) * 100.0);
         });
     }
 
-    fn arquivos(
+    fn files(
         &mut self,
         ui: &mut Ui,
         tokens: &Tokens,
-        torrent: &Resumo,
-        detalhe: Option<&Detalhe>,
+        torrent: &Summary,
+        detalhe: Option<&Details>,
         pedidos: &mut Vec<Pedido>,
     ) {
-        let arquivos = detalhe.map_or(&[][..], |detalhe| &detalhe.arquivos);
-        if arquivos.is_empty() {
-            let explicacao = match (torrent.estado, detalhe) {
-                (Estado::BuscandoMetadados, _) => {
+        let files = detalhe.map_or(&[][..], |detalhe| &detalhe.files);
+        if files.is_empty() {
+            let explicacao = match (torrent.state, detalhe) {
+                (State::FetchingMetadata, _) => {
                     "A lista de arquivos aparece quando os pares responderem."
                 }
                 (_, None) => "Lendo os arquivos…",
@@ -285,19 +285,16 @@ impl Tela {
             .detalhe
             .arvore
             .as_ref()
-            .is_some_and(|(id, quantos, _)| (*id, *quantos) == (torrent.id, arquivos.len()));
+            .is_some_and(|(id, quantos, _)| (*id, *quantos) == (torrent.id, files.len()));
         if !guardada {
-            let caminhos: Vec<&Path> = arquivos
-                .iter()
-                .map(|arquivo| arquivo.caminho.as_path())
-                .collect();
-            self.detalhe.arvore = Some((torrent.id, arquivos.len(), Arvore::montar(&caminhos)));
+            let caminhos: Vec<&Path> = files.iter().map(|arquivo| arquivo.path.as_path()).collect();
+            self.detalhe.arvore = Some((torrent.id, files.len(), Arvore::montar(&caminhos)));
         }
         let Some((_, _, arvore)) = &self.detalhe.arvore else {
             return;
         };
         // O motor recusa a troca conferindo, e sem pasta escolhida não há o que trocar.
-        let pode_trocar = torrent.estado != Estado::Verificando && !torrent.aguarda_escolha;
+        let pode_trocar = torrent.state != State::Verifying && !torrent.awaiting_choice;
         let altura = ui.available_height();
         let mudou = ui
             .add_enabled_ui(pode_trocar, |ui| {
@@ -305,58 +302,64 @@ impl Tela {
                     ui,
                     tokens,
                     altura,
-                    |posicao| arquivos[posicao].escolhido,
-                    |dentro| nota(arquivos, dentro),
+                    |posicao| files[posicao].selected,
+                    |dentro| nota(files, dentro),
                 )
             })
             .inner;
         if let Some((posicoes, valor)) = mudou {
-            let escolha = arquivos
+            let escolha = files
                 .iter()
                 .enumerate()
                 .filter(|(posicao, arquivo)| {
                     if posicoes.contains(posicao) {
                         valor
                     } else {
-                        arquivo.escolhido
+                        arquivo.selected
                     }
                 })
-                .map(|(_, arquivo)| arquivo.indice)
+                .map(|(_, arquivo)| arquivo.index)
                 .collect();
             pedidos.push(Pedido::EscolherArquivos(torrent.id, escolha));
         }
     }
 
     /// Duas colunas e a pasta por baixo: cabe sem rolar no menor tamanho.
-    fn dados(&mut self, ui: &mut Ui, tokens: &Tokens, torrent: &Resumo, detalhe: Option<&Detalhe>) {
-        let conhecido = torrent.estado != Estado::BuscandoMetadados;
+    fn dados(
+        &mut self,
+        ui: &mut Ui,
+        tokens: &Tokens,
+        torrent: &Summary,
+        detalhe: Option<&Details>,
+    ) {
+        let conhecido = torrent.state != State::FetchingMetadata;
         let vazio = || "–".to_owned();
         let se_conhecido = |valor: String| if conhecido { valor } else { vazio() };
         let totais = [
-            ("Tamanho", se_conhecido(formato::bytes(torrent.tamanho))),
-            ("Baixado", se_conhecido(formato::bytes(torrent.baixado))),
-            ("Enviado", formato::bytes(torrent.enviado)),
+            ("Tamanho", se_conhecido(formato::bytes(torrent.size))),
+            ("Baixado", se_conhecido(formato::bytes(torrent.downloaded))),
+            ("Enviado", formato::bytes(torrent.uploaded)),
             (
                 "Ratio",
-                se_conhecido(formato::ratio(torrent.enviado, torrent.tamanho)),
+                se_conhecido(formato::ratio(torrent.uploaded, torrent.size)),
             ),
         ];
-        let pedacos = detalhe
-            .filter(|detalhe| detalhe.total_pedacos > 0)
+        let pieces = detalhe
+            .filter(|detalhe| detalhe.piece_count > 0)
             .map(|detalhe| {
                 format!(
                     "{} × {}",
-                    detalhe.total_pedacos,
-                    formato::bytes(detalhe.tamanho_pedaco.into())
+                    detalhe.piece_count,
+                    formato::bytes(detalhe.piece_size.into())
                 )
             });
         let origem = [
-            ("Pares", torrent.pares.to_string()),
+            ("Pares", torrent.peers.to_string()),
             (
                 "Trackers",
                 detalhe.map_or_else(vazio, |detalhe| detalhe.trackers.to_string()),
             ),
-            ("Pedaços", pedacos.unwrap_or_else(vazio)),
+            ("Pedaços", pieces.unwrap_or_else(vazio)),
             ("Info hash", torrent.id.to_string()),
         ];
         ScrollArea::vertical()
@@ -374,19 +377,19 @@ impl Tela {
                             Layout::top_down(Align::Min),
                             |ui| {
                                 ui.set_width(largura);
-                                for (nome, valor) in coluna {
-                                    dado(ui, tokens, nome, &valor);
+                                for (name, valor) in coluna {
+                                    dado(ui, tokens, name, &valor);
                                 }
                             },
                         );
                     }
                 });
-                if !torrent.pasta.as_os_str().is_empty() {
+                if !torrent.dir.as_os_str().is_empty() {
                     dado(
                         ui,
                         tokens,
                         "Pasta",
-                        &curto(self.casa.as_deref(), &torrent.pasta),
+                        &curto(self.casa.as_deref(), &torrent.dir),
                     );
                 }
                 let Some(detalhe) = detalhe else { return };
@@ -405,13 +408,13 @@ impl Tela {
     }
 }
 
-fn dado(ui: &mut Ui, tokens: &Tokens, nome: &str, valor: &str) {
+fn dado(ui: &mut Ui, tokens: &Tokens, name: &str, valor: &str) {
     ui.horizontal(|ui| {
         let (area, _) = ui.allocate_exact_size(Vec2::new(64.0, 18.0), Sense::hover());
         ui.painter().text(
             pos2(area.left(), area.center().y),
             egui::Align2::LEFT_CENTER,
-            nome,
+            name,
             tema::legenda(),
             tokens.texto_2,
         );
@@ -420,50 +423,47 @@ fn dado(ui: &mut Ui, tokens: &Tokens, nome: &str, valor: &str) {
         let cortado = corte.job.text != valor;
         let resposta = ui.label(corte);
         // O leitor de tela ouve o nome do dado junto com o valor.
-        resposta.widget_info(|| WidgetInfo::labeled(Role::Label, true, format!("{nome}: {valor}")));
+        resposta.widget_info(|| WidgetInfo::labeled(Role::Label, true, format!("{name}: {valor}")));
         if cortado {
             resposta.on_hover_text(valor);
         }
     });
 }
 
-fn nota(arquivos: &[ArquivoDetalhe], dentro: &[usize]) -> String {
-    let dos = |valor: fn(&ArquivoDetalhe) -> u64| -> u64 {
-        dentro
-            .iter()
-            .map(|posicao| valor(&arquivos[*posicao]))
-            .sum()
+fn nota(files: &[FileDetails], dentro: &[usize]) -> String {
+    let dos = |valor: fn(&FileDetails) -> u64| -> u64 {
+        dentro.iter().map(|posicao| valor(&files[*posicao])).sum()
     };
-    let tamanho = dos(|arquivo| arquivo.tamanho);
+    let size = dos(|arquivo| arquivo.size);
     format!(
         "{}  {}",
-        formato::porcentagem(dos(|arquivo| arquivo.baixado), tamanho),
-        formato::bytes(tamanho)
+        formato::porcentagem(dos(|arquivo| arquivo.downloaded), size),
+        formato::bytes(size)
     )
 }
 
 /// Com um valor por pedaço, a conta é exata; com o mapa reduzido, é a média das células.
-fn pedacos_no_disco(detalhe: &Detalhe) -> u32 {
-    let celulas = detalhe.pedacos.len();
-    if celulas == detalhe.total_pedacos as usize {
-        let cheias = detalhe.pedacos.iter().filter(|nivel| **nivel == 255);
+fn pedacos_no_disco(detalhe: &Details) -> u32 {
+    let celulas = detalhe.pieces.len();
+    if celulas == detalhe.piece_count as usize {
+        let cheias = detalhe.pieces.iter().filter(|nivel| **nivel == 255);
         return cheias.count() as u32;
     }
-    let agua: u64 = detalhe.pedacos.iter().map(|nivel| u64::from(*nivel)).sum();
-    (agua * u64::from(detalhe.total_pedacos) / (celulas.max(1) as u64 * 255)) as u32
+    let agua: u64 = detalhe.pieces.iter().map(|nivel| u64::from(*nivel)).sum();
+    (agua * u64::from(detalhe.piece_count) / (celulas.max(1) as u64 * 255)) as u32
 }
 
 /// Uma frase sobre o que está acontecendo e o que a pessoa pode fazer.
-fn frase(ui: &mut Ui, tokens: &Tokens, torrent: &Resumo, retrato: &Retrato) {
+fn frase(ui: &mut Ui, tokens: &Tokens, torrent: &Summary, retrato: &Snapshot) {
     let (icone, cor) = if sem_pares(torrent) {
         (icones::SEM_PARES, tokens.verificando)
     } else {
-        marca_do_estado(torrent.estado, tokens)
+        marca_do_estado(torrent.state, tokens)
     };
     let explicacao = explicar(torrent, retrato);
     let mostrado = estado_mostrado(torrent);
     let mut letras = mostrado.chars();
-    let estado: String = letras
+    let state: String = letras
         .next()
         .into_iter()
         .flat_map(char::to_uppercase)
@@ -475,19 +475,19 @@ fn frase(ui: &mut Ui, tokens: &Tokens, torrent: &Resumo, retrato: &Retrato) {
         |ui| {
             let (area, _) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
             componentes::desenhar_icone(ui, area.center(), icone, cor);
-            let cor_do_estado = if torrent.estado == Estado::ComErro {
-                tokens.erro
+            let cor_do_estado = if torrent.state == State::Failed {
+                tokens.error
             } else {
                 tokens.texto
             };
             ui.label(
-                RichText::new(estado)
+                RichText::new(state)
                     .font(tema::enfase())
                     .color(cor_do_estado),
             );
             let largura = ui.available_width();
-            let cor = if torrent.estado == Estado::ComErro {
-                tokens.erro
+            let cor = if torrent.state == State::Failed {
+                tokens.error
             } else {
                 tokens.texto_2
             };
@@ -498,53 +498,56 @@ fn frase(ui: &mut Ui, tokens: &Tokens, torrent: &Resumo, retrato: &Retrato) {
     );
 }
 
-fn pares(quantos: u32) -> String {
+fn peers(quantos: u32) -> String {
     match quantos {
         1 => "1 par".to_owned(),
         quantos => format!("{quantos} pares"),
     }
 }
 
-fn explicar(torrent: &Resumo, retrato: &Retrato) -> String {
-    let posicao = torrent.ordem + 1;
-    let ratio = formato::ratio(torrent.enviado, torrent.tamanho);
+fn explicar(torrent: &Summary, retrato: &Snapshot) -> String {
+    let posicao = torrent.position + 1;
+    let ratio = formato::ratio(torrent.uploaded, torrent.size);
     if sem_pares(torrent) {
         return "Segura uma vaga da fila sem receber nada: desça na fila ou pause para liberar."
             .to_owned();
     }
-    if torrent.estado == Estado::ComErro {
-        return torrent.erro.clone().unwrap_or_default();
+    if torrent.state == State::Failed {
+        return torrent.error.clone().unwrap_or_default();
     }
-    if torrent.aguarda_escolha {
+    if torrent.awaiting_choice {
         return "A lista de arquivos chegou. Falta escolher onde salvar e o que baixar.".to_owned();
     }
-    match torrent.estado {
-        Estado::BuscandoMetadados => {
+    match torrent.state {
+        State::FetchingMetadata => {
             "Pedindo a lista de arquivos aos pares. Fechar o app não cancela a busca.".to_owned()
         }
-        Estado::Verificando => "Conferindo cada pedaço que já está no disco.".to_owned(),
-        Estado::Baixando => format!(
+        State::Verifying => "Conferindo cada pedaço que já está no disco.".to_owned(),
+        State::Downloading => format!(
             "{} de {}, restam {}.",
-            formato::velocidade(torrent.descida),
-            pares(torrent.pares),
-            formato::tempo_restante(torrent.resta)
+            formato::velocidade(torrent.down_rate),
+            peers(torrent.peers),
+            formato::tempo_restante(torrent.eta)
         ),
-        Estado::Semeando => {
-            let meta = retrato.config.alvo_ratio.map_or_else(String::new, |meta| {
-                format!(" de {}", format!("{meta:.2}").replace('.', ","))
-            });
+        State::Seeding => {
+            let meta = retrato
+                .config
+                .ratio_target
+                .map_or_else(String::new, |meta| {
+                    format!(" de {}", format!("{meta:.2}").replace('.', ","))
+                });
             format!(
                 "Enviando {} para {}. Ratio {ratio}{meta}.",
-                formato::velocidade(torrent.subida),
-                pares(torrent.pares)
+                formato::velocidade(torrent.up_rate),
+                peers(torrent.peers)
             )
         }
-        Estado::NaFila => format!(
+        State::Queued => format!(
             "Posição {posicao}. Começa quando houver vaga: até {} baixam ao mesmo tempo.",
-            retrato.config.max_baixando
+            retrato.config.max_downloading
         ),
-        Estado::Parado => "Retomar continua de onde parou.".to_owned(),
-        Estado::Concluido => format!("Não está enviando. Retomar volta a semear. Ratio {ratio}."),
-        Estado::ComErro => String::new(),
+        State::Stopped => "Retomar continua de onde parou.".to_owned(),
+        State::Completed => format!("Não está enviando. Retomar volta a semear. Ratio {ratio}."),
+        State::Failed => String::new(),
     }
 }

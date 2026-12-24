@@ -2,13 +2,13 @@
 
 use crate::{
     contrato::Id,
-    estado::{Fatos, Intencao, Situacao},
+    state::{Fatos, Intencao, Situacao},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Regras {
-    pub max_baixando: u32,
-    pub alvo_ratio: Option<f32>,
+    pub max_downloading: u32,
+    pub ratio_target: Option<f32>,
 }
 
 /// O motor aplica com `pause`/`unpause` e grava a intenção correspondente:
@@ -25,7 +25,7 @@ pub enum Acao {
 ///
 /// Quem está conferindo não ocupa vaga nem recebe ação, porque ainda não se sabe se está completo.
 pub fn decidir(fatos: &[Fatos], regras: &Regras) -> Vec<Acao> {
-    let mut vagas = regras.max_baixando;
+    let mut vagas = regras.max_downloading;
     let mut acoes = Vec::new();
     for torrent in fatos {
         if torrent.intencao == Intencao::PausadoPelaPessoa {
@@ -36,7 +36,7 @@ pub fn decidir(fatos: &[Fatos], regras: &Regras) -> Vec<Acao> {
             Situacao::Pausado | Situacao::ConferenciaInterrompida => false,
             _ => continue,
         };
-        let (deve_rodar, pausa, motivo) = if torrent.concluido {
+        let (deve_rodar, pausa, reason) = if torrent.concluido {
             let parar =
                 torrent.intencao != Intencao::SemearSemMeta && meta_atingida(torrent, regras);
             (
@@ -56,7 +56,7 @@ pub fn decidir(fatos: &[Fatos], regras: &Regras) -> Vec<Acao> {
         if deve_rodar && !ativo {
             acoes.push(Acao::Iniciar(torrent.id));
         }
-        if !deve_rodar && (ativo || torrent.intencao != motivo) {
+        if !deve_rodar && (ativo || torrent.intencao != reason) {
             acoes.push(pausa);
         }
     }
@@ -73,10 +73,10 @@ pub fn ao_retomar(torrent: &Fatos, regras: &Regras) -> Intencao {
 }
 
 fn meta_atingida(torrent: &Fatos, regras: &Regras) -> bool {
-    let Some(alvo) = regras.alvo_ratio else {
+    let Some(alvo) = regras.ratio_target else {
         return false;
     };
-    torrent.tamanho > 0 && torrent.enviado as f64 / torrent.tamanho as f64 >= f64::from(alvo)
+    torrent.size > 0 && torrent.uploaded as f64 / torrent.size as f64 >= f64::from(alvo)
 }
 
 /// Soma o enviado por diferenças, porque o contador da librqbit recomeça a cada retomada.
@@ -94,12 +94,12 @@ mod tests {
     use super::*;
 
     const DUAS_VAGAS: Regras = Regras {
-        max_baixando: 2,
-        alvo_ratio: None,
+        max_downloading: 2,
+        ratio_target: None,
     };
     const META_1: Regras = Regras {
-        max_baixando: 2,
-        alvo_ratio: Some(1.0),
+        max_downloading: 2,
+        ratio_target: Some(1.0),
     };
 
     fn id(numero: u8) -> Id {
@@ -112,15 +112,15 @@ mod tests {
             situacao,
             concluido: false,
             intencao,
-            enviado: 0,
-            tamanho: 100,
+            uploaded: 0,
+            size: 100,
         }
     }
 
-    fn concluido(numero: u8, situacao: Situacao, intencao: Intencao, enviado: u64) -> Fatos {
+    fn concluido(numero: u8, situacao: Situacao, intencao: Intencao, uploaded: u64) -> Fatos {
         Fatos {
             concluido: true,
-            enviado,
+            uploaded,
             ..incompleto(numero, situacao, intencao)
         }
     }
@@ -277,7 +277,7 @@ mod tests {
             100,
         )];
         let alvo_maior = Regras {
-            alvo_ratio: Some(2.0),
+            ratio_target: Some(2.0),
             ..META_1
         };
         for regras in [alvo_maior, DUAS_VAGAS] {

@@ -3,7 +3,7 @@
 use std::{borrow::Cow, collections::HashMap};
 
 use egui::{Color32, Painter, Rect, Stroke, StrokeKind, pos2};
-use seedpace_core::{Estado, Id, Resumo};
+use seedpace_core::{Id, State, Summary};
 
 use crate::tema::Tokens;
 
@@ -12,22 +12,22 @@ const SEGUNDOS_DA_CHEGADA: f64 = 0.25;
 const SEGUNDOS_DA_PASSADA: f64 = 0.7;
 
 /// Água por célula. Sem o mapa do motor, enche da esquerda para a direita pelo progresso.
-pub fn celulas(torrent: &Resumo) -> Cow<'_, [u8]> {
-    if !torrent.canal.is_empty() {
-        return Cow::Borrowed(&torrent.canal);
+pub fn celulas(torrent: &Summary) -> Cow<'_, [u8]> {
+    if !torrent.piece_bar.is_empty() {
+        return Cow::Borrowed(&torrent.piece_bar);
     }
-    let cheio = torrent.progresso() * CELULAS as f32;
-    let nivel = |indice| ((cheio - indice as f32).clamp(0.0, 1.0) * 255.0) as u8;
+    let cheio = torrent.progress() * CELULAS as f32;
+    let nivel = |index| ((cheio - index as f32).clamp(0.0, 1.0) * 255.0) as u8;
     Cow::Owned((0..CELULAS).map(nivel).collect())
 }
 
-pub fn cor_da_agua(estado: Estado, tokens: &Tokens) -> Color32 {
-    match estado {
-        Estado::Baixando | Estado::Concluido => tokens.turquesa,
-        Estado::Semeando => tokens.semeando,
-        Estado::Verificando => tokens.verificando,
-        Estado::ComErro => tokens.erro,
-        Estado::Parado | Estado::NaFila | Estado::BuscandoMetadados => tokens.texto_2,
+pub fn cor_da_agua(state: State, tokens: &Tokens) -> Color32 {
+    match state {
+        State::Downloading | State::Completed => tokens.turquesa,
+        State::Seeding => tokens.semeando,
+        State::Verifying => tokens.verificando,
+        State::Failed => tokens.error,
+        State::Stopped | State::Queued | State::FetchingMetadata => tokens.texto_2,
     }
 }
 
@@ -58,13 +58,13 @@ impl Canais {
         &mut self,
         pintor: &Painter,
         area: Rect,
-        torrent: &Resumo,
+        torrent: &Summary,
         celulas: &[u8],
         tokens: &Tokens,
-        reduzir_movimento: bool,
+        reduce_motion: bool,
     ) {
         let agora = pintor.ctx().input(|entrada| entrada.time);
-        let completo = matches!(torrent.estado, Estado::Semeando | Estado::Concluido);
+        let completo = matches!(torrent.state, State::Seeding | State::Completed);
         let mut agua = self.antes.remove(&torrent.id).unwrap_or_else(|| Agua {
             anterior: celulas.to_vec(),
             atual: celulas.to_vec(),
@@ -82,7 +82,7 @@ impl Canais {
         agua.completo = completo;
 
         let fracao = |desde: f64, duracao: f64| {
-            if reduzir_movimento {
+            if reduce_motion {
                 return 1.0;
             }
             ((agora - desde) / duracao).clamp(0.0, 1.0) as f32
@@ -92,7 +92,7 @@ impl Canais {
         if chegada < 1.0 || passada < 1.0 {
             pintor.ctx().request_repaint();
         }
-        let cor = cor_da_agua(torrent.estado, tokens);
+        let cor = cor_da_agua(torrent.state, tokens);
         pintar(pintor, area, &agua, (chegada, passada), cor, tokens);
         self.agora.insert(torrent.id, agua);
     }
@@ -103,8 +103,8 @@ pub fn desenhar_seco(pintor: &Painter, area: Rect, tokens: &Tokens) {
     let traco = Stroke::new(1.0, tokens.borda_controle);
     pintor.rect(area, 2, tokens.canal, traco, StrokeKind::Inside);
     let leito = area.shrink(1.0);
-    for indice in 1..CELULAS {
-        let x = leito.left() + leito.width() * indice as f32 / CELULAS as f32;
+    for index in 1..CELULAS {
+        let x = leito.left() + leito.width() * index as f32 / CELULAS as f32;
         pintor.vline(x, leito.y_range(), (1.0, tokens.superficie));
     }
 }
@@ -126,13 +126,13 @@ fn pintar(
     );
     let leito = area.shrink(1.0);
     let total = agua.atual.len();
-    let celula = |indice: usize| {
-        let atual = f32::from(agua.atual[indice]);
-        let anterior = agua.anterior.get(indice).copied().map_or(atual, f32::from);
+    let celula = |index: usize| {
+        let atual = f32::from(agua.atual[index]);
+        let anterior = agua.anterior.get(index).copied().map_or(atual, f32::from);
         let nivel = anterior + (atual - anterior) * chegada;
         // Acende quem acabou de receber água e, ao concluir, quem está na crista da passada.
         let recem = if atual > anterior { 1.0 - chegada } else { 0.0 };
-        let crista = passada * (total as f32 + 12.0) - indice as f32;
+        let crista = passada * (total as f32 + 12.0) - index as f32;
         let na_crista = passada < 1.0 && (0.0..12.0).contains(&crista);
         let brilho = if na_crista { 1.0 } else { recem };
         (nivel, brilho)
@@ -146,7 +146,7 @@ fn pintar(
             fim += 1;
         }
         if nivel > 0.0 {
-            let x = |indice: usize| leito.left() + leito.width() * indice as f32 / total as f32;
+            let x = |index: usize| leito.left() + leito.width() * index as f32 / total as f32;
             // Um pedaço perdido no meio ainda precisa aparecer.
             let altura = (leito.height() * nivel / 255.0).max(2.0);
             let coluna = Rect::from_min_max(
@@ -165,25 +165,25 @@ mod tests {
 
     use super::*;
 
-    fn torrent(baixado: u64, canal: Vec<u8>) -> Resumo {
-        Resumo {
+    fn torrent(downloaded: u64, piece_bar: Vec<u8>) -> Summary {
+        Summary {
             id: Id([1; 20]),
-            nome: "fotos-da-serra".into(),
-            pasta: PathBuf::new(),
-            estado: Estado::Baixando,
-            erro: None,
-            aguarda_escolha: false,
-            tamanho: 96,
-            baixado,
-            enviado: 0,
-            descida: 0,
-            subida: 0,
-            resta: None,
-            pares: 0,
-            ordem: 0,
-            canal,
-            adicionado_em: 0,
-            concluido_em: None,
+            name: "fotos-da-serra".into(),
+            dir: PathBuf::new(),
+            state: State::Downloading,
+            error: None,
+            awaiting_choice: false,
+            size: 96,
+            downloaded,
+            uploaded: 0,
+            down_rate: 0,
+            up_rate: 0,
+            eta: None,
+            peers: 0,
+            position: 0,
+            piece_bar,
+            added_at: 0,
+            completed_at: None,
         }
     }
 

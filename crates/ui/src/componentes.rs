@@ -156,7 +156,7 @@ pub fn campo(
     tokens: &Tokens,
     id: Id,
     icone: char,
-    nome: &str,
+    name: &str,
     texto: &mut String,
     largura: f32,
 ) -> Response {
@@ -174,7 +174,7 @@ pub fn campo(
         icone,
         tokens.texto_2,
     );
-    let resposta = texto_do_campo(ui, tokens, id, miolo, (nome, nome), texto);
+    let resposta = texto_do_campo(ui, tokens, id, miolo, (name, name), texto);
     if com_texto {
         let resposta_limpar = ui.interact(limpar, id.with("limpar"), Sense::click());
         resposta_limpar.widget_info(|| WidgetInfo::labeled(Role::Button, true, "Limpar filtro"));
@@ -193,20 +193,20 @@ pub fn campo(
     resposta
 }
 
-/// Campo de formulário. `nome` é o que o leitor de tela diz; `dica` aparece enquanto está vazio.
+/// Campo de formulário. `name` é o que o leitor de tela diz; `dica` aparece enquanto está vazio.
 pub fn entrada(
     ui: &mut Ui,
     tokens: &Tokens,
-    nome: &str,
+    name: &str,
     dica: &str,
     texto: &mut String,
     largura: f32,
 ) -> Response {
-    let id = ui.unique_id().with(nome);
+    let id = ui.unique_id().with(name);
     let (area, _) = ui.allocate_exact_size(Vec2::new(largura, ALTURA), Sense::hover());
     moldura_do_campo(ui, tokens, id, area);
     let miolo = area.shrink2(Vec2::new(8.0, 0.0));
-    texto_do_campo(ui, tokens, id, miolo, (nome, dica), texto)
+    texto_do_campo(ui, tokens, id, miolo, (name, dica), texto)
 }
 
 fn moldura_do_campo(ui: &Ui, tokens: &Tokens, id: Id, area: Rect) {
@@ -224,7 +224,7 @@ fn texto_do_campo(
     tokens: &Tokens,
     id: Id,
     miolo: Rect,
-    (nome, dica): (&str, &str),
+    (name, dica): (&str, &str),
     texto: &mut String,
 ) -> Response {
     // Num filho, para o cursor de quem chamou não parar na borda de dentro do campo.
@@ -242,7 +242,7 @@ fn texto_do_campo(
                 .min_size(miolo.size())
                 .desired_width(miolo.width()),
         )
-        .accessible_name(nome)
+        .accessible_name(name)
 }
 
 /// Grupo encostado à direita, desenhado na ordem de leitura. Num `right_to_left` puro o Tab andaria
@@ -265,13 +265,13 @@ pub fn em_ordem<R>(ui: &mut Ui, conteudo: impl FnOnce(&mut Ui) -> R) -> R {
 pub fn rolavel(
     ui: &mut Ui,
     tokens: &Tokens,
-    nome: &str,
+    name: &str,
     (altura, linha): (f32, f32),
     mostrar: impl FnOnce(&mut Ui, ScrollArea) -> ScrollAreaOutput<()>,
 ) {
-    let id = ui.unique_id().with(nome);
+    let id = ui.unique_id().with(name);
     let mut area = ScrollArea::vertical()
-        .id_salt(nome)
+        .id_salt(name)
         .max_height(altura)
         .auto_shrink([false, true]);
     if let Some(novo) = ui.data_mut(|dados| dados.remove_temp(id)) {
@@ -285,7 +285,7 @@ pub fn rolavel(
         return;
     }
     let resposta = ui.interact(saida.inner_rect, id, Sense::focusable_noninteractive());
-    resposta.widget_info(|| WidgetInfo::labeled(Role::ScrollView, ui.is_enabled(), nome));
+    resposta.widget_info(|| WidgetInfo::labeled(Role::ScrollView, ui.is_enabled(), name));
     foco_por_fora(ui, tokens, &resposta);
     if !resposta.has_focus() {
         return;
@@ -336,7 +336,7 @@ pub fn aviso(ui: &mut Ui, tokens: &Tokens, texto: &str) -> Response {
         ui,
         &linha,
         tema::corpo(),
-        tokens.erro,
+        tokens.error,
         area.width() - ICONE - 6.0,
     );
     let x = area.right() - recorte.size().x;
@@ -344,9 +344,9 @@ pub fn aviso(ui: &mut Ui, tokens: &Tokens, texto: &str) -> Response {
         ui,
         pos2(x - 6.0 - ICONE / 2.0, area.center().y),
         icones::ALERTA,
-        tokens.erro,
+        tokens.error,
     );
-    texto_centrado(ui, x, area, recorte, tokens.erro);
+    texto_centrado(ui, x, area, recorte, tokens.error);
     foco(ui, tokens, &resposta);
     resposta.on_hover_text(texto)
 }

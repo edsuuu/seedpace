@@ -7,79 +7,78 @@ use std::{
     time::SystemTime,
 };
 
-use seedpace_core::{ArquivoPrevia, Erro};
+use seedpace_core::{Error, PreviewFile};
 
 /// Arquivo do torrent que já está no destino.
 pub struct Existente {
-    pub indice: usize,
+    pub index: usize,
     pub vazio: bool,
-    caminho: PathBuf,
+    path: PathBuf,
 }
 
 /// Vale para todos os arquivos do torrent, não só os escolhidos: a librqbit abre todos.
 /// Devolve os que já existem. Quem chama decide se eles precisam de confirmação.
 ///
 /// # Errors
-/// `CaminhoRecusado` se um link simbólico leva para fora de `pasta` e `ArquivoMaior` se algum seria cortado.
+/// `PathRejected` se um link simbólico leva para fora de `dir` e `FileLarger` se algum seria cortado.
 pub fn conferir(
-    pasta: &Path,
+    dir: &Path,
     destino: &Path,
-    arquivos: &[ArquivoPrevia],
-) -> Result<Vec<Existente>, Erro> {
-    let mut existentes = Vec::new();
-    for arquivo in arquivos {
-        let caminho = destino.join(&arquivo.caminho);
-        recusar_link_para_fora(pasta, &caminho)?;
-        let dados = match std::fs::metadata(&caminho) {
+    files: &[PreviewFile],
+) -> Result<Vec<Existente>, Error> {
+    let mut existing = Vec::new();
+    for arquivo in files {
+        let path = destino.join(&arquivo.path);
+        recusar_link_para_fora(dir, &path)?;
+        let dados = match std::fs::metadata(&path) {
             Ok(dados) => dados,
-            Err(erro) if nao_existe(&erro) => continue,
-            Err(erro) => return Err(Erro::Disco(format!("{}: {erro}", caminho.display()))),
+            Err(error) if nao_existe(&error) => continue,
+            Err(error) => return Err(Error::Disk(format!("{}: {error}", path.display()))),
         };
-        if dados.len() > arquivo.tamanho && dados.is_file() {
-            return Err(Erro::ArquivoMaior { caminho });
+        if dados.len() > arquivo.size && dados.is_file() {
+            return Err(Error::FileLarger { path });
         }
-        existentes.push(Existente {
-            indice: arquivo.indice,
+        existing.push(Existente {
+            index: arquivo.index,
             vazio: dados.len() == 0,
-            caminho,
+            path,
         });
     }
-    Ok(existentes)
+    Ok(existing)
 }
 
 /// # Errors
-/// `DestinoOcupado` se sobrou algum arquivo que a pessoa não confirmou.
-pub fn recusar_sem_confirmacao(existentes: Vec<Existente>) -> Result<(), Erro> {
-    if existentes.is_empty() {
+/// `DestinationOccupied` se sobrou algum arquivo que a pessoa não confirmou.
+pub fn recusar_sem_confirmacao(existing: Vec<Existente>) -> Result<(), Error> {
+    if existing.is_empty() {
         return Ok(());
     }
-    let existentes = existentes
+    let existing = existing
         .into_iter()
-        .map(|existente| existente.caminho)
+        .map(|existente| existente.path)
         .collect();
-    Err(Erro::DestinoOcupado { existentes })
+    Err(Error::DestinationOccupied { existing })
 }
 
 /// O caminho com os links já resolvidos, até onde ele existe: um link não dá outro nome ao mesmo arquivo.
-pub fn resolvido(caminho: &Path) -> PathBuf {
-    caminho
-        .ancestors()
+pub fn resolvido(path: &Path) -> PathBuf {
+    path.ancestors()
         .find_map(|existente| {
             let real = existente.canonicalize().ok()?;
-            let resto = caminho.strip_prefix(existente).ok()?;
+            let resto = path.strip_prefix(existente).ok()?;
             Some(real.components().chain(resto.components()).collect())
         })
-        .unwrap_or_else(|| caminho.to_owned())
+        .unwrap_or_else(|| path.to_owned())
 }
 
-fn nao_existe(erro: &std::io::Error) -> bool {
-    matches!(erro.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory)
+fn nao_existe(error: &std::io::Error) -> bool {
+    matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory)
 }
 
-fn recusar_link_para_fora(pasta: &Path, caminho: &Path) -> Result<(), Erro> {
-    let trechos = caminho
+fn recusar_link_para_fora(dir: &Path, path: &Path) -> Result<(), Error> {
+    let trechos = path
         .ancestors()
-        .take_while(|trecho| *trecho != pasta && trecho.starts_with(pasta));
+        .take_while(|trecho| *trecho != dir && trecho.starts_with(dir));
     for trecho in trechos {
         if !trecho.is_symlink() {
             continue;
@@ -87,11 +86,11 @@ fn recusar_link_para_fora(pasta: &Path, caminho: &Path) -> Result<(), Erro> {
         // Link quebrado também é recusado: abrir para escrita criaria o arquivo lá fora.
         let fica_dentro = trecho
             .canonicalize()
-            .is_ok_and(|real| real.starts_with(pasta));
+            .is_ok_and(|real| real.starts_with(dir));
         if !fica_dentro {
-            return Err(Erro::CaminhoRecusado {
-                nome: trecho.display().to_string(),
-                motivo: "é um link simbólico que sai da pasta escolhida".to_owned(),
+            return Err(Error::PathRejected {
+                name: trecho.display().to_string(),
+                reason: "é um link simbólico que sai da pasta escolhida".to_owned(),
             });
         }
     }
@@ -101,35 +100,35 @@ fn recusar_link_para_fora(pasta: &Path, caminho: &Path) -> Result<(), Erro> {
 /// Apaga os arquivos dados e as pastas do torrent que ficarem vazias. Devolve o que não saiu, com o motivo.
 /// `solto` é o torrent de um arquivo só: o destino dele é a pasta da pessoa e nunca é apagado.
 pub fn apagar<'a>(
-    pasta: &Path,
+    dir: &Path,
     destino: &Path,
-    arquivos: impl Iterator<Item = &'a ArquivoPrevia>,
+    files: impl Iterator<Item = &'a PreviewFile>,
     solto: bool,
 ) -> Vec<(PathBuf, String)> {
-    let mut restaram = Vec::new();
+    let mut remaining = Vec::new();
     let mut pastas = HashSet::new();
-    for arquivo in arquivos {
-        let caminho = destino.join(&arquivo.caminho);
+    for arquivo in files {
+        let path = destino.join(&arquivo.path);
         // A pasta pode ter virado um link depois que o torrent entrou na lista.
-        let apagado = recusar_link_para_fora(pasta, &caminho).and_then(|()| {
+        let apagado = recusar_link_para_fora(dir, &path).and_then(|()| {
             // Arquivo que cresceu não é o que foi baixado: alguém o trocou ou editou.
-            if std::fs::metadata(&caminho)
-                .is_ok_and(|dados| dados.is_file() && dados.len() > arquivo.tamanho)
+            if std::fs::metadata(&path)
+                .is_ok_and(|dados| dados.is_file() && dados.len() > arquivo.size)
             {
-                let motivo = "é maior que o arquivo do torrent; não é o que foi baixado";
-                return Err(Erro::Disco(motivo.to_owned()));
+                let reason = "é maior que o arquivo do torrent; não é o que foi baixado";
+                return Err(Error::Disk(reason.to_owned()));
             }
-            match std::fs::remove_file(&caminho) {
-                Err(erro) if !nao_existe(&erro) => Err(Erro::Disco(erro.to_string())),
+            match std::fs::remove_file(&path) {
+                Err(error) if !nao_existe(&error) => Err(Error::Disk(error.to_string())),
                 _ => Ok(()),
             }
         });
         match apagado {
-            Ok(()) => pastas.extend(arquivo.caminho.ancestors().skip(1)),
-            Err(Erro::Disco(motivo) | Erro::CaminhoRecusado { motivo, .. }) => {
-                restaram.push((caminho, motivo));
+            Ok(()) => pastas.extend(arquivo.path.ancestors().skip(1)),
+            Err(Error::Disk(reason) | Error::PathRejected { reason, .. }) => {
+                remaining.push((path, reason));
             }
-            Err(erro) => restaram.push((caminho, erro.to_string())),
+            Err(error) => remaining.push((path, error.to_string())),
         }
     }
     let mut pastas: Vec<_> = pastas
@@ -141,7 +140,7 @@ pub fn apagar<'a>(
         // `remove_dir` recusa pasta com conteúdo: o que é da pessoa fica.
         std::fs::remove_dir(destino.join(relativa)).ok();
     }
-    restaram
+    remaining
 }
 
 /// Espera o disco confirmar os arquivos escritos desde `inicio`. A librqbit só faz isso com o mapa de pedaços.
@@ -149,12 +148,12 @@ pub fn apagar<'a>(
 /// # Errors
 /// No primeiro arquivo que o disco não confirmou, inclusive o que sumiu: a librqbit cria todos.
 pub fn sincronizar(caminhos: &[PathBuf], inicio: SystemTime) -> std::io::Result<()> {
-    for caminho in caminhos {
-        if std::fs::metadata(caminho)?.modified()? >= inicio {
+    for path in caminhos {
+        if std::fs::metadata(path)?.modified()? >= inicio {
             // O Windows só confirma arquivo aberto para escrita.
             std::fs::OpenOptions::new()
                 .write(true)
-                .open(caminho)?
+                .open(path)?
                 .sync_all()?;
         }
     }
@@ -164,12 +163,12 @@ pub fn sincronizar(caminhos: &[PathBuf], inicio: SystemTime) -> std::io::Result<
 /// Caminho absoluto e sem links da pasta escolhida.
 ///
 /// # Errors
-/// `Disco` se ela não existe, não é pasta ou não dá para escrever em UTF-8, que é como a librqbit a recebe.
-pub fn pasta_escolhida(pasta: &Path) -> Result<PathBuf, Erro> {
-    let falha = |motivo: String| Erro::Disco(format!("{}: {motivo}", pasta.display()));
-    let real = pasta
+/// `Disk` se ela não existe, não é pasta ou não dá para escrever em UTF-8, que é como a librqbit a recebe.
+pub fn pasta_escolhida(dir: &Path) -> Result<PathBuf, Error> {
+    let falha = |reason: String| Error::Disk(format!("{}: {reason}", dir.display()));
+    let real = dir
         .canonicalize()
-        .map_err(|erro| falha(erro.to_string()))?;
+        .map_err(|error| falha(error.to_string()))?;
     if !real.is_dir() {
         return Err(falha("não é uma pasta".to_owned()));
     }

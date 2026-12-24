@@ -18,7 +18,7 @@ use std::{
 };
 
 use eframe::egui::{ColorImage, Context, Event, Key, Modifiers, RawInput, Vec2, ViewportCommand};
-use seedpace_core::{Erro, Tema};
+use seedpace_core::{Error, Theme};
 
 /// Entre um quadro e outro do filme.
 const PASSO_DO_FILME: Duration = Duration::from_millis(100);
@@ -32,7 +32,7 @@ pub enum Passo {
     Tecla(Modifiers, Key),
     Texto(String),
     Colar(String),
-    Tema(Tema),
+    Theme(Theme),
     Tamanho(Vec2),
     Foto(PathBuf),
     Sair,
@@ -50,10 +50,10 @@ pub fn ler_roteiro(texto: &str) -> Result<VecDeque<Passo>, String> {
 }
 
 fn ler_passo(linha: &str) -> Result<Passo, String> {
-    let (nome, resto) = linha.split_once(' ').unwrap_or((linha, ""));
+    let (name, resto) = linha.split_once(' ').unwrap_or((linha, ""));
     let resto = resto.trim();
     let ruim = || format!("passo do roteiro não entendido: \"{linha}\"");
-    let passo = match nome {
+    let passo = match name {
         "espera" => {
             let segundos: f64 = resto.parse().map_err(|_| ruim())?;
             Passo::Espera(Duration::try_from_secs_f64(segundos).map_err(|_| ruim())?)
@@ -74,8 +74,8 @@ fn ler_passo(linha: &str) -> Result<Passo, String> {
         }
         "texto" if !resto.is_empty() => Passo::Texto(resto.to_owned()),
         "colar" if !resto.is_empty() => Passo::Colar(resto.to_owned()),
-        "tema" if resto == "claro" => Passo::Tema(Tema::Claro),
-        "tema" if resto == "escuro" => Passo::Tema(Tema::Escuro),
+        "tema" if resto == "claro" => Passo::Theme(Theme::Light),
+        "tema" if resto == "escuro" => Passo::Theme(Theme::Dark),
         "tamanho" => {
             let (largura, altura) = resto.split_once('x').ok_or_else(ruim)?;
             let largura: u16 = largura.parse().map_err(|_| ruim())?;
@@ -106,9 +106,10 @@ impl Resultado {
     }
 
     /// # Errors
-    /// `Motor` com o motivo, inclusive quando a janela fechou antes do fim.
-    pub fn conferir(&self) -> Result<(), Erro> {
-        self.falta().map_or(Ok(()), |falta| Err(Erro::Motor(falta)))
+    /// `Engine` com o motivo, inclusive quando a janela fechou antes do fim.
+    pub fn conferir(&self) -> Result<(), Error> {
+        self.falta()
+            .map_or(Ok(()), |falta| Err(Error::Engine(falta)))
     }
 }
 
@@ -118,11 +119,11 @@ pub struct Prova {
     /// Entrada que o próximo quadro recebe como se viesse do teclado.
     entrada: Vec<Event>,
     /// O tema do roteiro vale só nesta janela; o guardado não muda.
-    pub tema: Option<Tema>,
+    pub theme: Option<Theme>,
     ate: Option<Instant>,
     quadros: u32,
     /// Tamanho que espera o zoom novo valer.
-    tamanho: Option<Vec2>,
+    size: Option<Vec2>,
     /// Vira `true` quando a foto pedida é gravada.
     foto: Option<Arc<AtomicBool>>,
     filme: Option<Filme>,
@@ -130,7 +131,7 @@ pub struct Prova {
 }
 
 impl Prova {
-    pub fn nova(roteiro: Option<VecDeque<Passo>>, filme: Option<Filme>) -> Option<Self> {
+    pub fn new(roteiro: Option<VecDeque<Passo>>, filme: Option<Filme>) -> Option<Self> {
         if roteiro.is_none() && filme.is_none() {
             return None;
         }
@@ -141,10 +142,10 @@ impl Prova {
         Some(Self {
             roteiro,
             entrada: Vec::new(),
-            tema: None,
+            theme: None,
             ate: None,
             quadros: 0,
-            tamanho: None,
+            size: None,
             foto: None,
             filme,
             resultado,
@@ -180,8 +181,8 @@ impl Prova {
         if self.esperando() {
             return;
         }
-        if let Some(tamanho) = self.tamanho.take() {
-            contexto.send_viewport_cmd(ViewportCommand::InnerSize(tamanho));
+        if let Some(size) = self.size.take() {
+            contexto.send_viewport_cmd(ViewportCommand::InnerSize(size));
             return;
         }
         let Some(passo) = self.roteiro.as_mut().and_then(VecDeque::pop_front) else {
@@ -208,8 +209,8 @@ impl Prova {
             }
             Passo::Texto(texto) => self.entrada.push(Event::Text(texto)),
             Passo::Colar(texto) => self.entrada.push(Event::Paste(texto)),
-            Passo::Tema(tema) => self.tema = Some(tema),
-            Passo::Tamanho(tamanho) => self.redimensionar(contexto, tamanho),
+            Passo::Theme(theme) => self.theme = Some(theme),
+            Passo::Tamanho(size) => self.redimensionar(contexto, size),
             Passo::Foto(arquivo) => self.fotografar(contexto, arquivo),
             Passo::Sair => self.sair(contexto),
         }
@@ -230,18 +231,18 @@ impl Prova {
     }
 
     /// Um tamanho maior que o monitor é desenhado reduzido: a imagem sai com a tela pedida.
-    fn redimensionar(&mut self, contexto: &Context, tamanho: Vec2) {
+    fn redimensionar(&mut self, contexto: &Context, size: Vec2) {
         let zoom = contexto.zoom_factor();
         let monitor = contexto.input(|i| i.viewport().monitor_size);
         let cabe = monitor.map_or(1.0, |monitor| {
             let livre = monitor * zoom - MARGEM_DO_MONITOR;
-            (livre.x / tamanho.x).min(livre.y / tamanho.y).min(1.0)
+            (livre.x / size.x).min(livre.y / size.y).min(1.0)
         });
         // Em passos de 0,05 o tamanho em pixels sai inteiro, e a imagem sai exatamente como pedida.
         let cabe = (cabe * 20.0).floor() / 20.0;
         contexto.set_zoom_factor(cabe);
         // O comando de tamanho usa o zoom em vigor: só no quadro seguinte.
-        self.tamanho = Some(tamanho);
+        self.size = Some(size);
         self.quadros = 2;
     }
 
@@ -253,8 +254,8 @@ impl Prova {
         // A foto sai no tamanho da interface: "960x600" tem 960 por 600, em qualquer tela.
         let escala = contexto.pixels_per_point();
         contexto.request_screenshot(move |imagem| {
-            if let Err(erro) = gravar(&imagem, &arquivo, escala) {
-                resultado.anotar(Some(erro));
+            if let Err(error) = gravar(&imagem, &arquivo, escala) {
+                resultado.anotar(Some(error));
                 janela.send_viewport_cmd(ViewportCommand::Close);
             }
             gravada.store(true, Ordering::Release);
@@ -273,8 +274,8 @@ impl Prova {
         let Some(filme) = self.filme.take() else {
             return;
         };
-        if let Err(erro) = filme.terminar() {
-            self.resultado.anotar(Some(erro));
+        if let Err(error) = filme.terminar() {
+            self.resultado.anotar(Some(error));
         }
     }
 }
@@ -290,14 +291,14 @@ pub struct Filme {
 impl Filme {
     /// # Errors
     /// A pasta que não deu para criar.
-    pub fn novo(pasta: &Path) -> Result<Self, String> {
-        fs::create_dir_all(pasta).map_err(|erro| format!("{}: {erro}", pasta.display()))?;
+    pub fn novo(dir: &Path) -> Result<Self, String> {
+        fs::create_dir_all(dir).map_err(|error| format!("{}: {error}", dir.display()))?;
         let (fotos, chegam) = mpsc::channel::<(Instant, Arc<ColorImage>)>();
-        let pasta = pasta.to_owned();
+        let dir = dir.to_owned();
         Ok(Self {
             fotos,
             // Comprimir PNG no quadro travaria a janela que está sendo filmada.
-            gravacao: std::thread::spawn(move || gravar_filme(&pasta, chegam)),
+            gravacao: std::thread::spawn(move || gravar_filme(&dir, chegam)),
             ultimo: None,
             a_caminho: Arc::default(),
         })
@@ -333,28 +334,28 @@ impl Filme {
 }
 
 fn gravar_filme(
-    pasta: &Path,
+    dir: &Path,
     chegam: mpsc::Receiver<(Instant, Arc<ColorImage>)>,
 ) -> Result<(), String> {
     let mut quadros: Vec<(Instant, String)> = Vec::new();
     for (quando, imagem) in chegam {
-        let nome = format!("quadro-{:05}.png", quadros.len() + 1);
+        let name = format!("quadro-{:05}.png", quadros.len() + 1);
         // O filme fica nos pontos da tela: quem monta o vídeo escolhe o tamanho.
-        gravar(&imagem, &pasta.join(&nome), 1.0)?;
-        quadros.push((quando, nome));
+        gravar(&imagem, &dir.join(&name), 1.0)?;
+        quadros.push((quando, name));
     }
     let mut lista = String::from("ffconcat version 1.0\n");
-    for (posicao, (quando, nome)) in quadros.iter().enumerate() {
+    for (posicao, (quando, name)) in quadros.iter().enumerate() {
         let dura = quadros
             .get(posicao + 1)
             .map_or(PASSO_DO_FILME, |(depois, _)| depois.duration_since(*quando));
         lista.push_str(&format!(
-            "file {nome}\nduration {:.3}\n",
+            "file {name}\nduration {:.3}\n",
             dura.as_secs_f64()
         ));
     }
-    let arquivo = pasta.join("quadros.txt");
-    fs::write(&arquivo, lista).map_err(|erro| format!("{}: {erro}", arquivo.display()))
+    let arquivo = dir.join("quadros.txt");
+    fs::write(&arquivo, lista).map_err(|error| format!("{}: {error}", arquivo.display()))
 }
 
 /// `escala` é quantos pontos da imagem viram um no arquivo.
@@ -375,7 +376,7 @@ fn gravar(imagem: &ColorImage, arquivo: &Path, escala: f32) -> Result<(), String
     };
     pronta
         .save(arquivo)
-        .map_err(|erro| format!("{}: {erro}", arquivo.display()))
+        .map_err(|error| format!("{}: {error}", arquivo.display()))
 }
 
 #[cfg(test)]
@@ -389,7 +390,7 @@ mod tests {
         );
         let esperado = [
             Passo::Tamanho(Vec2::new(960.0, 600.0)),
-            Passo::Tema(Tema::Claro),
+            Passo::Theme(Theme::Light),
             Passo::Tecla(Modifiers::COMMAND, Key::Comma),
             Passo::Espera(Duration::from_millis(500)),
             Passo::Foto("a b.png".into()),

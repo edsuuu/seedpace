@@ -16,8 +16,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-use seedpace_core::{Adicao, Erro, Estado, Fonte, Id, Previa, Rede, Resumo, Retrato};
-use seedpace_engine::Motor;
+use seedpace_core::{AddOptions, Error, Id, Network, Preview, Snapshot, Source, State, Summary};
+use seedpace_engine::Engine;
 use sha2::{Digest, Sha256};
 
 pub const PORTA_TRACKER: u16 = 4250;
@@ -41,11 +41,11 @@ impl Tracker {
     /// é a trava única entre testes, inclusive de processos diferentes.
     pub fn iniciar() -> Self {
         let comeco = Instant::now();
-        let escuta = loop {
+        let listen = loop {
             match TcpListener::bind(("127.0.0.1", PORTA_TRACKER)) {
-                Ok(escuta) => break escuta,
-                Err(erro) if comeco.elapsed() > 5 * PRAZO => {
-                    panic!("porta {PORTA_TRACKER}: {erro}")
+                Ok(listen) => break listen,
+                Err(error) if comeco.elapsed() > 5 * PRAZO => {
+                    panic!("porta {PORTA_TRACKER}: {error}")
                 }
                 Err(_) => std::thread::sleep(Duration::from_millis(100)),
             }
@@ -53,7 +53,7 @@ impl Tracker {
         let parar = Arc::new(AtomicBool::new(false));
         let thread = std::thread::spawn({
             let parar = parar.clone();
-            move || atender(&escuta, &parar)
+            move || atender(&listen, &parar)
         });
         Self {
             parar,
@@ -77,9 +77,9 @@ impl Drop for Tracker {
     }
 }
 
-fn atender(escuta: &TcpListener, parar: &AtomicBool) {
-    let mut pares: HashMap<String, Vec<u16>> = HashMap::new();
-    for conexao in escuta.incoming() {
+fn atender(listen: &TcpListener, parar: &AtomicBool) {
+    let mut peers: HashMap<String, Vec<u16>> = HashMap::new();
+    for conexao in listen.incoming() {
         if parar.load(Ordering::Relaxed) {
             return;
         }
@@ -89,23 +89,23 @@ fn atender(escuta: &TcpListener, parar: &AtomicBool) {
         let lidos = conexao.read(&mut pedido).unwrap_or(0);
         let pedido = String::from_utf8_lossy(&pedido[..lidos]);
         let consulta = pedido.split([' ', '?']).nth(2).unwrap_or_default();
-        let campo = |nome: &str| {
+        let campo = |name: &str| {
             consulta
                 .split('&')
                 .filter_map(|par| par.split_once('='))
-                .find(|(chave, _)| *chave == nome)
+                .find(|(chave, _)| *chave == name)
                 .map_or("", |(_, valor)| valor)
         };
-        let portas = pares.entry(campo("info_hash").to_lowercase()).or_default();
-        if let Ok(porta) = campo("port").parse()
-            && !portas.contains(&porta)
+        let portas = peers.entry(campo("info_hash").to_lowercase()).or_default();
+        if let Ok(port) = campo("port").parse()
+            && !portas.contains(&port)
         {
-            portas.push(porta);
+            portas.push(port);
         }
         let mut corpo = format!("d8:intervali1e5:peers{}:", portas.len() * 6).into_bytes();
-        for porta in portas {
+        for port in portas {
             corpo.extend([127, 0, 0, 1]);
-            corpo.extend(porta.to_be_bytes());
+            corpo.extend(port.to_be_bytes());
         }
         corpo.push(b'e');
         let cabecalho = format!(
@@ -141,7 +141,7 @@ pub struct Ataque {
 
 impl TrackerHostil {
     pub fn iniciar() -> Self {
-        let escuta = TcpListener::bind(("127.0.0.1", PORTA_HOSTIL)).unwrap();
+        let listen = TcpListener::bind(("127.0.0.1", PORTA_HOSTIL)).unwrap();
         let parar = Arc::new(AtomicBool::new(false));
         let segurar = Arc::new(AtomicBool::new(false));
         let pedidos = Arc::new(AtomicUsize::new(0));
@@ -151,7 +151,7 @@ impl TrackerHostil {
             // Cada resposta do enxame traz endereços novos.
             let vez = Arc::new(AtomicUsize::new(0));
             move || {
-                for conexao in escuta.incoming().flatten() {
+                for conexao in listen.incoming().flatten() {
                     if parar.load(Ordering::Relaxed) {
                         return;
                     }
@@ -304,49 +304,46 @@ pub fn pasta_temporaria() -> tempfile::TempDir {
 }
 
 /// Bytes pseudoaleatórios que dependem só da semente.
-pub fn conteudo(semente: u64, tamanho: usize) -> Vec<u8> {
-    let mut estado = 0x9E37_79B9_7F4A_7C15 ^ semente;
-    let mut bytes = Vec::with_capacity(tamanho + 8);
-    while bytes.len() < tamanho {
-        estado ^= estado << 13;
-        estado ^= estado >> 7;
-        estado ^= estado << 17;
-        bytes.extend(estado.to_le_bytes());
+pub fn conteudo(semente: u64, size: usize) -> Vec<u8> {
+    let mut state = 0x9E37_79B9_7F4A_7C15 ^ semente;
+    let mut bytes = Vec::with_capacity(size + 8);
+    while bytes.len() < size {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        bytes.extend(state.to_le_bytes());
     }
-    bytes.truncate(tamanho);
+    bytes.truncate(size);
     bytes
 }
 
 /// Cria `<pasta>/<nome>` com três arquivos, um deles em subpasta, e devolve o caminho.
-pub fn gerar_arquivos(pasta: &Path, nome: &str, bytes_por_arquivo: usize) -> PathBuf {
-    let raiz = pasta.join(nome);
-    std::fs::create_dir_all(raiz.join("dia 2")).unwrap();
+pub fn gerar_arquivos(dir: &Path, name: &str, bytes_por_arquivo: usize) -> PathBuf {
+    let root = dir.join(name);
+    std::fs::create_dir_all(root.join("dia 2")).unwrap();
     for (semente, arquivo) in ["cachoeira.raw", "trilha.raw", "dia 2/mirante.raw"]
         .iter()
         .enumerate()
     {
         // Tamanhos quebrados: a divisa entre arquivos cai no meio de um pedaço.
-        let tamanho = bytes_por_arquivo + 1000 * (semente + 1);
-        std::fs::write(raiz.join(arquivo), conteudo(semente as u64 + 1, tamanho)).unwrap();
+        let size = bytes_por_arquivo + 1000 * (semente + 1);
+        std::fs::write(root.join(arquivo), conteudo(semente as u64 + 1, size)).unwrap();
     }
-    raiz
+    root
 }
 
 /// SHA-256 de cada arquivo da pasta, com caminho relativo e em ordem.
-pub fn hashes(raiz: &Path) -> Vec<(PathBuf, String)> {
+pub fn hashes(root: &Path) -> Vec<(PathBuf, String)> {
     let mut lista = Vec::new();
-    let mut pastas = vec![raiz.to_owned()];
-    while let Some(pasta) = pastas.pop() {
-        for entrada in std::fs::read_dir(pasta).unwrap() {
-            let caminho = entrada.unwrap().path();
-            if caminho.is_dir() {
-                pastas.push(caminho);
+    let mut pastas = vec![root.to_owned()];
+    while let Some(dir) = pastas.pop() {
+        for entrada in std::fs::read_dir(dir).unwrap() {
+            let path = entrada.unwrap().path();
+            if path.is_dir() {
+                pastas.push(path);
                 continue;
             }
-            lista.push((
-                caminho.strip_prefix(raiz).unwrap().to_owned(),
-                sha256(&caminho),
-            ));
+            lista.push((path.strip_prefix(root).unwrap().to_owned(), sha256(&path)));
         }
     }
     lista.sort();
@@ -358,27 +355,27 @@ pub fn sha256(arquivo: &Path) -> String {
     resumo.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-/// Cria `<saida>` a partir de `raiz`, com o tracker de teste.
-pub async fn criar_torrent(raiz: &Path, saida: &Path) {
-    let bytes = seedpace_engine::criar(raiz, vec![Tracker::url()], Some(PEDACO))
+/// Cria `<saida>` a partir de `root`, com o tracker de teste.
+pub async fn criar_torrent(root: &Path, saida: &Path) {
+    let bytes = seedpace_engine::criar(root, vec![Tracker::url()], Some(PEDACO))
         .await
         .unwrap();
     std::fs::write(saida, bytes).unwrap();
 }
 
 /// Semeia em 4251 o que já está em `<pasta>/<nome do torrent>`.
-pub async fn semear(estado: &Path, torrent: &Path, pasta: &Path) -> Motor {
-    let motor = Motor::abrir(estado, Some(Rede::so_local(PORTA_SEMEADOR)))
+pub async fn semear(state: &Path, torrent: &Path, dir: &Path) -> Engine {
+    let motor = Engine::abrir(state, Some(Network::local_only(PORTA_SEMEADOR)))
         .await
         .unwrap();
     let id = motor
-        .previa(Fonte::Arquivo(torrent.to_owned()))
+        .previa(Source::File(torrent.to_owned()))
         .await
         .unwrap()
         .id;
-    let adicao = Adicao {
-        pasta: pasta.to_owned(),
-        usar_existentes: true,
+    let adicao = AddOptions {
+        dir: dir.to_owned(),
+        use_existing: true,
         ..Default::default()
     };
     motor.adicionar(id, adicao).await.unwrap();
@@ -386,14 +383,14 @@ pub async fn semear(estado: &Path, torrent: &Path, pasta: &Path) -> Motor {
         retrato
             .torrents
             .iter()
-            .any(|torrent| torrent.concluido_em.is_some())
+            .any(|torrent| torrent.completed_at.is_some())
     })
     .await;
     motor
 }
 
 /// Espera o retrato cumprir a condição; em 60 s desiste mostrando o último.
-pub async fn esperar(motor: &Motor, id: Id, o_que: &str, condicao: impl Fn(&Retrato) -> bool) {
+pub async fn esperar(motor: &Engine, id: Id, o_que: &str, condicao: impl Fn(&Snapshot) -> bool) {
     let mut retratos = motor.assinar();
     let chegou = tokio::time::timeout(PRAZO, retratos.wait_for(|retrato| condicao(retrato))).await;
     if chegou.is_err() {
@@ -404,12 +401,12 @@ pub async fn esperar(motor: &Motor, id: Id, o_que: &str, condicao: impl Fn(&Retr
 /// Um `.torrent` de três arquivos, um cliente sem ninguém semeando e uma pasta de destino vazia.
 pub struct Cenario {
     pub _temporaria: tempfile::TempDir,
-    pub motor: Motor,
-    pub estado: PathBuf,
+    pub motor: Engine,
+    pub state: PathBuf,
     pub torrent: PathBuf,
     pub origem: PathBuf,
     pub destino: PathBuf,
-    pub previa: Previa,
+    pub previa: Preview,
 }
 
 pub async fn cenario() -> Cenario {
@@ -418,19 +415,19 @@ pub async fn cenario() -> Cenario {
 
 pub async fn cenario_de(bytes_por_arquivo: usize) -> Cenario {
     let temporaria = pasta_temporaria();
-    let raiz = temporaria.path();
-    let origem = gerar_arquivos(&raiz.join("origem"), "fotos-da-serra", bytes_por_arquivo);
-    let torrent = raiz.join("fotos.torrent");
+    let root = temporaria.path();
+    let origem = gerar_arquivos(&root.join("origem"), "fotos-da-serra", bytes_por_arquivo);
+    let torrent = root.join("fotos.torrent");
     criar_torrent(&origem, &torrent).await;
-    let destino = raiz.join("destino");
+    let destino = root.join("destino");
     std::fs::create_dir(&destino).unwrap();
-    let estado = raiz.join("estado");
-    let motor = abrir(&estado).await;
-    let previa = motor.previa(Fonte::Arquivo(torrent.clone())).await.unwrap();
+    let state = root.join("estado");
+    let motor = abrir(&state).await;
+    let previa = motor.previa(Source::File(torrent.clone())).await.unwrap();
     Cenario {
         _temporaria: temporaria,
         motor,
-        estado,
+        state,
         torrent,
         origem,
         destino,
@@ -438,66 +435,66 @@ pub async fn cenario_de(bytes_por_arquivo: usize) -> Cenario {
     }
 }
 
-pub fn em(pasta: &Path) -> Adicao {
-    Adicao {
-        pasta: pasta.to_owned(),
+pub fn em(dir: &Path) -> AddOptions {
+    AddOptions {
+        dir: dir.to_owned(),
         ..Default::default()
     }
 }
 
 /// Com a confirmação de que os arquivos que já estão lá são do torrent.
-pub fn confirmando(pasta: &Path) -> Adicao {
-    Adicao {
-        usar_existentes: true,
-        ..em(pasta)
+pub fn confirmando(dir: &Path) -> AddOptions {
+    AddOptions {
+        use_existing: true,
+        ..em(dir)
     }
 }
 
 /// Abre o cliente de teste.
-pub async fn abrir(estado: &Path) -> Motor {
-    tentar_abrir(estado).await.unwrap()
+pub async fn abrir(state: &Path) -> Engine {
+    tentar_abrir(state).await.unwrap()
 }
 
-pub async fn tentar_abrir(estado: &Path) -> Result<Motor, Erro> {
-    Motor::abrir(estado, Some(Rede::so_local(PORTA_CLIENTE))).await
+pub async fn tentar_abrir(state: &Path) -> Result<Engine, Error> {
+    Engine::abrir(state, Some(Network::local_only(PORTA_CLIENTE))).await
 }
 
-pub async fn esperar_estado(motor: &Motor, id: Id, estado: Estado) {
-    esperar(motor, id, &estado.to_string(), |retrato| {
+pub async fn esperar_estado(motor: &Engine, id: Id, state: State) {
+    esperar(motor, id, &state.to_string(), |retrato| {
         retrato
             .torrents
             .iter()
-            .any(|torrent| torrent.id == id && torrent.estado == estado)
+            .any(|torrent| torrent.id == id && torrent.state == state)
     })
     .await;
 }
 
-pub fn resumo(motor: &Motor, id: Id) -> Resumo {
+pub fn resumo(motor: &Engine, id: Id) -> Summary {
     let retrato = motor.retrato();
     let torrent = retrato.torrents.iter().find(|torrent| torrent.id == id);
     torrent.unwrap().clone()
 }
 
 /// Semeia só uma parte: falta um dos três arquivos. Devolve quantos bytes ele tem para dar.
-pub async fn semear_parte(raiz: &Path, torrent: &Path, origem: &Path) -> (Motor, u64) {
-    let pasta = raiz.join("parte");
-    copiar(origem, &pasta.join(origem.file_name().unwrap()));
-    std::fs::remove_file(pasta.join("fotos-da-serra/trilha.raw")).unwrap();
-    let rede = Some(Rede::so_local(PORTA_SEMEADOR));
-    let motor = Motor::abrir(&raiz.join("estado-da-parte"), rede)
+pub async fn semear_parte(root: &Path, torrent: &Path, origem: &Path) -> (Engine, u64) {
+    let dir = root.join("parte");
+    copiar(origem, &dir.join(origem.file_name().unwrap()));
+    std::fs::remove_file(dir.join("fotos-da-serra/trilha.raw")).unwrap();
+    let network = Some(Network::local_only(PORTA_SEMEADOR));
+    let motor = Engine::abrir(&root.join("estado-da-parte"), network)
         .await
         .unwrap();
     let previa = motor
-        .previa(Fonte::Arquivo(torrent.to_owned()))
+        .previa(Source::File(torrent.to_owned()))
         .await
         .unwrap();
-    let adicao = Adicao {
-        usar_existentes: true,
-        ..em(&pasta)
+    let adicao = AddOptions {
+        use_existing: true,
+        ..em(&dir)
     };
     motor.adicionar(previa.id, adicao).await.unwrap();
-    esperar_estado(&motor, previa.id, Estado::Baixando).await;
-    let tem = resumo(&motor, previa.id).baixado;
+    esperar_estado(&motor, previa.id, State::Downloading).await;
+    let tem = resumo(&motor, previa.id).downloaded;
     assert!(tem > 0 && tem < previa.total);
     (motor, tem)
 }
@@ -506,12 +503,12 @@ pub async fn semear_parte(raiz: &Path, torrent: &Path, origem: &Path) -> (Motor,
 pub fn copiar(de: &Path, para: &Path) {
     std::fs::create_dir_all(para).unwrap();
     for entrada in std::fs::read_dir(de).unwrap() {
-        let caminho = entrada.unwrap().path();
-        let novo = para.join(caminho.file_name().unwrap());
-        if caminho.is_dir() {
-            copiar(&caminho, &novo);
+        let path = entrada.unwrap().path();
+        let novo = para.join(path.file_name().unwrap());
+        if path.is_dir() {
+            copiar(&path, &novo);
         } else {
-            std::fs::copy(&caminho, &novo).unwrap();
+            std::fs::copy(&path, &novo).unwrap();
         }
     }
 }

@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use egui::{Align, Frame, Key, Layout, Modal, Modifiers, RichText, Spinner, Ui, UiKind, Vec2};
 use seedpace_core::{
-    Adicao, Config, Erro, Estado, Fonte, Id, Previa, Resumo, Retrato, Tema, caminho, formato,
+    AddOptions, Config, Error, Id, Preview, Snapshot, Source, State, Summary, Theme, formato, path,
 };
 
 use crate::{
@@ -26,72 +26,72 @@ pub(crate) enum Dialogo {
 
 #[derive(Debug)]
 pub(crate) struct Adicionar {
-    fonte: Fonte,
-    /// `Pedido::Previa` já saiu; só daqui em diante `Entrada::previa` é deste diálogo.
+    fonte: Source,
+    /// `Pedido::Preview` já saiu; só daqui em diante `Entrada::previa` é deste diálogo.
     pedida: bool,
-    previa: Option<Result<Box<Lida>, Erro>>,
-    pasta: String,
-    parado: bool,
-    no_topo: bool,
-    usar_existentes: bool,
+    previa: Option<Result<Box<Lida>, Error>>,
+    dir: String,
+    stopped: bool,
+    at_top: bool,
+    use_existing: bool,
     /// O pedido que está sendo atendido.
-    esperando: Option<Adicao>,
+    esperando: Option<AddOptions>,
     /// A última recusa e o pedido que ela recusou: mudar a pasta ou os arquivos a apaga.
-    recusa: Option<(Adicao, Erro)>,
+    recusa: Option<(AddOptions, Error)>,
     /// A prévia acabou de chegar e o teclado ainda não foi para o "Adicionar".
     focar: bool,
 }
 
 #[derive(Debug)]
 struct Lida {
-    previa: Previa,
+    previa: Preview,
     arvore: Arvore,
     marcados: Vec<bool>,
 }
 
 impl Adicionar {
-    pub(crate) fn novo(fonte: Fonte, pasta: String) -> Self {
+    pub(crate) fn novo(fonte: Source, dir: String) -> Self {
         Self {
             fonte,
             pedida: false,
             previa: None,
-            pasta,
-            parado: false,
-            no_topo: false,
-            usar_existentes: false,
+            dir,
+            stopped: false,
+            at_top: false,
+            use_existing: false,
             esperando: None,
             recusa: None,
             focar: true,
         }
     }
 
-    pub(crate) fn escolher_pasta(&mut self, pasta: String) {
-        self.pasta = pasta;
+    pub(crate) fn escolher_pasta(&mut self, dir: String) {
+        self.dir = dir;
     }
 
-    fn pedido(&self, lida: &Lida, casa: Option<&Path>) -> Adicao {
+    fn pedido(&self, lida: &Lida, casa: Option<&Path>) -> AddOptions {
         let tudo = lida.marcados.iter().all(|marcado| *marcado);
         let escolhidos = || {
             lida.previa
-                .arquivos
+                .files
                 .iter()
                 .zip(&lida.marcados)
                 .filter(|(_, marcado)| **marcado)
-                .map(|(arquivo, _)| arquivo.indice)
+                .map(|(arquivo, _)| arquivo.index)
                 .collect()
         };
-        Adicao {
-            pasta: por_extenso(casa, self.pasta.trim()),
-            arquivos: (!tudo).then(escolhidos),
-            parado: self.parado,
-            no_topo: self.no_topo,
-            usar_existentes: self.usar_existentes,
+        AddOptions {
+            dir: por_extenso(casa, self.dir.trim()),
+            files: (!tudo).then(escolhidos),
+            stopped: self.stopped,
+            at_top: self.at_top,
+            use_existing: self.use_existing,
         }
     }
 
     /// Cancelar um magnet novo também o tira da lista: quem desistiu não pediu para baixar.
     fn desistir(&self, pedidos: &mut Vec<Pedido>) {
-        if matches!(self.fonte, Fonte::Magnet(_)) {
+        if matches!(self.fonte, Source::Magnet(_)) {
             pedidos.push(Pedido::Desistir(self.fonte.clone()));
         }
     }
@@ -102,13 +102,13 @@ pub(crate) struct Ajustes {
     /// Cópia que a pessoa edita. O tema dela já vale, para ver antes de salvar.
     pub(crate) config: Config,
     antes: Config,
-    pasta: String,
+    dir: String,
     maximo: String,
-    descida: String,
-    subida: String,
+    down_rate: String,
+    up_rate: String,
     meta: String,
-    porta: String,
-    erro: Option<String>,
+    port: String,
+    error: Option<String>,
     esperando: bool,
 }
 
@@ -120,51 +120,51 @@ impl Ajustes {
         Self {
             config: config.clone(),
             antes: config.clone(),
-            pasta: curto(casa, &config.pasta_padrao),
-            maximo: config.max_baixando.to_string(),
-            descida: limite(config.limite_descida),
-            subida: limite(config.limite_subida),
+            dir: curto(casa, &config.default_dir),
+            maximo: config.max_downloading.to_string(),
+            down_rate: limite(config.down_limit),
+            up_rate: limite(config.up_limit),
             meta: config
-                .alvo_ratio
+                .ratio_target
                 .map_or_else(String::new, |meta| meta.to_string().replace('.', ",")),
-            porta: match config.rede.porta {
+            port: match config.network.port {
                 0 => String::new(),
-                porta => porta.to_string(),
+                port => port.to_string(),
             },
-            erro: None,
+            error: None,
             esperando: false,
         }
     }
 
-    pub(crate) fn escolher_pasta(&mut self, pasta: String) {
-        self.pasta = pasta;
+    pub(crate) fn escolher_pasta(&mut self, dir: String) {
+        self.dir = dir;
     }
 
     /// O que a pessoa digitou, já como configuração. Quem recusa valor fora da faixa é o motor.
     fn ler(&self, casa: Option<&Path>) -> Result<Config, String> {
-        let limite = |nome: &str, texto: &str| -> Result<Option<u32>, String> {
+        let limite = |name: &str, texto: &str| -> Result<Option<u32>, String> {
             let texto = texto.trim();
             if texto.is_empty() || texto == "0" {
                 return Ok(None);
             }
-            let bytes = formato::ler_bytes(texto).map_err(|erro| format!("{nome}: {erro}"))?;
+            let bytes = formato::ler_bytes(texto).map_err(|error| format!("{name}: {error}"))?;
             u32::try_from(bytes)
                 .map(Some)
-                .map_err(|_| format!("{nome}: passa de 4 GiB/s"))
+                .map_err(|_| format!("{name}: passa de 4 GiB/s"))
         };
         let mut config = self.config.clone();
         // O texto intocado mantém o caminho como estava, que pode não caber em texto.
-        if self.pasta != curto(casa, &self.antes.pasta_padrao) {
-            config.pasta_padrao = por_extenso(casa, self.pasta.trim());
+        if self.dir != curto(casa, &self.antes.default_dir) {
+            config.default_dir = por_extenso(casa, self.dir.trim());
         }
-        config.max_baixando =
+        config.max_downloading =
             self.maximo.trim().parse().map_err(|_| {
                 "Downloads ao mesmo tempo: digite um número a partir de 1.".to_owned()
             })?;
-        config.limite_descida = limite("Limite de descida", &self.descida)?;
-        config.limite_subida = limite("Limite de subida", &self.subida)?;
+        config.down_limit = limite("Limite de descida", &self.down_rate)?;
+        config.up_limit = limite("Limite de subida", &self.up_rate)?;
         let meta = self.meta.trim().replace(',', ".");
-        config.alvo_ratio = if meta.is_empty() {
+        config.ratio_target = if meta.is_empty() {
             None
         } else {
             let lida = meta.parse().map_err(|_| {
@@ -172,12 +172,11 @@ impl Ajustes {
             })?;
             Some(lida)
         };
-        let porta = self.porta.trim();
-        config.rede.porta = if porta.is_empty() {
+        let port = self.port.trim();
+        config.network.port = if port.is_empty() {
             0
         } else {
-            porta
-                .parse()
+            port.parse()
                 .map_err(|_| "Porta: digite um número até 65535, ou deixe vazio.".to_owned())?
         };
         Ok(config)
@@ -242,9 +241,9 @@ impl Tela {
                 }
             });
         // Quando o conteúdo muda de tamanho o egui só o recentraliza no quadro seguinte, e não o pede.
-        let tamanho = janela.response.rect.size();
-        if tamanho != self.tamanho_do_dialogo {
-            self.tamanho_do_dialogo = tamanho;
+        let size = janela.response.rect.size();
+        if size != self.tamanho_do_dialogo {
+            self.tamanho_do_dialogo = size;
             ui.ctx().request_repaint();
         }
         let fechou = janela.inner || (!formulario && janela.should_close());
@@ -253,14 +252,14 @@ impl Tela {
             return;
         }
         if let Dialogo::Adicionar(adicionar) = &dialogo {
-            self.pasta_usada = Some(adicionar.pasta.clone());
+            self.pasta_usada = Some(adicionar.dir.clone());
         }
         self.dialogo_fechou = true;
         ui.ctx().request_repaint();
     }
 
     /// O próximo torrent da fila abre quando não há outro diálogo na frente.
-    fn abrir_da_fila(&mut self, retrato: &Retrato) {
+    fn abrir_da_fila(&mut self, retrato: &Snapshot) {
         if self.dialogo.is_some() {
             return;
         }
@@ -270,18 +269,18 @@ impl Tela {
         };
         self.lote.0 += 1;
         let guardada = match fonte {
-            Fonte::Pendente(id) => retrato
+            Source::Pending(id) => retrato
                 .torrents
                 .iter()
                 .find(|torrent| torrent.id == id)
-                .filter(|torrent| !torrent.pasta.as_os_str().is_empty())
-                .map(|torrent| curto(self.casa.as_deref(), &torrent.pasta)),
+                .filter(|torrent| !torrent.dir.as_os_str().is_empty())
+                .map(|torrent| curto(self.casa.as_deref(), &torrent.dir)),
             _ => None,
         };
-        let pasta = guardada
+        let dir = guardada
             .or_else(|| self.pasta_usada.clone())
-            .unwrap_or_else(|| curto(self.casa.as_deref(), &retrato.config.pasta_padrao));
-        self.dialogo = Some(Dialogo::Adicionar(Box::new(Adicionar::novo(fonte, pasta))));
+            .unwrap_or_else(|| curto(self.casa.as_deref(), &retrato.config.default_dir));
+        self.dialogo = Some(Dialogo::Adicionar(Box::new(Adicionar::novo(fonte, dir))));
     }
 
     /// Devolve se o diálogo terminou.
@@ -297,7 +296,7 @@ impl Tela {
             entrada,
             casa,
         } = *contexto;
-        let escolhidos: Vec<&Resumo> = self.selecionados(entrada.retrato).collect();
+        let escolhidos: Vec<&Summary> = self.selecionados(entrada.retrato).collect();
         // Quem estava selecionado pode ter saído da lista com o diálogo aberto.
         let Some(primeiro) = escolhidos.first() else {
             return true;
@@ -309,11 +308,11 @@ impl Tela {
         titulo_do_dialogo(ui, tokens, &pergunta);
         ui.add_space(12.0);
         if escolhidos.len() == 1 {
-            linha_cortada(ui, &primeiro.nome, tema::enfase(), tokens.texto);
+            linha_cortada(ui, &primeiro.name, tema::enfase(), tokens.texto);
             ui.add_space(2.0);
-            if !primeiro.pasta.as_os_str().is_empty() {
-                let pasta = curto(casa, &primeiro.pasta);
-                linha_cortada(ui, &pasta, tema::numero(), tokens.texto_2);
+            if !primeiro.dir.as_os_str().is_empty() {
+                let dir = curto(casa, &primeiro.dir);
+                linha_cortada(ui, &dir, tema::numero(), tokens.texto_2);
             }
             ui.add_space(8.0);
         }
@@ -373,7 +372,7 @@ fn avisar_do_apagar(
         "arquivo que já estava na pasta também será apagado",
         "arquivos que já estavam na pasta também serão apagados",
     ];
-    listar(ui, tokens, casa, saem, frases, tokens.erro);
+    listar(ui, tokens, casa, saem, frases, tokens.error);
     let frases = [
         "arquivo que já estava na pasta não foi escolhido e fica",
         "arquivos que já estavam na pasta não foram escolhidos e ficam",
@@ -386,21 +385,21 @@ fn listar(
     ui: &mut Ui,
     tokens: &Tokens,
     casa: Option<&Path>,
-    arquivos: &[PathBuf],
+    files: &[PathBuf],
     [um, varios]: [&str; 2],
     cor: egui::Color32,
 ) {
-    if arquivos.is_empty() {
+    if files.is_empty() {
         return;
     }
-    let frase = if arquivos.len() == 1 { um } else { varios };
+    let frase = if files.len() == 1 { um } else { varios };
     ui.add_space(8.0);
-    ui.label(RichText::new(format!("{} {frase}:", arquivos.len())).color(cor));
+    ui.label(RichText::new(format!("{} {frase}:", files.len())).color(cor));
     ui.add_space(4.0);
     // Altura em linhas inteiras: nada aparece pela metade. Quatro, para as duas listas caberem.
     rolavel(ui, tokens, frase, (4.0 * 18.0, 18.0), |ui, area| {
-        area.show_rows(ui, 18.0, arquivos.len(), |ui, visiveis| {
-            for arquivo in &arquivos[visiveis] {
+        area.show_rows(ui, 18.0, files.len(), |ui, visiveis| {
+            for arquivo in &files[visiveis] {
                 ui.allocate_ui(Vec2::new(ui.available_width(), 18.0), |ui| {
                     ui.set_height(18.0);
                     linha_cortada(ui, &curto(casa, arquivo), tema::numero(), tokens.texto);
@@ -423,7 +422,7 @@ fn desenhar_adicionar(
     } = *contexto;
     if !dialogo.pedida {
         dialogo.pedida = true;
-        pedidos.push(Pedido::Previa(dialogo.fonte.clone()));
+        pedidos.push(Pedido::Preview(dialogo.fonte.clone()));
     } else if dialogo.previa.is_none() {
         dialogo.previa = entrada.previa.map(|previa| previa.clone().map(ler_previa));
     }
@@ -432,8 +431,8 @@ fn desenhar_adicionar(
     {
         match resposta {
             Ok(()) => return true,
-            Err(erro) => {
-                dialogo.recusa = Some((pedido.clone(), erro.clone()));
+            Err(error) => {
+                dialogo.recusa = Some((pedido.clone(), error.clone()));
                 dialogo.esperando = None;
             }
         }
@@ -455,7 +454,7 @@ fn desenhar_adicionar(
     ui.add_space(12.0);
     match dialogo.previa.take() {
         None => esperar_previa(ui, contexto, dialogo, esc, pedidos),
-        Some(Err(erro)) => {
+        Some(Err(error)) => {
             linha_cortada(
                 ui,
                 &nome_da_fonte(&dialogo.fonte),
@@ -463,8 +462,8 @@ fn desenhar_adicionar(
                 tokens.texto,
             );
             ui.add_space(8.0);
-            texto_de_erro(ui, tokens, &erro.to_string());
-            dialogo.previa = Some(Err(erro));
+            texto_de_erro(ui, tokens, &error.to_string());
+            dialogo.previa = Some(Err(error));
             ui.add_space(24.0);
             let fechar = ui
                 .with_layout(Layout::right_to_left(Align::Min), |ui| {
@@ -486,27 +485,27 @@ fn desenhar_adicionar(
     }
 }
 
-fn ler_previa(previa: Previa) -> Box<Lida> {
+fn ler_previa(previa: Preview) -> Box<Lida> {
     let caminhos: Vec<&Path> = previa
-        .arquivos
+        .files
         .iter()
-        .map(|arquivo| arquivo.caminho.as_path())
+        .map(|arquivo| arquivo.path.as_path())
         .collect();
     Box::new(Lida {
         arvore: Arvore::montar(&caminhos),
-        marcados: vec![true; previa.arquivos.len()],
+        marcados: vec![true; previa.files.len()],
         previa,
     })
 }
 
-fn nome_da_fonte(fonte: &Fonte) -> String {
+fn nome_da_fonte(fonte: &Source) -> String {
     match fonte {
-        Fonte::Arquivo(caminho) => caminho.file_name().map_or_else(
-            || caminho.display().to_string(),
-            |nome| nome.to_string_lossy().into_owned(),
+        Source::File(path) => path.file_name().map_or_else(
+            || path.display().to_string(),
+            |name| name.to_string_lossy().into_owned(),
         ),
-        Fonte::Magnet(magnet) => magnet.clone(),
-        Fonte::Pendente(id) => id.to_string(),
+        Source::Magnet(magnet) => magnet.clone(),
+        Source::Pending(id) => id.to_string(),
     }
 }
 
@@ -520,7 +519,7 @@ fn esperar_previa(
     let Contexto {
         tokens, entrada, ..
     } = *contexto;
-    let magnet = matches!(dialogo.fonte, Fonte::Magnet(_));
+    let magnet = matches!(dialogo.fonte, Source::Magnet(_));
     linha_cortada(
         ui,
         &nome_da_fonte(&dialogo.fonte),
@@ -530,7 +529,7 @@ fn esperar_previa(
     ui.add_space(12.0);
     ui.horizontal(|ui| {
         // Girar é o sinal de que ainda há trabalho na rede; ler um arquivo é na hora.
-        if magnet && !entrada.retrato.config.reduzir_movimento {
+        if magnet && !entrada.retrato.config.reduce_motion {
             ui.add(Spinner::new().size(16.0).color(tokens.turquesa_texto));
         }
         let espera = if magnet {
@@ -579,11 +578,11 @@ fn formulario(
         entrada: dados,
         casa,
     } = *contexto;
-    let parado = dialogo.esperando.is_some();
+    let stopped = dialogo.esperando.is_some();
     let largura = ui.available_width();
-    linha_cortada(ui, &lida.previa.nome, tema::enfase(), tokens.texto);
+    linha_cortada(ui, &lida.previa.name, tema::enfase(), tokens.texto);
     ui.add_space(2.0);
-    let quantos = lida.previa.arquivos.len();
+    let quantos = lida.previa.files.len();
     ui.label(
         RichText::new(format!(
             "{} em {quantos} {}",
@@ -603,7 +602,7 @@ fn formulario(
     }
     ui.add_space(12.0);
 
-    ui.add_enabled_ui(!parado, |ui| {
+    ui.add_enabled_ui(!stopped, |ui| {
         ui.horizontal(|ui| {
             ui.label(RichText::new("Salvar em").color(tokens.texto));
             let campo = (ui.available_width() - 112.0).max(80.0);
@@ -612,7 +611,7 @@ fn formulario(
                 tokens,
                 "Salvar em",
                 "Pasta de destino",
-                &mut dialogo.pasta,
+                &mut dialogo.dir,
                 campo,
             );
             let escolher = botao(
@@ -629,14 +628,14 @@ fn formulario(
         });
     });
     ui.add_space(6.0);
-    let pasta = por_extenso(casa, dialogo.pasta.trim());
-    let mut destino = caminho::destino(&pasta, &lida.previa);
-    if lida.previa.raiz.is_none()
-        && let Some(unico) = lida.previa.arquivos.first()
+    let dir = por_extenso(casa, dialogo.dir.trim());
+    let mut destino = path::destino(&dir, &lida.previa);
+    if lida.previa.root.is_none()
+        && let Some(unico) = lida.previa.files.first()
     {
-        destino = destino.join(&unico.caminho);
+        destino = destino.join(&unico.path);
     }
-    let vai_para = if dialogo.pasta.trim().is_empty() {
+    let vai_para = if dialogo.dir.trim().is_empty() {
         "Escolha a pasta de destino.".to_owned()
     } else {
         format!("Vai para {}", curto(casa, &destino))
@@ -649,17 +648,17 @@ fn formulario(
         .clone()
         .filter(|(recusado, _)| {
             let agora = dialogo.pedido(lida, casa);
-            (&recusado.pasta, &recusado.arquivos) == (&agora.pasta, &agora.arquivos)
+            (&recusado.dir, &recusado.files) == (&agora.dir, &agora.files)
         })
-        .map(|(_, erro)| erro);
+        .map(|(_, error)| error);
     if recusa.is_none() {
-        dialogo.usar_existentes = false;
+        dialogo.use_existing = false;
     }
 
     // O que sobra da janela depois do resto do diálogo. O aviso de arquivos existentes ocupa parte.
     let ocupado = if recusa.is_some() { 496.0 } else { 370.0 };
     let altura = (ui.ctx().content_rect().height() - ocupado).clamp(2.0 * LINHA, 9.0 * LINHA);
-    ui.add_enabled_ui(!parado, |ui| {
+    ui.add_enabled_ui(!stopped, |ui| {
         let mudou = Frame::new()
             .stroke((1.0, tokens.borda))
             .corner_radius(tema::RAIO)
@@ -667,19 +666,14 @@ fn formulario(
             .show(ui, |ui| {
                 ui.set_width(largura - 10.0);
                 let marcados = &lida.marcados;
-                let arquivos = &lida.previa.arquivos;
+                let files = &lida.previa.files;
                 lida.arvore.mostrar(
                     ui,
                     tokens,
                     altura,
                     |posicao| marcados[posicao],
                     |dentro| {
-                        formato::bytes(
-                            dentro
-                                .iter()
-                                .map(|posicao| arquivos[*posicao].tamanho)
-                                .sum(),
-                        )
+                        formato::bytes(dentro.iter().map(|posicao| files[*posicao].size).sum())
                     },
                 )
             })
@@ -693,11 +687,11 @@ fn formulario(
     ui.add_space(6.0);
     let escolhidos = || {
         lida.previa
-            .arquivos
+            .files
             .iter()
             .zip(&lida.marcados)
             .filter(|(_, marcado)| **marcado)
-            .map(|(arquivo, _)| arquivo.tamanho)
+            .map(|(arquivo, _)| arquivo.size)
     };
     let soma = format!(
         "Escolhidos: {} de {quantos}, {} de {}",
@@ -707,42 +701,42 @@ fn formulario(
     );
     let nenhum = escolhidos().count() == 0;
     ui.label(RichText::new(soma).font(tema::legenda()).color(if nenhum {
-        tokens.erro
+        tokens.error
     } else {
         tokens.texto
     }));
     ui.add_space(10.0);
-    ui.add_enabled_ui(!parado, |ui| {
+    ui.add_enabled_ui(!stopped, |ui| {
         ui.horizontal(|ui| {
-            caixa(ui, tokens, &mut dialogo.parado, "Adicionar parado");
+            caixa(ui, tokens, &mut dialogo.stopped, "Adicionar parado");
             ui.add_space(12.0);
-            caixa(ui, tokens, &mut dialogo.no_topo, "No topo da fila");
+            caixa(ui, tokens, &mut dialogo.at_top, "No topo da fila");
         });
     });
 
-    if let Some(erro) = &recusa {
+    if let Some(error) = &recusa {
         ui.add_space(12.0);
-        mostrar_recusa(ui, contexto, erro, &destino, &mut dialogo.usar_existentes);
+        mostrar_recusa(ui, contexto, error, &destino, &mut dialogo.use_existing);
     }
 
     ui.add_space(20.0);
     let sem_saida = matches!(
         recusa,
-        Some(Erro::ArquivoMaior { .. } | Erro::DestinoDeOutro { .. })
+        Some(Error::FileLarger { .. } | Error::DestinationOwned { .. })
     );
     let falta_confirmar =
-        matches!(recusa, Some(Erro::DestinoOcupado { .. })) && !dialogo.usar_existentes;
+        matches!(recusa, Some(Error::DestinationOccupied { .. })) && !dialogo.use_existing;
     let pronto =
-        !parado && !nenhum && !dialogo.pasta.trim().is_empty() && !sem_saida && !falta_confirmar;
+        !stopped && !nenhum && !dialogo.dir.trim().is_empty() && !sem_saida && !falta_confirmar;
     let (mut adicionar, mut cancelar) = (false, false);
     botoes_do_dialogo(ui, |ui| {
-        let texto = if parado {
+        let texto = if stopped {
             "Adicionando…"
         } else {
             "Adicionar"
         };
         let nao = ui
-            .add_enabled_ui(!parado, |ui| {
+            .add_enabled_ui(!stopped, |ui| {
                 botao(ui, tokens, Peso::Comum, icones::LIMPAR, "Cancelar", false)
             })
             .inner;
@@ -759,12 +753,12 @@ fn formulario(
             focar_ao_abrir(ui, if pronto { &sim } else { &nao });
         }
         adicionar = sim.clicked();
-        cancelar = nao.clicked() || (esc && !parado);
+        cancelar = nao.clicked() || (esc && !stopped);
     });
     if adicionar {
         let pedido = dialogo.pedido(lida, casa);
         dialogo.esperando = Some(pedido.clone());
-        dialogo.recusa = recusa.map(|erro| (pedido.clone(), erro));
+        dialogo.recusa = recusa.map(|error| (pedido.clone(), error));
         pedidos.push(Pedido::Adicionar(lida.previa.id, pedido));
     }
     if cancelar {
@@ -773,50 +767,50 @@ fn formulario(
     cancelar
 }
 
-fn ja_na_lista(retrato: &Retrato, id: Id) -> bool {
+fn ja_na_lista(retrato: &Snapshot, id: Id) -> bool {
     retrato.torrents.iter().any(|torrent| {
-        torrent.id == id && !torrent.aguarda_escolha && torrent.estado != Estado::BuscandoMetadados
+        torrent.id == id && !torrent.awaiting_choice && torrent.state != State::FetchingMetadata
     })
 }
 
 fn mostrar_recusa(
     ui: &mut Ui,
     contexto: &Contexto,
-    erro: &Erro,
+    error: &Error,
     destino: &Path,
-    usar_existentes: &mut bool,
+    use_existing: &mut bool,
 ) {
     let Contexto {
         tokens,
         entrada,
         casa,
     } = *contexto;
-    let existentes = match erro {
-        Erro::DestinoOcupado { existentes } => existentes,
-        Erro::ArquivoMaior { caminho } => {
+    let existing = match error {
+        Error::DestinationOccupied { existing } => existing,
+        Error::FileLarger { path } => {
             texto_de_erro(
                 ui,
                 tokens,
                 &format!(
                     "{} já existe e é maior que o do torrent. O Correnteza não corta arquivo seu: escolha outra pasta.",
-                    curto(casa, caminho)
+                    curto(casa, path)
                 ),
             );
             return;
         }
-        Erro::DestinoDeOutro { caminho, de } => {
-            let nome = entrada
+        Error::DestinationOwned { path, owner: de } => {
+            let name = entrada
                 .retrato
                 .torrents
                 .iter()
                 .find(|torrent| torrent.id == *de)
-                .map_or_else(|| de.to_string(), |torrent| torrent.nome.clone());
+                .map_or_else(|| de.to_string(), |torrent| torrent.name.clone());
             texto_de_erro(
                 ui,
                 tokens,
                 &format!(
-                    "{} já é do torrent “{nome}”. Escolha outra pasta.",
-                    curto(casa, caminho)
+                    "{} já é do torrent “{name}”. Escolha outra pasta.",
+                    curto(casa, path)
                 ),
             );
             return;
@@ -832,7 +826,7 @@ fn mostrar_recusa(
         .inner_margin(10)
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
-            let quantos = existentes.len();
+            let quantos = existing.len();
             let explicacao = if quantos == 1 {
                 "Já existe 1 arquivo com esse nome no destino:".to_owned()
             } else {
@@ -841,10 +835,10 @@ fn mostrar_recusa(
             ui.label(RichText::new(explicacao).color(tokens.verificando));
             ui.add_space(4.0);
             // O motor devolve o caminho sem links; o mostrado pode ter vindo digitado com eles.
-            let nome = "Arquivos que já existem no destino";
-            rolavel(ui, tokens, nome, (48.0, 16.0), |ui, area| {
+            let name = "Arquivos que já existem no destino";
+            rolavel(ui, tokens, name, (48.0, 16.0), |ui, area| {
                 area.show_rows(ui, 16.0, quantos, |ui, visiveis| {
-                    for arquivo in &existentes[visiveis] {
+                    for arquivo in &existing[visiveis] {
                         let relativo = arquivo.strip_prefix(destino).unwrap_or(arquivo);
                         linha_cortada(ui, &curto(casa, relativo), tema::numero(), tokens.texto);
                     }
@@ -854,7 +848,7 @@ fn mostrar_recusa(
             caixa(
                 ui,
                 tokens,
-                usar_existentes,
+                use_existing,
                 "Usar os arquivos que já estão aqui",
             );
             ui.add_space(4.0);
@@ -884,7 +878,7 @@ fn desenhar_ajustes(
         ajustes.esperando = false;
         match resposta {
             Ok(()) => return true,
-            Err(erro) => ajustes.erro = Some(erro.to_string()),
+            Err(error) => ajustes.error = Some(error.to_string()),
         }
     }
     titulo_do_dialogo(ui, tokens, "Ajustes");
@@ -900,8 +894,8 @@ fn desenhar_ajustes(
     ui.horizontal(|ui| {
         rotulo(ui, "Pasta padrão");
         let largura = (ui.available_width() - 112.0).max(80.0);
-        let pasta = entrada(ui, tokens, "Pasta padrão", "", &mut ajustes.pasta, largura);
-        focar_ao_abrir(ui, &pasta);
+        let dir = entrada(ui, tokens, "Pasta padrão", "", &mut ajustes.dir, largura);
+        focar_ao_abrir(ui, &dir);
         let escolher = botao(
             ui,
             tokens,
@@ -914,40 +908,40 @@ fn desenhar_ajustes(
             pedidos.push(Pedido::EscolherPasta);
         }
     });
-    for (nome, dica, texto) in [
+    for (name, dica, texto) in [
         ("Downloads ao mesmo tempo", "3", &mut ajustes.maximo),
         (
             "Limite de descida por segundo",
             "sem limite; ex.: 2M",
-            &mut ajustes.descida,
+            &mut ajustes.down_rate,
         ),
         (
             "Limite de subida por segundo",
             "sem limite; ex.: 500K",
-            &mut ajustes.subida,
+            &mut ajustes.up_rate,
         ),
         (
             "Semear até o ratio",
             "sem meta; ex.: 1,5",
             &mut ajustes.meta,
         ),
-        ("Porta", "sorteada", &mut ajustes.porta),
+        ("Porta", "sorteada", &mut ajustes.port),
     ] {
         ui.add_space(6.0);
         ui.horizontal(|ui| {
-            rotulo(ui, nome);
-            entrada(ui, tokens, nome, dica, texto, 168.0);
+            rotulo(ui, name);
+            entrada(ui, tokens, name, dica, texto, 168.0);
         });
     }
     ui.add_space(6.0);
-    let rede = &mut ajustes.config.rede;
+    let network = &mut ajustes.config.network;
     ui.horizontal(|ui| {
         rotulo(ui, "Descoberta de pares");
-        caixa(ui, tokens, &mut rede.dht, "DHT");
+        caixa(ui, tokens, &mut network.dht, "DHT");
         ui.add_space(8.0);
-        caixa(ui, tokens, &mut rede.lsd, "Rede local (LSD)");
+        caixa(ui, tokens, &mut network.lsd, "Rede local (LSD)");
         ui.add_space(8.0);
-        caixa(ui, tokens, &mut rede.upnp, "UPnP no roteador");
+        caixa(ui, tokens, &mut network.upnp, "UPnP no roteador");
     });
     ui.add_space(2.0);
     ui.horizontal(|ui| {
@@ -961,20 +955,20 @@ fn desenhar_ajustes(
     ui.add_space(10.0);
     ui.horizontal(|ui| {
         rotulo(ui, "Aparência");
-        let mut claro = ajustes.config.tema == Tema::Claro;
+        let mut claro = ajustes.config.theme == Theme::Light;
         caixa(ui, tokens, &mut claro, "Tema claro");
-        ajustes.config.tema = if claro { Tema::Claro } else { Tema::Escuro };
+        ajustes.config.theme = if claro { Theme::Light } else { Theme::Dark };
         ui.add_space(8.0);
         caixa(
             ui,
             tokens,
-            &mut ajustes.config.reduzir_movimento,
+            &mut ajustes.config.reduce_motion,
             "Reduzir movimento",
         );
     });
-    if let Some(erro) = &ajustes.erro {
+    if let Some(error) = &ajustes.error {
         ui.add_space(12.0);
-        texto_de_erro(ui, tokens, erro);
+        texto_de_erro(ui, tokens, error);
     }
     ui.add_space(24.0);
     let (salvar, cancelar) =
@@ -982,11 +976,11 @@ fn desenhar_ajustes(
     if salvar {
         match ajustes.ler(casa) {
             Ok(config) => {
-                ajustes.erro = None;
+                ajustes.error = None;
                 ajustes.esperando = true;
                 pedidos.push(Pedido::Configurar(config));
             }
-            Err(erro) => ajustes.erro = Some(erro),
+            Err(error) => ajustes.error = Some(error),
         }
     }
     cancelar || esc
@@ -1033,7 +1027,7 @@ fn lista_de_avisos(ui: &mut Ui, contexto: &Contexto, pedidos: &mut Vec<Pedido>) 
 fn texto_de_erro(ui: &mut Ui, tokens: &Tokens, texto: &str) {
     rolavel(ui, tokens, "Mensagem de erro", (96.0, 18.0), |ui, area| {
         area.show(ui, |ui| {
-            ui.add(egui::Label::new(RichText::new(texto).color(tokens.erro)).wrap());
+            ui.add(egui::Label::new(RichText::new(texto).color(tokens.error)).wrap());
         })
     });
 }

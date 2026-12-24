@@ -4,11 +4,11 @@ use std::sync::Arc;
 
 use egui::{
     Color32, Context, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, FontTweak,
-    Margin, Shadow, Stroke, Style, TextStyle, Theme, Vec2, Visuals,
+    Margin, Shadow, Stroke, Style, TextStyle, Theme as EguiTheme, Vec2, Visuals,
     epaint::text::VariationCoords,
     style::{ScrollAnimation, ScrollStyle, WidgetVisuals},
 };
-use seedpace_core::Tema;
+use seedpace_core::Theme;
 
 /// Cores com papel. Nenhuma outra cor é escrita fora deste arquivo.
 #[derive(Debug, PartialEq, Eq)]
@@ -31,7 +31,7 @@ pub struct Tokens {
     pub canal: Color32,
     pub semeando: Color32,
     pub verificando: Color32,
-    pub erro: Color32,
+    pub error: Color32,
 }
 
 const fn cor(rgb: u32) -> Color32 {
@@ -52,7 +52,7 @@ static ESCURO: Tokens = Tokens {
     canal: cor(0x2A333C),
     semeando: cor(0x7DD3FC),
     verificando: cor(0xF2C14E),
-    erro: cor(0xFF8A80),
+    error: cor(0xFF8A80),
 };
 
 static CLARO: Tokens = Tokens {
@@ -69,13 +69,13 @@ static CLARO: Tokens = Tokens {
     canal: cor(0xD5DADF),
     semeando: cor(0x075985),
     verificando: cor(0x7A4D00),
-    erro: cor(0xB42318),
+    error: cor(0xB42318),
 };
 
-pub fn tokens(tema: Tema) -> &'static Tokens {
-    match tema {
-        Tema::Escuro => &ESCURO,
-        Tema::Claro => &CLARO,
+pub fn tokens(theme: Theme) -> &'static Tokens {
+    match theme {
+        Theme::Dark => &ESCURO,
+        Theme::Light => &CLARO,
     }
 }
 
@@ -114,8 +114,8 @@ pub fn numero_forte() -> FontId {
     FontId::new(12.0, FontFamily::Name(NUMERO_FORTE.into()))
 }
 
-pub fn icone(tamanho: f32) -> FontId {
-    FontId::new(tamanho, FontFamily::Name(ICONE.into()))
+pub fn icone(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name(ICONE.into()))
 }
 
 /// Registra as fontes. Valem a partir do próximo passo do egui.
@@ -160,17 +160,17 @@ pub fn instalar_fontes(contexto: &Context) {
         .get(&FontFamily::Proportional)
         .cloned()
         .unwrap_or_default();
-    for (familia, peso, arquivos) in familias {
+    for (familia, peso, files) in familias {
         let mut nomes = Vec::new();
-        for (indice, arquivo) in arquivos.into_iter().enumerate() {
-            let nome = format!("{familia}-{indice}");
+        for (index, arquivo) in files.into_iter().enumerate() {
+            let name = format!("{familia}-{index}");
             let ajuste = FontTweak {
                 coords: VariationCoords::new([(b"wght", peso)]),
                 ..Default::default()
             };
             let dados = FontData::from_static(arquivo).tweak(ajuste);
-            fontes.font_data.insert(nome.clone(), Arc::new(dados));
-            nomes.push(nome);
+            fontes.font_data.insert(name.clone(), Arc::new(dados));
+            nomes.push(name);
         }
         nomes.extend(reserva.iter().cloned());
         fontes.families.insert(familia, nomes);
@@ -179,19 +179,19 @@ pub fn instalar_fontes(contexto: &Context) {
 }
 
 /// Aplica o tema ao egui. A `Tela` só chama quando a escolha muda.
-pub fn aplicar(contexto: &Context, tema: Tema, reduzir_movimento: bool) {
-    let (egui_tema, mut visual) = match tema {
-        Tema::Escuro => (Theme::Dark, Visuals::dark()),
-        Tema::Claro => (Theme::Light, Visuals::light()),
+pub fn aplicar(contexto: &Context, theme: Theme, reduce_motion: bool) {
+    let (egui_tema, mut visual) = match theme {
+        Theme::Dark => (EguiTheme::Dark, Visuals::dark()),
+        Theme::Light => (EguiTheme::Light, Visuals::light()),
     };
-    vestir(&mut visual, tokens(tema));
+    vestir(&mut visual, tokens(theme));
     contexto.set_theme(egui_tema);
     contexto.all_styles_mut(|estilo| {
-        visual.text_cursor.blink = !reduzir_movimento;
+        visual.text_cursor.blink = !reduce_motion;
         estilo.visuals = visual.clone();
         medidas(estilo);
         let padrao = Style::default();
-        (estilo.animation_time, estilo.scroll_animation) = if reduzir_movimento {
+        (estilo.animation_time, estilo.scroll_animation) = if reduce_motion {
             (0.0, ScrollAnimation::none())
         } else {
             (padrao.animation_time, padrao.scroll_animation)
@@ -238,7 +238,7 @@ fn vestir(visual: &mut Visuals, tokens: &Tokens) {
     visual.weak_text_color = Some(tokens.texto_2);
     visual.hyperlink_color = tokens.turquesa_texto;
     visual.warn_fg_color = tokens.verificando;
-    visual.error_fg_color = tokens.erro;
+    visual.error_fg_color = tokens.error;
     visual.extreme_bg_color = tokens.superficie;
     visual.faint_bg_color = tokens.superficie_2;
     visual.panel_fill = tokens.fundo;
@@ -285,8 +285,8 @@ mod tests {
 
     #[test]
     fn texto_passa_de_4_5_e_controle_foco_e_agua_passam_de_3() {
-        for tema in [Tema::Escuro, Tema::Claro] {
-            let cores = tokens(tema);
+        for theme in [Theme::Dark, Theme::Light] {
+            let cores = tokens(theme);
             let fundos = [cores.fundo, cores.superficie, cores.superficie_2];
             let textos = [
                 cores.texto,
@@ -294,12 +294,12 @@ mod tests {
                 cores.turquesa_texto,
                 cores.semeando,
                 cores.verificando,
-                cores.erro,
+                cores.error,
             ];
-            let mut pares = vec![(cores.sobre_turquesa, cores.turquesa, 4.5)];
+            let mut peers = vec![(cores.sobre_turquesa, cores.turquesa, 4.5)];
             for fundo in fundos {
-                pares.extend(textos.map(|texto| (texto, fundo, 4.5)));
-                pares.push((cores.borda_controle, fundo, 3.0));
+                peers.extend(textos.map(|texto| (texto, fundo, 4.5)));
+                peers.push((cores.borda_controle, fundo, 3.0));
             }
             // A água precisa se separar do canal seco em qualquer estado.
             let aguas = [
@@ -307,14 +307,14 @@ mod tests {
                 cores.texto_2,
                 cores.semeando,
                 cores.verificando,
-                cores.erro,
+                cores.error,
             ];
-            pares.extend(aguas.map(|agua| (agua, cores.canal, 3.0)));
-            for (frente, fundo, minimo) in pares {
+            peers.extend(aguas.map(|agua| (agua, cores.canal, 3.0)));
+            for (frente, fundo, minimo) in peers {
                 let razao = contraste(frente, fundo);
                 assert!(
                     razao >= minimo,
-                    "{tema:?}: {frente:?} sobre {fundo:?} dá {razao:.2}, mínimo {minimo}"
+                    "{theme:?}: {frente:?} sobre {fundo:?} dá {razao:.2}, mínimo {minimo}"
                 );
             }
         }

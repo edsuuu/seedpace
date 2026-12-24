@@ -10,7 +10,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use seedpace_core::{Estado, Resumo, Retrato};
+use seedpace_core::{Snapshot, State, Summary};
 
 use crate::support::{PORTA_CLIENTE, PRAZO};
 
@@ -38,11 +38,11 @@ impl Processo {
     }
 }
 
-fn comando(estado: &Path, argumentos: &[&str]) -> Command {
+fn comando(state: &Path, argumentos: &[&str]) -> Command {
     let mut comando = Command::new(env!("CARGO_BIN_EXE_seedpace"));
     comando
         .arg("--state")
-        .arg(estado)
+        .arg(state)
         .args(["--local-only", &PORTA_CLIENTE.to_string()])
         .args(argumentos)
         .stdout(Stdio::piped())
@@ -51,8 +51,8 @@ fn comando(estado: &Path, argumentos: &[&str]) -> Command {
 }
 
 /// Roda até o fim. A saída só é lida depois: serve para comando que escreve pouco.
-pub fn seedpace(estado: &Path, argumentos: &[&str]) -> Output {
-    let mut processo = Processo(comando(estado, argumentos).spawn().unwrap());
+pub fn seedpace(state: &Path, argumentos: &[&str]) -> Output {
+    let mut processo = Processo(comando(state, argumentos).spawn().unwrap());
     let status = processo.esperar(&format!("seedpace {argumentos:?}"));
     let ler = |fluxo: Option<&mut dyn std::io::Read>| {
         let mut bytes = Vec::new();
@@ -66,15 +66,15 @@ pub fn seedpace(estado: &Path, argumentos: &[&str]) -> Output {
     }
 }
 
-pub fn certo(estado: &Path, argumentos: &[&str]) -> String {
-    let saida = seedpace(estado, argumentos);
+pub fn certo(state: &Path, argumentos: &[&str]) -> String {
+    let saida = seedpace(state, argumentos);
     assert!(saida.status.success(), "{argumentos:?}: {saida:?}");
     String::from_utf8(saida.stdout).unwrap()
 }
 
 /// Sai com 1 e devolve o que foi dito no erro.
-pub fn recusado(estado: &Path, argumentos: &[&str]) -> String {
-    let saida = seedpace(estado, argumentos);
+pub fn recusado(state: &Path, argumentos: &[&str]) -> String {
+    let saida = seedpace(state, argumentos);
     assert_eq!(saida.status.code(), Some(1), "{argumentos:?}: {saida:?}");
     String::from_utf8(saida.stderr).unwrap()
 }
@@ -86,8 +86,8 @@ pub struct Aberto {
 }
 
 impl Aberto {
-    pub fn iniciar(estado: &Path, argumentos: &[&str]) -> Self {
-        let mut comando = comando(estado, argumentos);
+    pub fn iniciar(state: &Path, argumentos: &[&str]) -> Self {
+        let mut comando = comando(state, argumentos);
         comando.arg("--json").stderr(Stdio::inherit());
         let mut processo = Processo(comando.spawn().unwrap());
         let saida = processo.0.stdout.take().unwrap();
@@ -106,13 +106,13 @@ impl Aberto {
         self.processo.0.id()
     }
 
-    pub fn proximo(&self) -> Retrato {
+    pub fn proximo(&self) -> Snapshot {
         let linha = self.linhas.recv_timeout(PRAZO).unwrap();
-        serde_json::from_str(&linha).unwrap_or_else(|erro| panic!("{erro}: {linha}"))
+        serde_json::from_str(&linha).unwrap_or_else(|error| panic!("{error}: {linha}"))
     }
 
     /// Lê retratos até o único torrent cumprir a condição.
-    pub fn esperar(&self, o_que: &str, condicao: impl Fn(&Resumo) -> bool) -> Resumo {
+    pub fn esperar(&self, o_que: &str, condicao: impl Fn(&Summary) -> bool) -> Summary {
         let comeco = Instant::now();
         loop {
             let retrato = self.proximo();
@@ -123,8 +123,8 @@ impl Aberto {
         }
     }
 
-    pub fn esperar_estado(&self, estado: Estado) -> Resumo {
-        self.esperar(&estado.to_string(), |torrent| torrent.estado == estado)
+    pub fn esperar_estado(&self, state: State) -> Summary {
+        self.esperar(&state.to_string(), |torrent| torrent.state == state)
     }
 
     /// `kill -9`: o processo não tem como gravar nada.
@@ -142,6 +142,6 @@ impl Aberto {
     }
 }
 
-pub fn texto(caminho: &Path) -> &str {
-    caminho.to_str().unwrap()
+pub fn texto(path: &Path) -> &str {
+    path.to_str().unwrap()
 }

@@ -4,18 +4,18 @@
 
 use std::path::{Path, PathBuf};
 
-fn arquivos(pasta: &Path, extensao: &str, achados: &mut Vec<PathBuf>) {
-    for entrada in std::fs::read_dir(pasta).into_iter().flatten() {
-        let caminho = entrada.unwrap().path();
-        if caminho.is_dir() {
-            arquivos(&caminho, extensao, achados);
-        } else if caminho.extension().is_some_and(|e| e == extensao) {
-            achados.push(caminho);
+fn files(dir: &Path, extensao: &str, achados: &mut Vec<PathBuf>) {
+    for entrada in std::fs::read_dir(dir).into_iter().flatten() {
+        let path = entrada.unwrap().path();
+        if path.is_dir() {
+            files(&path, extensao, achados);
+        } else if path.extension().is_some_and(|e| e == extensao) {
+            achados.push(path);
         }
     }
 }
 
-/// O que no código Rust de teste tira a rede de `Rede::so_local`.
+/// O que no código Rust de teste tira a rede de `Network::local_only`.
 fn violacoes(codigo: &str) -> Vec<String> {
     // Sem espaços, a quebra de linha do rustfmt não esconde nada.
     let junto: String = codigo.chars().filter(|c| !c.is_whitespace()).collect();
@@ -53,13 +53,13 @@ fn nenhum_teste_monta_rede_fora_de_so_local() {
     let crates = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
     let mut fontes = Vec::new();
     // Só quem depende do motor alcança a rede. Os outros dois são garantidos pelo Cargo.
-    for nome in ["engine", "cli", "app"] {
-        arquivos(&crates.join(nome), "rs", &mut fontes);
+    for name in ["engine", "cli", "app"] {
+        files(&crates.join(name), "rs", &mut fontes);
     }
-    for nome in ["ui", "core"] {
-        let manifesto = std::fs::read_to_string(crates.join(nome).join("Cargo.toml")).unwrap();
-        assert!(!manifesto.contains("seedpace-engine"), "{nome}");
-        assert!(!manifesto.contains("librqbit"), "{nome}");
+    for name in ["ui", "core"] {
+        let manifesto = std::fs::read_to_string(crates.join(name).join("Cargo.toml")).unwrap();
+        assert!(!manifesto.contains("seedpace-engine"), "{name}");
+        assert!(!manifesto.contains("librqbit"), "{name}");
     }
     let mut conferidos = 0;
     for fonte in fontes {
@@ -96,7 +96,7 @@ fn nenhum_teste_monta_rede_fora_de_so_local() {
 fn todo_script_abre_o_seedpace_so_local() {
     let scripts = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts");
     let mut fontes = Vec::new();
-    arquivos(&scripts, "sh", &mut fontes);
+    files(&scripts, "sh", &mut fontes);
     let mut chamadas = 0;
     for fonte in fontes {
         let texto = std::fs::read_to_string(&fonte)

@@ -1,4 +1,4 @@
-//! Interface do Correnteza: função do [`Retrato`] que devolve [`Pedido`]s.
+//! Interface do Correnteza: função do [`Snapshot`] que devolve [`Pedido`]s.
 
 mod arvore;
 mod caminhos;
@@ -18,7 +18,8 @@ use egui::{
     containers::scroll_area,
 };
 use seedpace_core::{
-    Adicao, Config, Detalhe, Erro, Estado, Fonte, Id, Previa, Resumo, Retrato, Tema, formato,
+    AddOptions, Config, Details, Error, Id, Preview, Snapshot, Source, State, Summary, Theme,
+    formato,
 };
 
 use canal::Canais;
@@ -30,13 +31,13 @@ use tema::{ALTURA, Tokens};
 
 /// Tudo que a tela mostra num quadro.
 pub struct Entrada<'a> {
-    pub retrato: &'a Retrato,
+    pub retrato: &'a Snapshot,
     /// Do torrent pedido por `Pedido::Detalhar`.
-    pub detalhe: Option<&'a (Id, Detalhe)>,
-    /// Resposta do último `Pedido::Previa`. `None` enquanto não chega.
-    pub previa: Option<&'a Result<Previa, Erro>>,
+    pub detalhe: Option<&'a (Id, Details)>,
+    /// Resposta do último `Pedido::Preview`. `None` enquanto não chega.
+    pub previa: Option<&'a Result<Preview, Error>>,
     /// Resposta do último `Pedido::Adicionar` ou `Pedido::Configurar`. `None` enquanto não chega.
-    pub resposta: Option<&'a Result<(), Erro>>,
+    pub resposta: Option<&'a Result<(), Error>>,
     /// Resposta do último `Pedido::ConferirRemocao`. `None` enquanto não chega.
     pub ja_existiam: Option<&'a JaExistiam>,
     pub avisos: &'a [String],
@@ -54,10 +55,10 @@ pub struct JaExistiam {
 /// O que a pessoa pediu. Quem atende é o `app`.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Pedido {
-    Previa(Fonte),
-    /// A pessoa cancelou o que pediu em `Previa`: um magnet novo sai da lista.
-    Desistir(Fonte),
-    Adicionar(Id, Adicao),
+    Preview(Source),
+    /// A pessoa cancelou o que pediu em `Preview`: um magnet novo sai da lista.
+    Desistir(Source),
+    Adicionar(Id, AddOptions),
     Pausar(Id),
     Retomar(Id),
     /// Verdadeiro apaga também os arquivos.
@@ -81,9 +82,9 @@ pub struct Tela {
     pub casa: Option<PathBuf>,
     fontes_prontas: bool,
     /// Tema e "reduzir movimento" já aplicados ao egui.
-    vestida: Option<(Tema, bool)>,
+    vestida: Option<(Theme, bool)>,
     filtro: String,
-    estado: Option<Estado>,
+    state: Option<State>,
     ordem: Ordem,
     selecao: Selecao,
     vista: Vista,
@@ -96,7 +97,7 @@ pub struct Tela {
     /// Recado da própria tela, até a próxima ação.
     recado: Option<String>,
     /// Torrents à espera do diálogo de adicionar, um de cada vez.
-    fila: VecDeque<Fonte>,
+    fila: VecDeque<Source>,
     /// Qual está aberto e quantos vieram juntos.
     lote: (usize, usize),
     /// A última pasta escolhida vale para o próximo.
@@ -110,7 +111,7 @@ pub struct Tela {
 /// quadro custaria mais que desenhar.
 #[derive(Debug, Default)]
 struct Vista {
-    chave: Option<(u64, usize, String, Option<Estado>, Ordem)>,
+    chave: Option<(u64, usize, String, Option<State>, Ordem)>,
     posicoes: Vec<usize>,
     ids: Vec<Id>,
     /// Quantos torrents em cada aba, sem o filtro por nome.
@@ -131,39 +132,39 @@ const JANELA_BAIXA: f32 = 420.0;
 /// Abaixo disto a lateral mostra só ícone e conta, para o nome do torrent caber.
 const JANELA_LARGA: f32 = 1100.0;
 
-const ABAS: [(&str, Option<Estado>); 9] = [
+const ABAS: [(&str, Option<State>); 9] = [
     ("Todos", None),
-    ("Baixando", Some(Estado::Baixando)),
-    ("Semeando", Some(Estado::Semeando)),
-    ("Na fila", Some(Estado::NaFila)),
-    ("Verificando", Some(Estado::Verificando)),
-    ("Metadados", Some(Estado::BuscandoMetadados)),
-    ("Parados", Some(Estado::Parado)),
-    ("Concluídos", Some(Estado::Concluido)),
-    ("Com erro", Some(Estado::ComErro)),
+    ("Baixando", Some(State::Downloading)),
+    ("Semeando", Some(State::Seeding)),
+    ("Na fila", Some(State::Queued)),
+    ("Verificando", Some(State::Verifying)),
+    ("Metadados", Some(State::FetchingMetadata)),
+    ("Parados", Some(State::Stopped)),
+    ("Concluídos", Some(State::Completed)),
+    ("Com erro", Some(State::Failed)),
 ];
 
 fn id_do_filtro() -> egui::Id {
     egui::Id::unique("filtro-da-lista")
 }
 
-fn pode_pausar(estado: Estado) -> bool {
+fn pode_pausar(state: State) -> bool {
     matches!(
-        estado,
-        Estado::Baixando | Estado::Semeando | Estado::Verificando | Estado::NaFila
+        state,
+        State::Downloading | State::Seeding | State::Verifying | State::Queued
     )
 }
 
-fn pode_retomar(torrent: &Resumo) -> bool {
+fn pode_retomar(torrent: &Summary) -> bool {
     matches!(
-        torrent.estado,
-        Estado::Parado | Estado::Concluido | Estado::ComErro
-    ) && !torrent.aguarda_escolha
+        torrent.state,
+        State::Stopped | State::Completed | State::Failed
+    ) && !torrent.awaiting_choice
 }
 
 impl Tela {
     /// Põe na fila do diálogo de adicionar: arquivos escolhidos, soltos, colados ou passados ao abrir.
-    pub fn abrir(&mut self, fontes: impl IntoIterator<Item = Fonte>) {
+    pub fn abrir(&mut self, fontes: impl IntoIterator<Item = Source>) {
         for fonte in fontes {
             if !self.fila.contains(&fonte) {
                 self.fila.push_back(fonte);
@@ -173,11 +174,11 @@ impl Tela {
     }
 
     /// A resposta de `Pedido::EscolherPasta`.
-    pub fn escolher_pasta(&mut self, pasta: PathBuf) {
-        let pasta = caminhos::curto(self.casa.as_deref(), &pasta);
+    pub fn escolher_pasta(&mut self, dir: PathBuf) {
+        let dir = caminhos::curto(self.casa.as_deref(), &dir);
         match &mut self.dialogo {
-            Some(Dialogo::Adicionar(dialogo)) => dialogo.escolher_pasta(pasta),
-            Some(Dialogo::Ajustes(dialogo)) => dialogo.escolher_pasta(pasta),
+            Some(Dialogo::Adicionar(dialogo)) => dialogo.escolher_pasta(dir),
+            Some(Dialogo::Ajustes(dialogo)) => dialogo.escolher_pasta(dir),
             _ => {}
         }
     }
@@ -187,7 +188,7 @@ impl Tela {
             Some(Dialogo::Ajustes(ajustes)) => ajustes.config.clone(),
             _ => entrada.retrato.config.clone(),
         };
-        let vestida = (config.tema, config.reduzir_movimento);
+        let vestida = (config.theme, config.reduce_motion);
         if self.vestida != Some(vestida) {
             tema::aplicar(ui.ctx(), vestida.0, vestida.1);
             self.vestida = Some(vestida);
@@ -201,7 +202,7 @@ impl Tela {
             return Vec::new();
         }
 
-        let tokens = tema::tokens(config.tema);
+        let tokens = tema::tokens(config.theme);
         let mut pedidos = Vec::new();
         self.receber_soltos(ui);
         self.atualizar_vista(entrada.retrato);
@@ -289,38 +290,37 @@ impl Tela {
         if soltos.is_empty() {
             return;
         }
-        let (torrents, outros): (Vec<_>, Vec<_>) = soltos.into_iter().partition(|caminho| {
-            caminho
-                .extension()
+        let (torrents, outros): (Vec<_>, Vec<_>) = soltos.into_iter().partition(|path| {
+            path.extension()
                 .is_some_and(|extensao| extensao.eq_ignore_ascii_case("torrent"))
         });
-        self.recado = outros.first().map(|caminho| {
-            let nome = caminho.file_name().unwrap_or_default().to_string_lossy();
-            format!("“{nome}” não é um arquivo .torrent e ficou de fora.")
+        self.recado = outros.first().map(|path| {
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            format!("“{name}” não é um arquivo .torrent e ficou de fora.")
         });
-        self.abrir(torrents.into_iter().map(Fonte::Arquivo));
+        self.abrir(torrents.into_iter().map(Source::File));
     }
 
-    fn atualizar_vista(&mut self, retrato: &Retrato) {
+    fn atualizar_vista(&mut self, retrato: &Snapshot) {
         let chave = Some((
-            retrato.serie,
+            retrato.serial,
             retrato.torrents.len(),
             self.filtro.clone(),
-            self.estado,
+            self.state,
             self.ordem,
         ));
         if self.vista.chave == chave {
             return;
         }
-        let posicoes = lista::vista(&retrato.torrents, &self.filtro, self.estado, self.ordem);
+        let posicoes = lista::vista(&retrato.torrents, &self.filtro, self.state, self.ordem);
         let ids: Vec<Id> = posicoes
             .iter()
             .map(|posicao| retrato.torrents[*posicao].id)
             .collect();
         let mut contas = [0; ABAS.len()];
         for torrent in &retrato.torrents {
-            for (conta, (_, estado)) in contas.iter_mut().zip(ABAS) {
-                *conta += usize::from(estado.is_none_or(|estado| estado == torrent.estado));
+            for (conta, (_, state)) in contas.iter_mut().zip(ABAS) {
+                *conta += usize::from(state.is_none_or(|state| state == torrent.state));
             }
         }
         self.selecao.conferir(&self.vista.ids, &ids);
@@ -332,7 +332,7 @@ impl Tela {
         };
     }
 
-    fn teclado(&mut self, ui: &Ui, retrato: &Retrato, pedidos: &mut Vec<Pedido>) {
+    fn teclado(&mut self, ui: &Ui, retrato: &Snapshot, pedidos: &mut Vec<Pedido>) {
         let contexto = ui.ctx();
         let comando = |tecla| contexto.input_mut(|i| i.consume_key(Modifiers::COMMAND, tecla));
         if comando(Key::O) {
@@ -381,7 +381,7 @@ impl Tela {
         }
     }
 
-    fn andar(&mut self, ui: &Ui, retrato: &Retrato, pedidos: &mut Vec<Pedido>) {
+    fn andar(&mut self, ui: &Ui, retrato: &Snapshot, pedidos: &mut Vec<Pedido>) {
         let contexto = ui.ctx();
         if contexto.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Space)) {
             self.pausar_ou_retomar(retrato, pedidos);
@@ -396,7 +396,7 @@ impl Tela {
             .selecao
             .cursor
             .and_then(|cursor| self.vista.ids.iter().position(|id| *id == cursor));
-        let parado = atual.unwrap_or(0);
+        let stopped = atual.unwrap_or(0);
         let mut alvo = None;
         let estender = contexto.input_mut(|i| {
             let mut vezes = |tecla| i.count_and_consume_key(Modifiers::NONE, tecla);
@@ -405,14 +405,14 @@ impl Tela {
             let acima = vezes(Key::ArrowUp);
             if abaixo + acima > 0 {
                 alvo = Some(if self.selecao.ids.is_empty() {
-                    parado
+                    stopped
                 } else {
-                    (parado + abaixo).saturating_sub(acima)
+                    (stopped + abaixo).saturating_sub(acima)
                 });
             }
             for (tecla, destino) in [
-                (Key::PageDown, parado + pagina),
-                (Key::PageUp, parado.saturating_sub(pagina)),
+                (Key::PageDown, stopped + pagina),
+                (Key::PageUp, stopped.saturating_sub(pagina)),
                 (Key::Home, 0),
                 (Key::End, ultima),
             ] {
@@ -450,7 +450,7 @@ impl Tela {
     }
 
     fn colar(&mut self, texto: &str) {
-        let magnets: Vec<Fonte> = texto
+        let magnets: Vec<Source> = texto
             .lines()
             .map(str::trim)
             .filter(|linha| {
@@ -458,7 +458,7 @@ impl Tela {
                     .get(..8)
                     .is_some_and(|inicio| inicio.eq_ignore_ascii_case("magnet:?"))
             })
-            .map(|magnet| Fonte::Magnet(magnet.to_owned()))
+            .map(|magnet| Source::Magnet(magnet.to_owned()))
             .collect();
         self.recado = magnets
             .is_empty()
@@ -466,7 +466,7 @@ impl Tela {
         self.abrir(magnets);
     }
 
-    fn abrir_ajustes(&mut self, retrato: &Retrato) {
+    fn abrir_ajustes(&mut self, retrato: &Snapshot) {
         let ajustes = Ajustes::novo(&retrato.config, self.casa.as_deref());
         self.dialogo = Some(Dialogo::Ajustes(Box::new(ajustes)));
     }
@@ -475,7 +475,7 @@ impl Tela {
         self.dialogo = Some(Dialogo::Remover { apagar: false });
     }
 
-    fn selecionados<'a>(&'a self, retrato: &'a Retrato) -> impl Iterator<Item = &'a Resumo> {
+    fn selecionados<'a>(&'a self, retrato: &'a Snapshot) -> impl Iterator<Item = &'a Summary> {
         // Pela vista, para os pedidos saírem na ordem que a pessoa vê.
         self.vista
             .posicoes
@@ -484,16 +484,16 @@ impl Tela {
             .filter(|torrent| self.selecao.ids.contains(&torrent.id))
     }
 
-    fn pausar(&mut self, retrato: &Retrato, pedidos: &mut Vec<Pedido>) {
+    fn pausar(&mut self, retrato: &Snapshot, pedidos: &mut Vec<Pedido>) {
         self.recado = None;
         pedidos.extend(
             self.selecionados(retrato)
-                .filter(|torrent| pode_pausar(torrent.estado))
+                .filter(|torrent| pode_pausar(torrent.state))
                 .map(|torrent| Pedido::Pausar(torrent.id)),
         );
     }
 
-    fn retomar(&mut self, retrato: &Retrato, pedidos: &mut Vec<Pedido>) {
+    fn retomar(&mut self, retrato: &Snapshot, pedidos: &mut Vec<Pedido>) {
         self.recado = None;
         pedidos.extend(
             self.selecionados(retrato)
@@ -503,10 +503,10 @@ impl Tela {
     }
 
     /// Espaço: se algum anda, para todos; se nenhum anda, retoma todos.
-    fn pausar_ou_retomar(&mut self, retrato: &Retrato, pedidos: &mut Vec<Pedido>) {
+    fn pausar_ou_retomar(&mut self, retrato: &Snapshot, pedidos: &mut Vec<Pedido>) {
         let algum_anda = self
             .selecionados(retrato)
-            .any(|torrent| pode_pausar(torrent.estado));
+            .any(|torrent| pode_pausar(torrent.state));
         if algum_anda {
             self.pausar(retrato, pedidos);
         } else {
@@ -526,7 +526,7 @@ impl Tela {
         let mut retomaveis = false;
         if !self.selecao.ids.is_empty() {
             for torrent in self.selecionados(retrato) {
-                pausaveis |= pode_pausar(torrent.estado);
+                pausaveis |= pode_pausar(torrent.state);
                 retomaveis |= pode_retomar(torrent);
             }
         }
@@ -620,13 +620,13 @@ impl Tela {
             no.set_label("Estados");
         });
         ui.spacing_mut().item_spacing.y = 2.0;
-        for ((texto, estado), quantos) in ABAS.into_iter().zip(self.vista.contas) {
-            let marca = estado.map_or((icones::TODOS, tokens.texto_2), |estado| {
-                lista::marca_do_estado(estado, tokens)
+        for ((texto, state), quantos) in ABAS.into_iter().zip(self.vista.contas) {
+            let marca = state.map_or((icones::TODOS, tokens.texto_2), |state| {
+                lista::marca_do_estado(state, tokens)
             });
-            let escolhida = self.estado == estado;
+            let escolhida = self.state == state;
             if aba(ui, tokens, marca, texto, quantos, escolhida, so_icone).clicked() {
-                self.estado = estado;
+                self.state = state;
             }
         }
     }
@@ -654,15 +654,15 @@ impl Tela {
         self.linhas(ui, tokens, entrada.retrato);
     }
 
-    fn linhas(&mut self, ui: &mut Ui, tokens: &Tokens, retrato: &Retrato) {
+    fn linhas(&mut self, ui: &mut Ui, tokens: &Tokens, retrato: &Snapshot) {
         let total = self.vista.posicoes.len();
         let mut rolavel = ScrollArea::vertical()
             .id_salt("lista")
             .auto_shrink(false)
             .scroll_bar_visibility(scroll_area::ScrollBarVisibility::AlwaysVisible);
         let altura = ui.available_height();
-        if let Some(indice) = self.rolagem.mostrar.take() {
-            let topo = indice as f32 * ALTURA;
+        if let Some(index) = self.rolagem.mostrar.take() {
+            let topo = index as f32 * ALTURA;
             let atual = self.rolagem.atual;
             let novo = atual.clamp((topo + ALTURA - altura).max(0.0), topo);
             if novo != atual {
@@ -693,15 +693,15 @@ impl Tela {
                             ids[visiveis.clone()].iter().position(|id| *id == cursor)
                         })
                         .map_or(primeira, |posicao| primeira + posicao);
-                    for indice in visiveis {
-                        let Some(torrent) = retrato.torrents.get(posicoes[indice]) else {
+                    for index in visiveis {
+                        let Some(torrent) = retrato.torrents.get(posicoes[index]) else {
                             continue;
                         };
                         let dados = Linha {
                             torrent,
-                            posicao: indice,
+                            posicao: index,
                             selecionada: selecao.ids.contains(&torrent.id),
-                            focavel: indice == cursor,
+                            focavel: index == cursor,
                         };
                         let resposta = lista::linha(ui, tokens, canais, &dados, reduzir);
                         if resposta.clicked() {
@@ -767,10 +767,10 @@ impl Tela {
     fn sem_resultado(&mut self, ui: &mut Ui, tokens: &Tokens) {
         let aba = ABAS
             .iter()
-            .find(|(_, estado)| *estado == self.estado)
+            .find(|(_, state)| *state == self.state)
             .map_or("Todos", |(texto, _)| texto);
         let filtro = self.filtro.trim().to_owned();
-        let explicacao = match (filtro.is_empty(), self.estado) {
+        let explicacao = match (filtro.is_empty(), self.state) {
             (true, _) => format!("Nenhum torrent está em “{aba}” agora."),
             (false, None) => format!("Nenhum nome contém “{filtro}”."),
             (false, Some(_)) => format!("Nenhum nome em “{aba}” contém “{filtro}”."),
@@ -797,7 +797,7 @@ impl Tela {
             );
             if mostrar.clicked() {
                 self.filtro.clear();
-                self.estado = None;
+                self.state = None;
             }
         });
     }
@@ -807,7 +807,7 @@ impl Tela {
         let config = &retrato.config;
         ui.horizontal_centered(|ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
-            let mut fluxo = |icone, cor, nome: &str, valor: u64, limite: Option<u32>| {
+            let mut fluxo = |icone, cor, name: &str, valor: u64, limite: Option<u32>| {
                 let limite = limite.map_or_else(
                     || "sem limite".to_owned(),
                     |limite| format!("limite {}", formato::velocidade(limite.into())),
@@ -817,7 +817,7 @@ impl Tela {
                     ui.allocate_exact_size(Vec2::new(104.0, ALTURA), Sense::hover());
                 let texto = formato::velocidade(valor);
                 resposta.widget_info(|| {
-                    WidgetInfo::labeled(Role::Status, true, format!("{nome}: {texto}, {limite}"))
+                    WidgetInfo::labeled(Role::Status, true, format!("{name}: {texto}, {limite}"))
                 });
                 let centro = egui::pos2(area.left() + 8.0, area.center().y);
                 componentes::desenhar_icone(ui, centro, icone, cor);
@@ -839,19 +839,19 @@ impl Tela {
                 icones::BAIXANDO,
                 tokens.turquesa_texto,
                 "Descida",
-                retrato.descida,
-                config.limite_descida,
+                retrato.down_rate,
+                config.down_limit,
             );
             fluxo(
                 icones::SEMEANDO,
                 tokens.semeando,
                 "Subida",
-                retrato.subida,
-                config.limite_subida,
+                retrato.up_rate,
+                config.up_limit,
             );
-            if config.rede.porta != 0 {
+            if config.network.port != 0 {
                 ui.label(
-                    RichText::new(format!("Porta {}", config.rede.porta))
+                    RichText::new(format!("Porta {}", config.network.port))
                         .font(tema::legenda())
                         .color(tokens.texto_2),
                 );

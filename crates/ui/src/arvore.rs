@@ -22,12 +22,12 @@ pub struct Arvore {
 
 #[derive(Debug, PartialEq, Eq)]
 struct Linha {
-    nome: String,
+    name: String,
     nivel: usize,
     /// Trecho de `ordem` que a linha cobre: um arquivo, ou tudo o que há na pasta.
     de: usize,
     ate: usize,
-    pasta: bool,
+    dir: bool,
 }
 
 impl Arvore {
@@ -43,7 +43,7 @@ impl Arvore {
                 .iter()
                 .map(|parte| parte.to_string_lossy().into_owned())
                 .collect();
-            let nome = partes.pop().unwrap_or_default();
+            let name = partes.pop().unwrap_or_default();
             let comuns = abertas
                 .iter()
                 .zip(&partes)
@@ -55,19 +55,19 @@ impl Arvore {
             for parte in partes.into_iter().skip(comuns) {
                 abertas.push((parte.clone(), linhas.len()));
                 linhas.push(Linha {
-                    nome: parte,
+                    name: parte,
                     nivel: abertas.len() - 1,
                     de: lugar,
                     ate: lugar,
-                    pasta: true,
+                    dir: true,
                 });
             }
             linhas.push(Linha {
-                nome,
+                name,
                 nivel: abertas.len(),
                 de: lugar,
                 ate: lugar + 1,
-                pasta: false,
+                dir: false,
             });
         }
         for (_, linha) in abertas {
@@ -99,10 +99,10 @@ impl Arvore {
                 // Uma linha a mais de cada lado, para o Tab ter para onde ir e a rolagem acompanhar.
                 let primeira = ((janela.min.y / LINHA) as usize).saturating_sub(1);
                 let ultima = ((janela.max.y / LINHA).ceil() as usize + 1).min(total);
-                for indice in primeira..ultima {
-                    let linha = &self.linhas[indice];
+                for index in primeira..ultima {
+                    let linha = &self.linhas[index];
                     let area = Rect::from_min_size(
-                        pos2(ui.max_rect().left(), topo + indice as f32 * LINHA),
+                        pos2(ui.max_rect().left(), topo + index as f32 * LINHA),
                         Vec2::new(ui.max_rect().width(), LINHA),
                     );
                     let dentro = &self.ordem[linha.de..linha.ate];
@@ -114,24 +114,24 @@ impl Arvore {
                     let mut caixa = area.shrink2(Vec2::new(4.0, 0.0));
                     caixa.min.x += linha.nivel as f32 * RECUO;
                     caixa.max.x -= nota.size().x + 12.0;
-                    let lugar = UiBuilder::new().max_rect(caixa).scope_id(base.with(indice));
+                    let lugar = UiBuilder::new().max_rect(caixa).scope_id(base.with(index));
                     ui.scope_builder(lugar, |ui| {
                         ui.style_mut().wrap_mode = Some(TextWrapMode::Truncate);
                         ui.spacing_mut().interact_size.y = LINHA;
-                        let nome = if linha.pasta {
-                            format!("{}/", linha.nome)
+                        let name = if linha.dir {
+                            format!("{}/", linha.name)
                         } else {
-                            linha.nome.clone()
+                            linha.name.clone()
                         };
                         let resposta = ui.add(
-                            Checkbox::new(&mut marcada, nome)
+                            Checkbox::new(&mut marcada, name)
                                 .indeterminate(marcados > 0 && marcados < dentro.len()),
                         );
                         componentes::foco(ui, tokens, &resposta);
                         if resposta.changed() {
                             mudou = Some((dentro.to_vec(), marcada));
                         }
-                        resposta.on_hover_text(&linha.nome);
+                        resposta.on_hover_text(&linha.name);
                     });
                     let x = area.right() - 4.0 - nota.size().x;
                     componentes::texto_centrado(ui, x, area, nota, tokens.texto_2);
@@ -160,7 +160,7 @@ mod tests {
             .map(|linha| {
                 let mut dentro = arvore.ordem[linha.de..linha.ate].to_vec();
                 dentro.sort_unstable();
-                (linha.nome.as_str(), linha.nivel, linha.pasta, dentro)
+                (linha.name.as_str(), linha.nivel, linha.dir, dentro)
             })
             .collect();
         assert_eq!(

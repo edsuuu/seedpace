@@ -14,23 +14,23 @@ use support::*;
 fn torrent_de_600_arquivos_conclui_com_limite_de_256_abertos() {
     com_rede(|| async {
         let temporaria = pasta_temporaria();
-        let raiz = temporaria.path();
-        let origem = raiz.join("origem/fotos-da-serra");
+        let root = temporaria.path();
+        let origem = root.join("origem/fotos-da-serra");
         std::fs::create_dir_all(&origem).unwrap();
         for n in 0..600 {
             std::fs::write(origem.join(format!("{n:03}.raw")), conteudo(n, 2000)).unwrap();
         }
-        let torrent = raiz.join("muitos.torrent");
+        let torrent = root.join("muitos.torrent");
         criar_torrent(&origem, &torrent).await;
-        let destino = raiz.join("destino");
+        let destino = root.join("destino");
         std::fs::create_dir(&destino).unwrap();
-        let semeador = semear(&raiz.join("semeador"), &torrent, &raiz.join("origem")).await;
+        let semeador = semear(&root.join("semeador"), &torrent, &root.join("origem")).await;
 
         let mut processo = Command::new("sh")
             .args(["-c", "ulimit -S -n 256 && exec \"$0\" \"$@\""])
             .arg(env!("CARGO_BIN_EXE_seedpace"))
             .arg("--state")
-            .arg(raiz.join("estado"))
+            .arg(root.join("estado"))
             .args(["--local-only", &PORTA_CLIENTE.to_string(), "download"])
             .arg(&torrent)
             .arg("--dir")

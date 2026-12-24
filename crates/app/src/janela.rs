@@ -17,7 +17,7 @@ pub struct Janela<'a> {
 }
 
 impl<'a> Janela<'a> {
-    pub fn nova(
+    pub fn new(
         contexto: &egui::Context,
         ponte: &'a mut Ponte,
         fontes: &[String],
@@ -40,16 +40,16 @@ impl<'a> Janela<'a> {
                     .pick_files()
                     .unwrap_or_default();
                 self.tela
-                    .abrir(escolhidos.into_iter().map(seedpace_core::Fonte::Arquivo));
+                    .abrir(escolhidos.into_iter().map(seedpace_core::Source::File));
             }
             Pedido::EscolherPasta if !sozinha => {
-                if let Some(pasta) = rfd::FileDialog::new().pick_folder() {
-                    self.tela.escolher_pasta(pasta);
+                if let Some(dir) = rfd::FileDialog::new().pick_folder() {
+                    self.tela.escolher_pasta(dir);
                 }
             }
-            Pedido::AbrirPasta(pasta) if !sozinha => {
-                if let Err(erro) = abrir_pasta(&pasta) {
-                    self.ponte.avisar(erro);
+            Pedido::AbrirPasta(dir) if !sozinha => {
+                if let Err(error) = abrir_pasta(&dir) {
+                    self.ponte.avisar(error);
                 }
             }
             pedido => self.ponte.pedir(pedido),
@@ -58,14 +58,14 @@ impl<'a> Janela<'a> {
 }
 
 /// Mostra a pasta no gerenciador de arquivos.
-fn abrir_pasta(pasta: &Path) -> Result<(), String> {
-    if !pasta.is_dir() {
-        return Err(format!("a pasta {} não existe", pasta.display()));
+fn abrir_pasta(dir: &Path) -> Result<(), String> {
+    if !dir.is_dir() {
+        return Err(format!("a pasta {} não existe", dir.display()));
     }
     let mut comando = if cfg!(target_os = "macos") {
         let mut comando = Command::new("open");
         // O nome vem do torrent: uma pasta "x.app" seria executada. Com extensão, só é mostrada.
-        if pasta.extension().is_some() {
+        if dir.extension().is_some() {
             comando.arg("-R");
         }
         comando
@@ -75,9 +75,9 @@ fn abrir_pasta(pasta: &Path) -> Result<(), String> {
         Command::new("xdg-open")
     };
     let mut filho = comando
-        .arg(pasta)
+        .arg(dir)
         .spawn()
-        .map_err(|erro| format!("não deu para abrir a pasta: {erro}"))?;
+        .map_err(|error| format!("não deu para abrir a pasta: {error}"))?;
     // Sem esperar aqui, para não travar a janela, e sem deixar o processo zumbi.
     std::thread::spawn(move || filho.wait());
     Ok(())
@@ -93,8 +93,8 @@ impl eframe::App for Janela<'_> {
     fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
         self.ponte.receber();
         let mut retrato = self.ponte.retrato();
-        if let Some(tema) = self.prova.as_ref().and_then(|prova| prova.tema) {
-            Arc::make_mut(&mut retrato).config.tema = tema;
+        if let Some(theme) = self.prova.as_ref().and_then(|prova| prova.theme) {
+            Arc::make_mut(&mut retrato).config.theme = theme;
         }
         let pedidos = self.tela.desenhar(ui, &self.ponte.entrada(&retrato));
         if !pedidos.is_empty() {

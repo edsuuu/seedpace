@@ -5,7 +5,7 @@ mod support;
 
 use std::{path::Path, time::Duration};
 
-use seedpace_core::{Erro, Fonte};
+use seedpace_core::{Error, Source};
 use support::*;
 
 fn texto(valor: &[u8]) -> Vec<u8> {
@@ -16,22 +16,22 @@ fn texto(valor: &[u8]) -> Vec<u8> {
 
 /// `.torrent` de um arquivo dentro de uma pasta, escrito à mão: a librqbit não cria um assim.
 /// Com o mapa de pedaços certo, para só o caminho ter defeito.
-fn torrent(nome: &str, partes: &[&str]) -> Vec<u8> {
+fn torrent(name: &str, partes: &[&str]) -> Vec<u8> {
     let partes: Vec<u8> = partes.iter().flat_map(|p| texto(p.as_bytes())).collect();
     let mut bytes = b"d4:infod5:filesld6:lengthi10e4:pathl".to_vec();
     bytes.extend(partes);
     bytes.extend(b"eee4:name");
-    bytes.extend(texto(nome.as_bytes()));
+    bytes.extend(texto(name.as_bytes()));
     bytes.extend(b"12:piece lengthi16384e6:pieces20:hhhhhhhhhhhhhhhhhhhhee");
     bytes
 }
 
-/// Tudo que existe embaixo de `raiz`, inclusive pasta vazia e link.
-fn arvore(raiz: &Path) -> Vec<std::path::PathBuf> {
+/// Tudo que existe embaixo de `root`, inclusive pasta vazia e link.
+fn arvore(root: &Path) -> Vec<std::path::PathBuf> {
     let mut achados = Vec::new();
-    let mut pastas = vec![raiz.to_owned()];
-    while let Some(pasta) = pastas.pop() {
-        for entrada in std::fs::read_dir(pasta).unwrap() {
+    let mut pastas = vec![root.to_owned()];
+    while let Some(dir) = pastas.pop() {
+        for entrada in std::fs::read_dir(dir).unwrap() {
             let entrada = entrada.unwrap();
             if entrada.file_type().unwrap().is_dir() {
                 pastas.push(entrada.path());
@@ -43,20 +43,20 @@ fn arvore(raiz: &Path) -> Vec<std::path::PathBuf> {
     achados
 }
 
-/// Escreve cada caso fora da área vigiada, tenta adicionar e confere que nada nasceu em `raiz`,
+/// Escreve cada caso fora da área vigiada, tenta adicionar e confere que nada nasceu em `root`,
 /// onde moram o destino e tudo o que um `..` alcançaria.
 fn recusados(casos: impl FnOnce(&Path) -> Vec<(String, Vec<u8>)>) {
     com_rede(|| async {
         let cena = cenario().await;
-        let raiz = pasta_temporaria();
-        let destino = raiz.path().join("a/b/destino");
+        let root = pasta_temporaria();
+        let destino = root.path().join("a/b/destino");
         std::fs::create_dir_all(&destino).unwrap();
-        let antes = arvore(raiz.path());
-        let arquivos = cena.destino.parent().unwrap();
-        for (caso, bytes) in casos(raiz.path()) {
-            let torrent = arquivos.join("hostil.torrent");
+        let antes = arvore(root.path());
+        let files = cena.destino.parent().unwrap();
+        for (caso, bytes) in casos(root.path()) {
+            let torrent = files.join("hostil.torrent");
             std::fs::write(&torrent, bytes).unwrap();
-            let resultado = cena.motor.previa(Fonte::Arquivo(torrent)).await;
+            let resultado = cena.motor.previa(Source::File(torrent)).await;
             if let Ok(previa) = &resultado {
                 let adicionado = cena.motor.adicionar(previa.id, em(&destino)).await;
                 tokio::time::sleep(Duration::from_secs(1)).await;
@@ -65,11 +65,11 @@ fn recusados(casos: impl FnOnce(&Path) -> Vec<(String, Vec<u8>)>) {
             assert!(
                 matches!(
                     resultado,
-                    Err(Erro::CaminhoRecusado { .. } | Erro::TorrentInvalido(_))
+                    Err(Error::PathRejected { .. } | Error::InvalidTorrent(_))
                 ),
                 "{caso}: {resultado:?}"
             );
-            assert_eq!(arvore(raiz.path()), antes, "{caso}: nasceu algo no disco");
+            assert_eq!(arvore(root.path()), antes, "{caso}: nasceu algo no disco");
         }
         assert!(cena.motor.retrato().torrents.is_empty());
     });
@@ -77,8 +77,8 @@ fn recusados(casos: impl FnOnce(&Path) -> Vec<(String, Vec<u8>)>) {
 
 #[test]
 fn toda_forma_de_caminho_perigoso_e_recusada_e_nada_nasce() {
-    recusados(|raiz| {
-        let absoluto = raiz.join("fora.txt").display().to_string();
+    recusados(|root| {
+        let absoluto = root.join("fora.txt").display().to_string();
         let longo = "a".repeat(256);
         let nomes: [(&str, &str, &[&str]); 16] = [
             ("nome ..", "..", &["a"]),
@@ -100,7 +100,7 @@ fn toda_forma_de_caminho_perigoso_e_recusada_e_nada_nasce() {
         ];
         nomes
             .iter()
-            .map(|(caso, nome, partes)| ((*caso).to_owned(), torrent(nome, partes)))
+            .map(|(caso, name, partes)| ((*caso).to_owned(), torrent(name, partes)))
             .collect()
     });
 }
@@ -138,8 +138,8 @@ fn torrent_de_33_mib_e_recusado_mesmo_com_o_comeco_valido() {
         let mut bytes = std::fs::read(&cena.torrent).unwrap();
         bytes.resize(33 << 20, 0);
         std::fs::write(&grande, bytes).unwrap();
-        let erro = cena.motor.previa(Fonte::Arquivo(grande)).await.unwrap_err();
-        assert!(erro.to_string().contains("32 MiB"), "{erro}");
+        let error = cena.motor.previa(Source::File(grande)).await.unwrap_err();
+        assert!(error.to_string().contains("32 MiB"), "{error}");
     });
 }
 
@@ -151,7 +151,7 @@ fn dispositivo_no_lugar_do_torrent_e_recusado() {
         let cena = cenario().await;
         let link = cena.destino.parent().unwrap().join("zero.torrent");
         std::os::unix::fs::symlink("/dev/zero", &link).unwrap();
-        assert!(cena.motor.previa(Fonte::Arquivo(link)).await.is_err());
+        assert!(cena.motor.previa(Source::File(link)).await.is_err());
     });
 }
 
@@ -161,22 +161,22 @@ fn dispositivo_no_lugar_do_torrent_e_recusado() {
 fn pasta_e_t_e_arquivo_com_dois_pontos_baixam() {
     com_rede(|| async {
         let temporaria = pasta_temporaria();
-        let raiz = temporaria.path();
-        let origem = raiz.join("origem/E.T.");
+        let root = temporaria.path();
+        let origem = root.join("origem/E.T.");
         std::fs::create_dir_all(&origem).unwrap();
-        for (n, nome) in ["a: b.txt", "CON", "fim.", "o que?.txt"].iter().enumerate() {
-            std::fs::write(origem.join(nome), conteudo(n as u64 + 1, 50_000)).unwrap();
+        for (n, name) in ["a: b.txt", "CON", "fim.", "o que?.txt"].iter().enumerate() {
+            std::fs::write(origem.join(name), conteudo(n as u64 + 1, 50_000)).unwrap();
         }
-        let torrent = raiz.join("et.torrent");
+        let torrent = root.join("et.torrent");
         criar_torrent(&origem, &torrent).await;
-        let semeador = semear(&raiz.join("semeador"), &torrent, &raiz.join("origem")).await;
-        let (motor, destino) = (abrir(&raiz.join("estado")).await, raiz.join("destino"));
+        let semeador = semear(&root.join("semeador"), &torrent, &root.join("origem")).await;
+        let (motor, destino) = (abrir(&root.join("estado")).await, root.join("destino"));
         std::fs::create_dir(&destino).unwrap();
-        let id = motor.previa(Fonte::Arquivo(torrent)).await.unwrap().id;
+        let id = motor.previa(Source::File(torrent)).await.unwrap().id;
 
         motor.adicionar(id, em(&destino)).await.unwrap();
 
-        esperar_estado(&motor, id, seedpace_core::Estado::Semeando).await;
+        esperar_estado(&motor, id, seedpace_core::State::Seeding).await;
         assert_eq!(hashes(&destino.join("E.T.")), hashes(&origem));
         semeador.fechar().await.unwrap();
     });
@@ -189,18 +189,18 @@ fn tracker_que_pede_pressa_nao_e_chamado_sem_parar() {
     com_rede(|| async {
         let hostil = TrackerHostil::iniciar();
         let temporaria = pasta_temporaria();
-        let raiz = temporaria.path();
-        let origem = gerar_arquivos(&raiz.join("origem"), "fotos-da-serra", 100_000);
+        let root = temporaria.path();
+        let origem = gerar_arquivos(&root.join("origem"), "fotos-da-serra", 100_000);
         let bytes =
             seedpace_engine::criar(&origem, vec![TrackerHostil::url("pressa")], Some(PEDACO))
                 .await
                 .unwrap();
-        let torrent = raiz.join("pressa.torrent");
+        let torrent = root.join("pressa.torrent");
         std::fs::write(&torrent, bytes).unwrap();
-        let destino = raiz.join("destino");
+        let destino = root.join("destino");
         std::fs::create_dir(&destino).unwrap();
-        let motor = abrir(&raiz.join("estado")).await;
-        let id = motor.previa(Fonte::Arquivo(torrent)).await.unwrap().id;
+        let motor = abrir(&root.join("estado")).await;
+        let id = motor.previa(Source::File(torrent)).await.unwrap().id;
         motor.adicionar(id, em(&destino)).await.unwrap();
 
         tokio::time::sleep(Duration::from_secs(5)).await;
