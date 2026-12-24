@@ -21,96 +21,96 @@ use tracing_subscriber::EnvFilter;
 #[command(name = "seedpace", version)]
 struct Cli {
     /// Pasta onde o Seedpace guarda a lista de torrents
-    #[arg(long, global = true, value_name = "PASTA")]
-    estado: Option<PathBuf>,
+    #[arg(long, global = true, value_name = "DIR")]
+    state: Option<PathBuf>,
     /// Usa só 127.0.0.1 nesta porta, sem DHT, LSD nem UPnP
-    #[arg(long, global = true, value_name = "PORTA")]
-    so_local: Option<u16>,
+    #[arg(long, global = true, value_name = "PORT")]
+    local_only: Option<u16>,
     /// Responde em JSON, um objeto por linha
     #[arg(long, global = true)]
     json: bool,
     #[command(subcommand)]
-    comando: Comando,
+    command: Command,
 }
 
 #[derive(Subcommand)]
-enum Comando {
+enum Command {
     /// Mostra os arquivos de um .torrent ou de um magnet, com o índice de cada um
-    Arquivos { fonte: String },
+    Files { source: String },
     /// Adiciona torrents e mostra o progresso
-    Baixar(Baixar),
+    Download(Download),
     /// Baixa e semeia o que está na lista, até Ctrl-C
-    Rodar,
+    Run,
     /// Mostra a lista como foi gravada pela última vez, mesmo com o Seedpace aberto
-    Lista,
+    List,
     /// Pausa um torrent
-    Pausar { id: String },
+    Pause { id: String },
     /// Retoma um torrent ou tenta de novo o que está com erro
-    Retomar { id: String },
+    Resume { id: String },
     /// Confere de novo cada pedaço no disco
-    Verificar { id: String },
+    Verify { id: String },
     /// Tira um torrent da lista
-    Remover {
+    Remove {
         id: String,
         /// Apaga também os arquivos do torrent
         #[arg(long)]
-        apagar_arquivos: bool,
+        delete_files: bool,
     },
     /// Muda o lugar de um torrent na fila
-    Fila {
+    Queue {
         id: String,
         /// 1 é o topo
         #[arg(value_parser = clap::value_parser!(u32).range(1..))]
-        posicao: u32,
+        position: u32,
     },
     /// Mostra ou muda os limites de velocidade de todos os torrents
-    Limite {
+    Limit {
         /// Por segundo, como 500K ou 2M. 0 tira o limite
         #[arg(long, value_name = "N", value_parser = ler_limite)]
-        descida: Option<u32>,
+        down: Option<u32>,
         /// Por segundo, como 500K ou 2M. 0 tira o limite
         #[arg(long, value_name = "N", value_parser = ler_limite)]
-        subida: Option<u32>,
+        up: Option<u32>,
     },
     /// Cria um .torrent a partir de um arquivo ou de uma pasta
-    Criar(Criar),
+    Create(Create),
 }
 
 #[derive(Args)]
-struct Baixar {
+struct Download {
     /// Arquivos .torrent ou magnets
-    #[arg(required = true, value_name = "FONTE")]
-    fontes: Vec<String>,
+    #[arg(required = true, value_name = "SOURCE")]
+    sources: Vec<String>,
     /// Onde salvar [padrão: a pasta de downloads]
     #[arg(long)]
-    pasta: Option<PathBuf>,
+    dir: Option<PathBuf>,
     /// Índices dos arquivos a baixar, separados por vírgula. Vale para uma fonte só
-    #[arg(long, value_delimiter = ',', value_name = "ÍNDICES")]
-    so: Option<Vec<usize>>,
+    #[arg(long, value_delimiter = ',', value_name = "INDEXES")]
+    only: Option<Vec<usize>>,
     /// Adiciona parado e sai
     #[arg(long)]
-    parado: bool,
+    stopped: bool,
     /// Usa os arquivos que já estão no destino, depois de conferir cada pedaço
     #[arg(long)]
-    usar_existentes: bool,
+    use_existing: bool,
     /// Pausa cada um ao enviar esta proporção do tamanho, como 1.5, e então sai
-    #[arg(long, value_name = "RATIO", value_parser = ler_ratio, conflicts_with = "parado")]
-    ate_ratio: Option<f64>,
+    #[arg(long, value_name = "RATIO", value_parser = ler_ratio, conflicts_with = "stopped")]
+    until_ratio: Option<f64>,
     /// Termina quando tudo concluir, sem ficar semeando
     #[arg(long)]
-    sair_ao_concluir: bool,
+    exit_when_done: bool,
 }
 
 #[derive(Args)]
-struct Criar {
+struct Create {
     /// Arquivo ou pasta de origem
-    caminho: PathBuf,
+    path: PathBuf,
     /// Endereço do tracker. Pode repetir
     #[arg(long = "tracker", value_name = "URL")]
     trackers: Vec<String>,
     /// Arquivo .torrent a criar. Não substitui um que já existe
     #[arg(short = 'o', long)]
-    saida: PathBuf,
+    output: PathBuf,
 }
 
 fn ler_limite(texto: &str) -> Result<u32, String> {
@@ -151,30 +151,30 @@ async fn main() -> ExitCode {
 }
 
 async fn executar(cli: &Cli) -> Result<(), Erro> {
-    match &cli.comando {
-        Comando::Criar(opcoes) => return criar(opcoes).await,
-        Comando::Arquivos { fonte } if !e_magnet(fonte) => {
-            mostrar_arquivos(cli, &previa_do_arquivo(Path::new(fonte))?);
+    match &cli.command {
+        Command::Create(opcoes) => return criar(opcoes).await,
+        Command::Files { source } if !e_magnet(source) => {
+            mostrar_arquivos(cli, &previa_do_arquivo(Path::new(source))?);
             return Ok(());
         }
         _ => {}
     }
-    let estado = match &cli.estado {
+    let estado = match &cli.state {
         Some(estado) => estado.clone(),
         None => pasta_estado_padrao()?,
     };
-    if matches!(cli.comando, Comando::Lista) {
+    if matches!(cli.command, Command::List) {
         return lista(cli, &estado);
     }
-    if let Comando::Baixar(opcoes) = &cli.comando
-        && opcoes.so.is_some()
-        && opcoes.fontes.len() > 1
+    if let Command::Download(opcoes) = &cli.command
+        && opcoes.only.is_some()
+        && opcoes.sources.len() > 1
     {
         Cli::command()
-            .error(ArgumentConflict, "--so vale para uma fonte só")
+            .error(ArgumentConflict, "--only vale para uma fonte só")
             .exit();
     }
-    let motor = Motor::abrir(&estado, cli.so_local.map(Rede::so_local)).await?;
+    let motor = Motor::abrir(&estado, cli.local_only.map(Rede::so_local)).await?;
     let resultado = agir(cli, &motor).await;
     let fechado = motor.fechar().await;
     resultado.and(fechado)
@@ -182,24 +182,23 @@ async fn executar(cli: &Cli) -> Result<(), Erro> {
 
 /// Os comandos que precisam do motor. Quem chama o fecha, com erro ou sem.
 async fn agir(cli: &Cli, motor: &Motor) -> Result<(), Erro> {
-    match &cli.comando {
-        Comando::Arquivos { fonte } => return arquivos_do_magnet(cli, motor, fonte).await,
-        Comando::Baixar(opcoes) => return baixar(cli, motor, opcoes).await,
-        Comando::Rodar => return acompanhar(cli, motor, None, None).await,
-        Comando::Pausar { id } => motor.pausar(achar(motor, id)?).await?,
-        Comando::Retomar { id } => motor.retomar(achar(motor, id)?).await?,
-        Comando::Verificar { id } => verificar(motor, achar(motor, id)?).await?,
-        Comando::Remover {
-            id,
-            apagar_arquivos,
-        } => motor.remover(achar(motor, id)?, *apagar_arquivos).await?,
-        Comando::Fila { id, posicao } => {
-            motor.mover_na_fila(achar(motor, id)?, posicao - 1).await?;
+    match &cli.command {
+        Command::Files { source } => return arquivos_do_magnet(cli, motor, source).await,
+        Command::Download(opcoes) => return baixar(cli, motor, opcoes).await,
+        Command::Run => return acompanhar(cli, motor, None, None).await,
+        Command::Pause { id } => motor.pausar(achar(motor, id)?).await?,
+        Command::Resume { id } => motor.retomar(achar(motor, id)?).await?,
+        Command::Verify { id } => verificar(motor, achar(motor, id)?).await?,
+        Command::Remove { id, delete_files } => {
+            motor.remover(achar(motor, id)?, *delete_files).await?
         }
-        Comando::Limite { descida, subida } => {
-            limitar(cli, motor, *descida, *subida).await?;
+        Command::Queue { id, position } => {
+            motor.mover_na_fila(achar(motor, id)?, position - 1).await?;
         }
-        Comando::Lista | Comando::Criar(_) => {}
+        Command::Limit { down, up } => {
+            limitar(cli, motor, *down, *up).await?;
+        }
+        Command::List | Command::Create(_) => {}
     }
     if cli.json {
         escrever(json!(*motor.retrato()));
@@ -248,20 +247,15 @@ async fn verificar(motor: &Motor, id: Id) -> Result<(), Erro> {
     }
 }
 
-async fn limitar(
-    cli: &Cli,
-    motor: &Motor,
-    descida: Option<u32>,
-    subida: Option<u32>,
-) -> Result<(), Erro> {
+async fn limitar(cli: &Cli, motor: &Motor, down: Option<u32>, up: Option<u32>) -> Result<(), Erro> {
     let mut config = motor.retrato().config.clone();
-    if descida.is_some() || subida.is_some() {
+    if down.is_some() || up.is_some() {
         // Sem a opção, fica como está; com 0, sai o limite.
         let novo =
             |pedido: Option<u32>, atual| pedido.map_or(atual, |n| Some(n).filter(|n| *n > 0));
         config = Config {
-            limite_descida: novo(descida, config.limite_descida),
-            limite_subida: novo(subida, config.limite_subida),
+            limite_descida: novo(down, config.limite_descida),
+            limite_subida: novo(up, config.limite_subida),
             ..config
         };
         motor.configurar(config.clone()).await?;
@@ -279,23 +273,23 @@ async fn limitar(
     Ok(())
 }
 
-async fn criar(opcoes: &Criar) -> Result<(), Erro> {
-    let falha = |erro| Erro::Disco(format!("{}: {erro}", opcoes.saida.display()));
+async fn criar(opcoes: &Create) -> Result<(), Erro> {
+    let falha = |erro| Erro::Disco(format!("{}: {erro}", opcoes.output.display()));
     // Ler a origem pode levar minutos: melhor recusar antes.
-    if opcoes.saida.exists() {
+    if opcoes.output.exists() {
         return Err(falha(ErrorKind::AlreadyExists.into()));
     }
-    let bytes = seedpace_engine::criar(&opcoes.caminho, opcoes.trackers.clone(), None).await?;
+    let bytes = seedpace_engine::criar(&opcoes.path, opcoes.trackers.clone(), None).await?;
     let mut arquivo = OpenOptions::new()
         .write(true)
         .create_new(true)
-        .open(&opcoes.saida)
+        .open(&opcoes.output)
         .map_err(falha)?;
     if let Err(erro) = arquivo.write_all(&bytes) {
-        std::fs::remove_file(&opcoes.saida).ok();
+        std::fs::remove_file(&opcoes.output).ok();
         return Err(falha(erro));
     }
-    escrever(opcoes.saida.display());
+    escrever(opcoes.output.display());
     Ok(())
 }
 
@@ -381,18 +375,18 @@ async fn arquivos_do_magnet(cli: &Cli, motor: &Motor, magnet: &str) -> Result<()
     Ok(())
 }
 
-async fn baixar(cli: &Cli, motor: &Motor, opcoes: &Baixar) -> Result<(), Erro> {
+async fn baixar(cli: &Cli, motor: &Motor, opcoes: &Download) -> Result<(), Erro> {
     let pasta = opcoes
-        .pasta
+        .dir
         .clone()
         .unwrap_or_else(|| motor.retrato().config.pasta_padrao.clone());
     let mut ids = Vec::new();
-    for fonte in &opcoes.fontes {
+    for fonte in &opcoes.sources {
         let adicao = Adicao {
             pasta: pasta.clone(),
-            arquivos: opcoes.so.clone(),
-            parado: opcoes.parado,
-            usar_existentes: opcoes.usar_existentes,
+            arquivos: opcoes.only.clone(),
+            parado: opcoes.stopped,
+            usar_existentes: opcoes.use_existing,
             ..Default::default()
         };
         ids.push(adicionar(motor, fonte, adicao).await?);
@@ -415,7 +409,7 @@ async fn acompanhar(
     cli: &Cli,
     motor: &Motor,
     ids: Option<&[Id]>,
-    opcoes: Option<&Baixar>,
+    opcoes: Option<&Download>,
 ) -> Result<(), Erro> {
     let mut retratos = motor.assinar();
     let mut mostrados = HashMap::new();
@@ -425,7 +419,7 @@ async fn acompanhar(
         let retrato = retratos.borrow_and_update().clone();
         mostrar(cli, &retrato, ids, &mut mostrados);
         if let Some(opcoes) = opcoes {
-            if let Some(alvo) = opcoes.ate_ratio {
+            if let Some(alvo) = opcoes.until_ratio {
                 pausar_na_meta(motor, &retrato, ids, alvo).await?;
             }
             if acabou(&retrato, ids, opcoes)? {
@@ -485,9 +479,9 @@ fn mostrar(cli: &Cli, retrato: &Retrato, ids: Option<&[Id]>, mostrados: &mut Has
 ///
 /// # Errors
 /// O motivo de quem ficou com erro, quando os outros já terminaram.
-fn acabou(retrato: &Retrato, ids: Option<&[Id]>, opcoes: &Baixar) -> Result<bool, Erro> {
+fn acabou(retrato: &Retrato, ids: Option<&[Id]>, opcoes: &Download) -> Result<bool, Erro> {
     // A meta dos ajustes, se menor, para o torrent antes: esperar pela do pedido não acabaria.
-    let meta = opcoes.ate_ratio.map(|pedida| {
+    let meta = opcoes.until_ratio.map(|pedida| {
         let guardada = retrato.config.alvo_ratio.map_or(pedida, f64::from);
         pedida.min(guardada)
     });
@@ -496,8 +490,8 @@ fn acabou(retrato: &Retrato, ids: Option<&[Id]>, opcoes: &Baixar) -> Result<bool
         Estado::Semeando => meta.is_some(),
         // "Concluído" também é o instante entre a conferência e a fila começar a semear.
         Estado::Concluido => meta.is_some_and(|meta| !atingiu(torrent, meta)),
-        // Com `--parado` não há download a esperar, e os metadados de um magnet podem nunca chegar.
-        Estado::Parado | Estado::BuscandoMetadados => !opcoes.parado,
+        // Com `--stopped` não há download a esperar, e os metadados de um magnet podem nunca chegar.
+        Estado::Parado | Estado::BuscandoMetadados => !opcoes.stopped,
         _ => true,
     };
     if pedidos(retrato, ids).any(esperando) {
@@ -505,7 +499,7 @@ fn acabou(retrato: &Retrato, ids: Option<&[Id]>, opcoes: &Baixar) -> Result<bool
     }
     let tudo_com_erro = pedidos(retrato, ids).all(|t| t.estado == Estado::ComErro);
     // Sem pedir para sair, continua semeando o que deu certo.
-    if !tudo_com_erro && !opcoes.sair_ao_concluir && !opcoes.parado && opcoes.ate_ratio.is_none() {
+    if !tudo_com_erro && !opcoes.exit_when_done && !opcoes.stopped && opcoes.until_ratio.is_none() {
         return Ok(false);
     }
     falha_de(pedidos(retrato, ids)).map(|()| true)

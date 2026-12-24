@@ -46,11 +46,11 @@ until [ -s "$pasta/demo.txt" ]; do
 done
 
 mkdir "$pasta/destino"
-com_prazo "$binarios/seedpace" --estado "$pasta/estado" --so-local 4252 \
-    baixar "$pasta/fotos-da-serra.torrent" --pasta "$pasta/destino" --sair-ao-concluir
+com_prazo "$binarios/seedpace" --state "$pasta/estado" --local-only 4252 \
+    download "$pasta/fotos-da-serra.torrent" --dir "$pasta/destino" --exit-when-done
 diff -r "$pasta/origem/fotos-da-serra" "$pasta/destino/fotos-da-serra"
 
 imagem="${1:-$pasta/janela.png}"
-com_prazo "$binarios/seedpace-app" --estado "$pasta/estado" --so-local 4252 --fumaca --print "$imagem"
+com_prazo "$binarios/seedpace-app" --state "$pasta/estado" --local-only 4252 --fumaca --print "$imagem"
 [ -s "$imagem" ] || { echo "a imagem da janela saiu vazia" >&2; exit 1; }
 echo "fumaça: baixou, abriu a janela, desenhou 60 quadros e gravou $(wc -c < "$imagem" | tr -d ' ') bytes de imagem"

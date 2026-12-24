@@ -1,6 +1,6 @@
 #!/bin/sh
 # Sobe o semeador de exemplo, opera a janela por roteiro só em 127.0.0.1, grava as imagens da própria
-# janela em docs/evidencias/design e a saída de `seedpace --json baixar` em docs/evidencias/demo.jsonl.
+# janela em docs/evidencias/design e a saída de `seedpace --json download` em docs/evidencias/demo.jsonl.
 # Uso: scripts/evidencias.sh (no Mac compartilhado, dentro de `vez tela 1`).
 # A pessoa não aparece: a pasta dela nos processos é temporária, e nada é capturado da tela do sistema.
 set -eu
@@ -48,7 +48,7 @@ esperar() {
 cli() {
     casa=$1
     shift
-    HOME="$casa" "$binarios/seedpace" --estado "$casa/estado" --so-local 4252 "$@" &
+    HOME="$casa" "$binarios/seedpace" --state "$casa/estado" --local-only 4252 "$@" &
     alvo=$!
     esperar 90
 }
@@ -58,7 +58,7 @@ cli_interrompido() {
     casa=$1
     segundos=$2
     shift 2
-    HOME="$casa" "$binarios/seedpace" --estado "$casa/estado" --so-local 4252 "$@" > "$pasta/cli.txt" &
+    HOME="$casa" "$binarios/seedpace" --state "$casa/estado" --local-only 4252 "$@" > "$pasta/cli.txt" &
     alvo=$!
     sleep "$segundos"
     kill -INT "$alvo" 2>/dev/null || true
@@ -70,7 +70,7 @@ janela() {
     casa=$1
     roteiro=$2
     shift 2
-    HOME="$casa" "$binarios/seedpace-app" --estado "$casa/estado" --so-local 4252 \
+    HOME="$casa" "$binarios/seedpace-app" --state "$casa/estado" --local-only 4252 \
         --roteiro "$roteiro" "$@" &
     alvo=$!
     esperar 90 || falhar "a janela não terminou o roteiro"
@@ -116,13 +116,13 @@ janela "$casa" "espera 1;$(fotos vazia 960x600 1280x800 1600x1000)"
 
 # Lista viva: um completo, dois baixando devagar, um parado e um magnet sem quem responda.
 casa=$(nova_casa lista)
-cli "$casa" baixar "$pasta/fotos-da-serra.torrent" --sair-ao-concluir > /dev/null
-cli "$casa" limite --descida 600K > /dev/null
+cli "$casa" download "$pasta/fotos-da-serra.torrent" --exit-when-done > /dev/null
+cli "$casa" limit --down 600K > /dev/null
 printf 'anotações da horta, para semear\n' > "$casa/Downloads/anotacoes-da-horta.txt"
-cli "$casa" criar "$casa/Downloads/anotacoes-da-horta.txt" -o "$pasta/anotacoes.torrent" > /dev/null
-cli_interrompido "$casa" 3 baixar "$pasta/disco-ao-vivo-flac.torrent" "$pasta/distribuicao-exemplo.iso.torrent"
-cli_interrompido "$casa" 2 baixar "$pasta/anotacoes.torrent" --parado --usar-existentes
-cli_interrompido "$casa" 2 baixar \
+cli "$casa" create "$casa/Downloads/anotacoes-da-horta.txt" -o "$pasta/anotacoes.torrent" > /dev/null
+cli_interrompido "$casa" 3 download "$pasta/disco-ao-vivo-flac.torrent" "$pasta/distribuicao-exemplo.iso.torrent"
+cli_interrompido "$casa" 2 download "$pasta/anotacoes.torrent" --stopped --use-existing
+cli_interrompido "$casa" 2 download \
     "magnet:?xt=urn:btih:9f2c4be01d7a5583e6b0a9c1f4d27e8830b1c6a5&dn=cartilha-de-horta&tr=http://127.0.0.1:4259/announce"
 # Três setas: o terceiro da fila é a distribuição, que ainda está baixando.
 lista="espera 2;tecla ArrowDown;tecla ArrowDown;tecla ArrowDown;espera 1.5;"
@@ -135,7 +135,7 @@ janela "$casa" "$lista"
 # Remover apagando: os três já estavam na pasta. Os dois escolhidos também saem, o outro fica.
 casa=$(nova_casa remover)
 cp -R "$pasta/origem/fotos-da-serra" "$casa/Downloads/"
-cli "$casa" baixar "$pasta/fotos-da-serra.torrent" --so 0,1 --usar-existentes --sair-ao-concluir > /dev/null
+cli "$casa" download "$pasta/fotos-da-serra.torrent" --only 0,1 --use-existing --exit-when-done > /dev/null
 # Do "Cancelar", Shift+Tab chega em "Apagar também os arquivos".
 remover="espera 1.5;tecla ArrowDown;tecla Delete;espera 0.4;tecla shift+Tab;tecla Space;espera 0.6;"
 janela "$casa" "$remover$(fotos remover 960x600 1280x800 1440x900)"
@@ -173,7 +173,7 @@ done
 
 # A mesma coisa pela linha de comando, em JSON.
 casa=$(nova_casa json)
-cli "$casa" --json baixar "$pasta/fotos-da-serra.torrent" --sair-ao-concluir > "$pasta/demo.jsonl"
+cli "$casa" --json download "$pasta/fotos-da-serra.torrent" --exit-when-done > "$pasta/demo.jsonl"
 sed "s|$casa|~|g" "$pasta/demo.jsonl" > "$raiz/docs/evidencias/demo.jsonl"
 ! grep -nE '/Users/|/home/|/private/' "$raiz/docs/evidencias/demo.jsonl" ||
     falhar "demo.jsonl tem caminho desta máquina"

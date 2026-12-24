@@ -23,7 +23,7 @@ fn cria_baixa_e_os_arquivos_sao_iguais() {
         std::fs::create_dir(&destino).unwrap();
 
         let criar = [
-            "criar",
+            "create",
             texto(&origem),
             "--tracker",
             &Tracker::url(),
@@ -41,11 +41,11 @@ fn cria_baixa_e_os_arquivos_sao_iguais() {
 
         let semeador = semear(&raiz.join("semeador"), &torrent, &raiz.join("origem")).await;
         let baixar = [
-            "baixar",
+            "download",
             texto(&torrent),
-            "--pasta",
+            "--dir",
             texto(&destino),
-            "--sair-ao-concluir",
+            "--exit-when-done",
         ];
         let saida = seedpace(&estado, &baixar);
 
@@ -77,13 +77,13 @@ fn so_baixa_os_arquivos_escolhidos() {
 
         let indice = escolhido.indice.to_string();
         let argumentos = [
-            "baixar",
+            "download",
             texto(&torrent),
-            "--pasta",
+            "--dir",
             texto(&destino),
-            "--so",
+            "--only",
             &indice,
-            "--sair-ao-concluir",
+            "--exit-when-done",
         ];
         let saida = seedpace(&raiz.join("estado"), &argumentos);
 
@@ -109,15 +109,15 @@ fn erro_sai_com_1_e_uso_errado_com_2() {
         let temporaria = pasta_temporaria();
         let estado = temporaria.path().join("estado");
         let sumido = temporaria.path().join("sumido.torrent");
-        let saida = seedpace(&estado, &["baixar", texto(&sumido)]);
+        let saida = seedpace(&estado, &["download", texto(&sumido)]);
         assert_eq!(saida.status.code(), Some(1), "{saida:?}");
         assert!(
             String::from_utf8_lossy(&saida.stderr).contains("sumido.torrent"),
             "{saida:?}"
         );
-        assert_eq!(seedpace(&estado, &["baixar"]).status.code(), Some(2));
+        assert_eq!(seedpace(&estado, &["download"]).status.code(), Some(2));
         let magnet = format!("magnet:?xt=urn:btih:{}", "0f".repeat(20));
-        let saida = seedpace(&estado, &["baixar", &magnet]);
+        let saida = seedpace(&estado, &["download", &magnet]);
         assert_eq!(saida.status.code(), Some(1), "{saida:?}");
         assert!(
             String::from_utf8_lossy(&saida.stderr).contains("não traz tracker"),

@@ -51,7 +51,7 @@ fn atacar(rotas: &[&str], por: Duration) -> u64 {
         let destino = raiz.join("destino");
         std::fs::create_dir(&destino).unwrap();
 
-        let argumentos = ["baixar", texto(&ruim), "--pasta", texto(&destino)];
+        let argumentos = ["download", texto(&ruim), "--dir", texto(&destino)];
         let binario = Aberto::iniciar(&raiz.join("estado"), &argumentos);
         let comeco = Instant::now();
         while hostil.pedidos.load(Ordering::Relaxed) < rotas.len() {

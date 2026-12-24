@@ -41,9 +41,9 @@ impl Processo {
 fn comando(estado: &Path, argumentos: &[&str]) -> Command {
     let mut comando = Command::new(env!("CARGO_BIN_EXE_seedpace"));
     comando
-        .arg("--estado")
+        .arg("--state")
         .arg(estado)
-        .args(["--so-local", &PORTA_CLIENTE.to_string()])
+        .args(["--local-only", &PORTA_CLIENTE.to_string()])
         .args(argumentos)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());

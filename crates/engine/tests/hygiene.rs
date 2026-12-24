@@ -42,8 +42,8 @@ fn violacoes(codigo: &str) -> Vec<String> {
             achadas.push("Motor::abrir(.., None)".to_owned());
         }
     }
-    if junto.contains("CARGO_BIN_EXE_seedpace") && !junto.contains("\"--so-local\"") {
-        achadas.push("binário sem --so-local".to_owned());
+    if junto.contains("CARGO_BIN_EXE_seedpace") && !junto.contains("\"--local-only\"") {
+        achadas.push("binário sem --local-only".to_owned());
     }
     achadas
 }
@@ -104,10 +104,10 @@ fn todo_script_abre_o_seedpace_so_local() {
             .replace("\\\n", " ");
         for linha in texto.lines().filter(|l| l.contains("$binarios/seedpace")) {
             chamadas += 1;
-            // `criar` não abre o motor.
-            let sem_motor = linha.contains(" criar ");
+            // `create` não abre o motor.
+            let sem_motor = linha.contains(" create ");
             assert!(
-                sem_motor || linha.contains("--so-local"),
+                sem_motor || linha.contains("--local-only"),
                 "{}: {linha}",
                 fonte.display()
             );

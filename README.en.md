@@ -21,11 +21,11 @@ cargo run --release --locked -p seedpace-engine --example demo    # local tracke
 
 # in another terminal
 mkdir -p target/demo/baixado
-./target/release/seedpace --estado target/demo/cli --so-local 4252 \
-    baixar target/demo/fotos-da-serra.torrent --pasta target/demo/baixado --sair-ao-concluir
+./target/release/seedpace --state target/demo/cli --local-only 4252 \
+    download target/demo/fotos-da-serra.torrent --dir target/demo/baixado --exit-when-done
 ```
 
-`--so-local` keeps all traffic on `127.0.0.1`: no DHT, LSD or UPnP, trackers at any other address are not called, and outside peers are dropped. Commands and exit codes are in [docs/cli.md](docs/cli.md) (Portuguese).
+`--local-only` keeps all traffic on `127.0.0.1`: no DHT, LSD or UPnP, trackers at any other address are not called, and outside peers are dropped. Commands and exit codes are in [docs/cli.md](docs/cli.md) (Portuguese).
 
 ## Known limits
 
@@ -38,7 +38,7 @@ mkdir -p target/demo/baixado
 - A file deleted or truncated while the app is closed is noticed on start. Content changed without changing the size is not, until "Verificar de novo" (recheck). Either way, an edited file counts as a bad piece and is downloaded over without asking: to edit it, copy the file or remove the torrent from the list first.
 - If the saved piece map gets corrupted, a torrent may show the wrong state until rechecked. If the list, its backup and `session.json` break together, the app opens empty; downloaded files stay.
 - Each tracker yields at most 1,000 new peer addresses per 10 minutes. The cap is per tracker, and peers from PEX or DHT are not capped; neither case was measured.
-- `--pasta` must point to an existing folder.
+- `--dir` must point to an existing folder.
 - Removing with files also deletes selected files that were already there. The window lists them first; the CLI does not ask.
 - CJK names show as boxes. Screen readers have not been tried by ear. No installer or signed binaries.
 

@@ -26,11 +26,11 @@ struct Opcoes {
     #[arg(value_name = "TORRENT")]
     fontes: Vec<String>,
     /// Pasta onde o Correnteza guarda a lista de torrents
-    #[arg(long, value_name = "PASTA")]
-    estado: Option<PathBuf>,
+    #[arg(long, value_name = "DIR")]
+    state: Option<PathBuf>,
     /// Usa só 127.0.0.1 nesta porta, sem DHT, LSD nem UPnP
-    #[arg(long, value_name = "PORTA")]
-    so_local: Option<u16>,
+    #[arg(long, value_name = "PORT")]
+    local_only: Option<u16>,
     /// Desenha 60 quadros e sai
     #[arg(long, conflicts_with = "roteiro")]
     fumaca: bool,
@@ -59,12 +59,12 @@ fn main() -> ExitCode {
 fn rodar(opcoes: Opcoes) -> Result<(), Erro> {
     let prova = montar_prova(&opcoes).map_err(Erro::Motor)?;
     let sozinha = prova.as_ref().is_some_and(Prova::sozinha);
-    let estado = match opcoes.estado {
+    let estado = match opcoes.state {
         Some(estado) => estado,
         None => pasta_estado_padrao()?,
     };
     let runtime = tokio::runtime::Runtime::new().map_err(|erro| Erro::Motor(erro.to_string()))?;
-    let motor = runtime.block_on(Motor::abrir(&estado, opcoes.so_local.map(Rede::so_local)));
+    let motor = runtime.block_on(Motor::abrir(&estado, opcoes.local_only.map(Rede::so_local)));
     if matches!(motor, Err(Erro::EstadoEmUso)) && !sozinha {
         // Quem abriu pelo ícone não vê o terminal.
         rfd::MessageDialog::new()

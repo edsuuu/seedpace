@@ -1,4 +1,4 @@
-//! `kill -9` no binário e `rodar` depois: nada de arquivo errado nem pedido esquecido.
+//! `kill -9` no binário e `run` depois: nada de arquivo errado nem pedido esquecido.
 #![allow(clippy::unwrap_used, reason = "código de teste")]
 #![cfg(unix)]
 
@@ -27,7 +27,7 @@ async fn semear_devagar(raiz: &std::path::Path, torrent: &std::path::Path) -> Mo
     semeador
 }
 
-/// Mata no meio do download e, se pedido, zera um trecho já baixado antes de `rodar`.
+/// Mata no meio do download e, se pedido, zera um trecho já baixado antes de `run`.
 fn derrubar_e_retomar(zerar: bool) {
     com_rede(|| async {
         let temporaria = pasta_temporaria();
@@ -39,7 +39,7 @@ fn derrubar_e_retomar(zerar: bool) {
         std::fs::create_dir(&destino).unwrap();
         let semeador = semear_devagar(raiz, &torrent).await;
 
-        let baixar = ["baixar", texto(&torrent), "--pasta", texto(&destino)];
+        let baixar = ["download", texto(&torrent), "--dir", texto(&destino)];
         let rodando = Aberto::iniciar(&estado, &baixar);
         // Na conferência, `baixado` são os bytes conferidos: sem o estado, a espera aceita antes de baixar.
         let meio = rodando.esperar("metade", |t| {
@@ -62,7 +62,7 @@ fn derrubar_e_retomar(zerar: bool) {
             std::fs::write(&arquivo, bytes).unwrap();
         }
 
-        let rodando = Aberto::iniciar(&estado, &["rodar"]);
+        let rodando = Aberto::iniciar(&estado, &["run"]);
         assert_eq!(rodando.proximo().torrents[0].estado, Estado::Verificando);
         rodando.esperar_estado(Estado::Semeando);
         rodando.interromper();
@@ -92,20 +92,19 @@ fn magnet_morto_antes_dos_metadados_guarda_a_pasta_e_os_arquivos() {
         let (estado, destino) = (raiz.join("estado"), raiz.join("destino"));
         std::fs::create_dir(&destino).unwrap();
         let previa: Previa =
-            serde_json::from_str(&certo(&estado, &["arquivos", texto(&torrent), "--json"]))
-                .unwrap();
+            serde_json::from_str(&certo(&estado, &["files", texto(&torrent), "--json"])).unwrap();
         let escolhido = &previa.arquivos[1];
         let magnet = format!("magnet:?xt=urn:btih:{}&tr={}", previa.id, Tracker::url());
 
         let so = escolhido.indice.to_string();
-        let baixar = ["baixar", &magnet, "--pasta", texto(&destino), "--so", &so];
+        let baixar = ["download", &magnet, "--dir", texto(&destino), "--only", &so];
         let rodando = Aberto::iniciar(&estado, &baixar);
         rodando.esperar_estado(Estado::BuscandoMetadados);
         rodando.matar();
         assert!(hashes(&destino).is_empty());
 
         let semeador = semear(&raiz.join("semeador"), &torrent, &raiz.join("origem")).await;
-        let rodando = Aberto::iniciar(&estado, &["rodar"]);
+        let rodando = Aberto::iniciar(&estado, &["run"]);
         rodando.esperar_estado(Estado::Semeando);
         rodando.interromper();
 
@@ -118,11 +117,11 @@ fn magnet_morto_antes_dos_metadados_guarda_a_pasta_e_os_arquivos() {
                 caminho.display()
             );
         }
-        // O `arquivos` de um magnet que não estava na lista não o deixa lá.
-        certo(&estado, &["remover", &previa.id.to_string()]);
-        let saida = certo(&estado, &["arquivos", &magnet]);
+        // O `files` de um magnet que não estava na lista não o deixa lá.
+        certo(&estado, &["remove", &previa.id.to_string()]);
+        let saida = certo(&estado, &["files", &magnet]);
         assert!(saida.contains("mirante.raw"), "{saida}");
-        assert!(certo(&estado, &["lista"]).contains("nenhum torrent"));
+        assert!(certo(&estado, &["list"]).contains("nenhum torrent"));
         semeador.fechar().await.unwrap();
     });
 }
@@ -138,17 +137,16 @@ fn magnet_parado_sai_sem_esperar_os_metadados_e_continua_parado_quando_eles_cheg
         let (estado, destino) = (raiz.join("estado"), raiz.join("destino"));
         std::fs::create_dir(&destino).unwrap();
         let previa: Previa =
-            serde_json::from_str(&certo(&estado, &["arquivos", texto(&torrent), "--json"]))
-                .unwrap();
+            serde_json::from_str(&certo(&estado, &["files", texto(&torrent), "--json"])).unwrap();
         let magnet = format!("magnet:?xt=urn:btih:{}&tr={}", previa.id, Tracker::url());
 
         // Sem semeador, os metadados não chegam: `certo` reprova se o comando ficar esperando.
-        let baixar = ["baixar", &magnet, "--parado", "--pasta", texto(&destino)];
+        let baixar = ["download", &magnet, "--stopped", "--dir", texto(&destino)];
         certo(&estado, &baixar);
-        assert!(certo(&estado, &["lista"]).contains(&previa.id.to_string()[..8]));
+        assert!(certo(&estado, &["list"]).contains(&previa.id.to_string()[..8]));
 
         let semeador = semear(&raiz.join("semeador"), &torrent, &raiz.join("origem")).await;
-        let rodando = Aberto::iniciar(&estado, &["rodar"]);
+        let rodando = Aberto::iniciar(&estado, &["run"]);
         let parado = rodando.esperar_estado(Estado::Parado);
         rodando.interromper();
         assert!(
