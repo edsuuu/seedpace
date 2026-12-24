@@ -28,7 +28,7 @@ Saem dois programas em `target/release`: `correnteza-app` (janela) e `correnteza
 
 ## Experimentar sem sair do computador
 
-O exemplo abre um tracker e um semeador em `127.0.0.1`, nas portas 4250 e 4251, com arquivos gerados na hora. Com `--so-local`, o Correnteza não usa DHT, descoberta local nem UPnP, e nada vai para a internet.
+O exemplo abre um tracker e um semeador em `127.0.0.1`, nas portas 4250 e 4251, com arquivos gerados na hora. Com `--so-local`, o Correnteza não usa DHT, descoberta local nem UPnP, não chama tracker de outro endereço e recusa pares de fora: nada vai para a internet.
 
 Em um terminal, deixe o semeador rodando:
 
@@ -69,7 +69,7 @@ No macOS use Cmd; no Windows e no Linux, Ctrl.
 | Setas, PageUp, PageDown, Home, End | andar na lista; com Shift, selecionar vários |
 | Espaço | pausar ou retomar |
 | Delete ou Backspace | remover (pede confirmação) |
-| Tab e Shift+Tab | ir de um controle a outro |
+| Tab e Shift+Tab | ir de um controle a outro; nas listas compridas dos diálogos, setas, PageUp, PageDown, Home e End rolam |
 | Esc | fechar o diálogo; no filtro, voltar à lista |
 
 ## Linha de comando
@@ -95,12 +95,12 @@ Todos os comandos, opções e códigos de saída estão em [docs/cli.md](docs/cl
 - **Endereços de pares.** Cada tracker entrega no máximo 1.000 endereços novos a cada 10 minutos.
 - **Memória.** Esse teto vale por tracker: um `.torrent` com muitos trackers hostis soma. Pares vindos de outros pares (PEX) e da DHT não passam por ele, e o motor guarda todos. Nenhum dos dois casos foi medido.
 - **Pasta de destino.** Na linha de comando, `--pasta` precisa apontar para uma pasta que já existe.
-- **Remover apagando** também apaga os arquivos escolhidos que já estavam na pasta. A janela lista quais antes; a linha de comando não pergunta. Na janela, as listas desse diálogo não rolam pelo teclado.
+- **Remover apagando** também apaga os arquivos escolhidos que já estavam na pasta. A janela lista quais antes; a linha de comando não pergunta.
 - **Texto.** Nomes em chinês, japonês e coreano aparecem como quadrados.
 - **Testado só por dentro.** Os diálogos do sistema, arrastar arquivos para a janela e colar da área de transferência real não foram testados à mão.
 - **Leitor de tela.** A árvore de acessibilidade é testada, mas o VoiceOver e outros leitores não foram ouvidos.
 - **Distribuição.** Não há instalador nem binário assinado.
-- **Dependência alterada.** O teto na resposta do tracker vem de uma cópia local de `librqbit-tracker-comms`, ainda não enviada ao projeto original ([detalhes](terceiros/librqbit-tracker-comms/ALTERACOES.md)).
+- **Dependência alterada.** O teto na resposta do tracker e parte do `--so-local` vêm de uma cópia local de `librqbit-tracker-comms`, ainda não enviada ao projeto original ([detalhes](terceiros/librqbit-tracker-comms/ALTERACOES.md)).
 
 ## Desenvolver
 

@@ -324,7 +324,21 @@ Segunda revisão, os dois achados reproduzidos antes de corrigir:
 - **Tela do Mac bloqueada.** Tecla real e árvore de acessibilidade da janela não funcionam assim, e desbloquear não é com o QA. A janela foi operada por `--roteiro`; VoiceOver e árvore real ficaram "não testados".
 - **HOME temporário** para rodar o README sem escrever na pasta de downloads da pessoa. O clone foi local, porque o repositório ainda não está no GitHub.
 - **Critério com parte sem prova fica "não testado"** (1 e 12), mesmo com o resto passando.
-- **O vídeo está em `site/midia/demo.mp4` e não entrou na página.** A T7 não deixou o lugar e `site/index.html` não é da T8. É o defeito D3 de `docs/validacao.md`.
+- **O vídeo ficou em `site/midia/demo.mp4`, fora da página**, porque a T7 não deixou o lugar. Entrou depois: ver as correções da validação, abaixo.
 - **Fila com máximo de 1 no vídeo**, gravado direto no estado antes de abrir, para a fila andar à vista.
 - **A primeira tarefa 8 foi trocada:** subir o limite de arquivos abertos já foi feito na T6. No lugar entrou o teto dos pares de PEX e da DHT.
 - **Não testado na T8:** Windows, Linux, CI, rede pública, disco cheio, diálogos do sistema, arrastar de verdade, Cmd+V com a área de transferência, VoiceOver.
+
+## 23/12/2026, correções da validação (D1 a D4 e `--so-local`)
+
+- **`--so-local` passou a cumprir o que diz.** Antes ele desligava DHT, LSD e UPnP, mas chamava os trackers do torrent e aceitava qualquer par. A outra saída era só corrigir os textos; ficou a que protege quem confia neles.
+  - Tracker só é chamado com endereço `127.x.x.x` escrito na URL. `localhost` e `[::1]` ficam de fora: resolver um nome já pode sair do computador, e a sessão é só IPv4.
+  - O filtro fica na cópia de `librqbit-tracker-comms`, porque a librqbit só sabe desligar todos os trackers. O modo chega lá por `tokio::task_local`, já que a librqbit não repassa opção nova.
+  - Pares de fora são barrados em dois lugares: na mesma cópia, porque o magnet conecta sem olhar a lista de permitidos, e nessa lista (`librqbit/so-local.txt`, na pasta de estado), que cobre o PEX.
+  - Os trackers recusados continuam no torrent e voltam a valer sem a opção.
+  - `librqbit-tracker-comms` e `url` viraram dependências diretas do motor, e `futures` dos testes dele. As três já estavam no `Cargo.lock`.
+- **Listas dos diálogos rolam pelo teclado** com uma função só, `componentes::rolavel`. A área só recebe foco quando o conteúdo não cabe, para não criar parada vazia no Tab.
+- **Tab na ordem de leitura.** Os grupos encostados à direita são desenhados da esquerda para a direita (`componentes::em_ordem`). Nos diálogos, "Remover" vem depois de "Cancelar": o teste e o `scripts/evidencias.sh` que contavam com a ordem antiga mudaram a tecla, não o que conferem.
+- **Vídeo na primeira dobra** no lugar da imagem parada, que virou a capa dele. Não toca sozinho e só é baixado quando a pessoa manda. A janela no tema claro foi para a seção dos estados.
+- **Teste da página em `qa/`**, com `@playwright/test` 1.66.1 travado. Fica fora de `site/`, que é publicado inteiro. Os arquivos saem do disco pelo próprio teste, sem servidor nem porta: com `python3 -m http.server`, 1 dos 87 casos caiu por conexão recusada, não pela página.
+- **Não testado:** PEX com um par real de fora (só a lista de permitidos foi conferida), o job novo do CI, VoiceOver.

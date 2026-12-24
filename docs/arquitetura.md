@@ -24,8 +24,9 @@ crates/cli      correnteza-cli      binário `correnteza`
 crates/tela     correnteza-tela     biblioteca egui: tema, fontes, componentes e telas. Depende só do nucleo
 crates/app      correnteza-app      binário da janela: eframe, ponte com o motor, --print, --filme, --fumaca
 assets/         fontes e ícones com as licenças
-terceiros/librqbit-tracker-comms   cópia da 9.1.0 com teto e prazo na resposta do tracker HTTP, ligada por [patch.crates-io]
+terceiros/librqbit-tracker-comms   cópia da 9.1.0 com teto e prazo na resposta do tracker HTTP e o modo só loopback, ligada por [patch.crates-io]
 site/           página estática, sem build
+qa/             teste da página no Playwright, em Chromium, Firefox e WebKit
 ```
 
 Dependência aponta para dentro: `app` conhece `tela` e `motor`; `cli` conhece `motor`; `tela` e `motor` conhecem `nucleo`; `nucleo` não conhece ninguém. O `Cargo.toml` do `nucleo` só tem `serde` e `icu_normalizer` (tabela Unicode, sem E/S): a pureza é garantida pelo compilador, não por convenção.
@@ -229,7 +230,7 @@ Dependências diretas, todas declaradas pela T1 em `[workspace.dependencies]`: `
 - **Superfície.** Nenhuma porta de controle: a API HTTP da librqbit não é compilada. A única porta aberta é a do protocolo.
 - **Segredos.** A v1 não guarda senha. URL de tracker pode trazer chave pessoal: nunca vai para log nem para a lista (a tela mostra só o host). Pasta de estado com permissão 0700 no Unix.
 - **Apagar.** "Remover apagando" apaga só os arquivos do torrent, dentro do destino dele, e poupa o que já existia e não foi escolhido. O que já existia e foi escolhido é apagado como o resto. A confirmação mostra a pasta, lista o que já estava nela e vai ser apagado e o que já estava e fica, e vem desmarcada. O que não foi apagado aparece como erro.
-- **Testes.** `Rede::so_local`: escuta em `127.0.0.1`, porta anunciada explícita, DHT, LSD e UPnP desligados. Um teste falha se a suíte montar outra rede.
+- **Testes.** `Rede::so_local`: escuta em `127.0.0.1`, porta anunciada explícita, DHT, LSD e UPnP desligados. Com a escuta em loopback, o motor só chama tracker com endereço `127.0.0.0/8` escrito na URL, sem proxy nem redirecionamento (cópia de `librqbit-tracker-comms`), e só aceita par dessa faixa (na mesma cópia e na lista de permitidos da librqbit, que cobre o PEX). Um teste falha se a suíte montar outra rede.
 - **Cadeia de dependências.** `Cargo.lock` no repositório, `--locked` em tudo, `cargo-deny` no CI para licença e alertas, `licencas-terceiros.md` gerado do `cargo metadata`.
 - **Privacidade do tráfego.** Sem criptografia de protocolo (MSE): fica nos limites conhecidos do README.
 - **GPL.** Nada do código do qBittorrent. O estudo em `../programa/estudos/qbittorrent.md` só usa textos e chaves visíveis.
