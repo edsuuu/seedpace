@@ -342,3 +342,10 @@ Segunda revisão, os dois achados reproduzidos antes de corrigir:
 - **Vídeo na primeira dobra** no lugar da imagem parada, que virou a capa dele. Não toca sozinho e só é baixado quando a pessoa manda. A janela no tema claro foi para a seção dos estados.
 - **Teste da página em `qa/`**, com `@playwright/test` 1.66.1 travado. Fica fora de `site/`, que é publicado inteiro. Os arquivos saem do disco pelo próprio teste, sem servidor nem porta: com `python3 -m http.server`, 1 dos 87 casos caiu por conexão recusada, não pela página.
 - **Não testado:** PEX com um par real de fora (só a lista de permitidos foi conferida), o job novo do CI, VoiceOver.
+
+## 24/12/2026, código em inglês e nome Seedpace
+
+- **O estado gravado pelo Correnteza não é lido (mudança declarada).** Os nomes no disco mudaram junto com o código: pasta padrão `Seedpace`, `seedpace.json` e `.bak`, `snapshot.json`, `lock`, `.corrupt`, `librqbit/session.json.previous` e `librqbit/local-only.txt`. As chaves dentro deles também. Ler o formato antigo pediria um leitor só para isso, e não há versão lançada. Os arquivos antigos não são mudados nem apagados. Com `--state` na pasta antiga, os torrents voltam parados pela lista da librqbit, que não mudou de nome, e são conferidos por inteiro. Coberto por `old_format_state_is_left_untouched`.
+- **As chaves e os estados do `--json` ficaram em inglês**, sem nome antigo ao lado. Estão todos em [cli.md](cli.md).
+- **O que a pessoa lê continua em português:** ajuda dos comandos, saída em texto, mensagens de erro e a janela. Nomes de código, testes, mensagens de teste e log são em inglês; comentários e documentos, em português.
+- **Conteúdo de exemplo não mudou** (`fotos-da-serra`, `disco-ao-vivo-flac`, `distribuicao-exemplo.iso`): é nome de arquivo inventado, como o de uma pessoa, não código.

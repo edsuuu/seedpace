@@ -33,7 +33,7 @@ const CLOCK_SLACK: Duration = Duration::from_secs(5);
 /// # Errors
 /// `Disk` se o sistema não informa a pasta da pessoa.
 pub fn default_state_dir() -> Result<PathBuf, Error> {
-    directories::ProjectDirs::from("", "", "Correnteza")
+    directories::ProjectDirs::from("", "", "Seedpace")
         .map(|dirs| dirs.data_dir().to_owned())
         .ok_or_else(|| Error::Disk("não achei a pasta da pessoa; use --state".to_owned()))
 }

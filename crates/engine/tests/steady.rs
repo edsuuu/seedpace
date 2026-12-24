@@ -321,7 +321,7 @@ fn ajuste_ruim_e_recusado_e_o_bom_sobrevive_a_reabrir() {
         scene.engine.close().await.unwrap();
 
         // `--so-local` vale só naquela vez: salvar outro ajuste não pode desligar a DHT para sempre.
-        let saved = std::fs::read_to_string(scene.state.join("correnteza.json")).unwrap();
+        let saved = std::fs::read_to_string(scene.state.join("seedpace.json")).unwrap();
         assert!(saved.contains("\"dht\": true"), "{saved}");
         let engine = open(&scene.state).await;
         assert_eq!(engine.snapshot().config, adjusted);
@@ -329,7 +329,7 @@ fn ajuste_ruim_e_recusado_e_o_bom_sobrevive_a_reabrir() {
         // Trocada pela pessoa, a rede é gravada para a próxima abertura.
         update_config(&engine, |config| config.network.port = 4258).await;
         engine.close().await.unwrap();
-        let saved = std::fs::read_to_string(scene.state.join("correnteza.json")).unwrap();
+        let saved = std::fs::read_to_string(scene.state.join("seedpace.json")).unwrap();
         assert!(saved.contains("\"port\": 4258"), "{saved}");
     });
 }

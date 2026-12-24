@@ -33,7 +33,7 @@ fn lista_estragada_de_varios_jeitos_usa_a_reserva() {
             .await
             .unwrap();
         scene.engine.close().await.unwrap();
-        let main_path = scene.state.join("correnteza.json");
+        let main_path = scene.state.join("seedpace.json");
         let good = std::fs::read(&main_path).unwrap();
         let deep = "[".repeat(1 << 20).into_bytes();
         let junk_cases = [
@@ -49,7 +49,7 @@ fn lista_estragada_de_varios_jeitos_usa_a_reserva() {
             let engine = open(&scene.state).await;
             wait_for_state(&engine, id, State::Downloading).await;
             engine.close().await.unwrap();
-            let set_aside = scene.state.join("correnteza.json.corrompido");
+            let set_aside = scene.state.join("seedpace.json.corrupt");
             assert_eq!(
                 std::fs::read(set_aside).unwrap(),
                 junk,
@@ -143,8 +143,8 @@ fn tudo_estragado_abre_vazio_sem_apagar_nada() {
         let id = scene.preview.id;
         scene.engine.close().await.unwrap();
         for name in [
-            "correnteza.json",
-            "correnteza.json.bak",
+            "seedpace.json",
+            "seedpace.json.bak",
             "librqbit/session.json",
         ] {
             std::fs::write(scene.state.join(name), "{").unwrap();
@@ -155,7 +155,7 @@ fn tudo_estragado_abre_vazio_sem_apagar_nada() {
         assert!(engine.snapshot().torrents.is_empty());
         assert_eq!(hashes(&scene.destination), before);
         assert!(scene.state.join(format!("torrents/{id}.torrent")).exists());
-        assert!(scene.state.join("correnteza.json.corrompido").exists());
+        assert!(scene.state.join("seedpace.json.corrupt").exists());
     });
 }
 
@@ -223,5 +223,42 @@ fn pasta_de_estado_que_nao_e_pasta_e_erro_claro() {
         let error = try_open(&file).await.err();
         assert!(matches!(error, Some(Error::Disk(_))), "{error:?}");
         assert_eq!(std::fs::read(&file).unwrap(), b"da pessoa");
+    });
+}
+
+/// Estado do tempo em que o projeto se chamava Correnteza: nada dele é lido nem mudado, e os torrents
+/// voltam da lista da librqbit, sem semear nem baixar até a pessoa mandar.
+#[test]
+fn old_format_state_is_left_untouched() {
+    with_network(|| async {
+        let (scene, before) = complete().await;
+        let id = scene.preview.id;
+        scene.engine.close().await.unwrap();
+        for ours in ["seedpace.json", "seedpace.json.bak", "snapshot.json"] {
+            std::fs::remove_file(scene.state.join(ours)).unwrap();
+        }
+        let old_state = format!(
+            "{{\"sessao_aberta\": false, \"torrents\": [{{\"id\": \"{id}\", \"intencao\": \"rodar\"}}]}}"
+        );
+        let old_files = [
+            ("correnteza.json", old_state.as_str()),
+            ("correnteza.json.bak", old_state.as_str()),
+            ("retrato.json", "{\"serie\": 7, \"torrents\": []}"),
+        ];
+        for (name, text) in old_files {
+            std::fs::write(scene.state.join(name), text).unwrap();
+        }
+
+        let engine = open(&scene.state).await;
+        wait_for_state(&engine, id, State::Completed).await;
+        assert_eq!(engine.snapshot().torrents.len(), 1);
+        engine.close().await.unwrap();
+
+        for (name, text) in old_files {
+            let now = std::fs::read_to_string(scene.state.join(name)).unwrap();
+            assert_eq!(now, text, "{name} changed");
+        }
+        assert!(scene.state.join("seedpace.json").exists());
+        assert_eq!(hashes(&scene.destination), before);
     });
 }

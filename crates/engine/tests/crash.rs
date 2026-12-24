@@ -8,17 +8,17 @@ use std::path::{Path, PathBuf};
 use seedpace_core::{Error, Source, State};
 use support::*;
 
-fn replace_in_state(state: &Path, de: &str, to: &str) {
-    let path = state.join("correnteza.json");
+fn replace_in_state(state: &Path, from: &str, to: &str) {
+    let path = state.join("seedpace.json");
     let text = std::fs::read_to_string(&path).unwrap();
-    assert!(text.contains(de), "{de} não está em {text}");
-    std::fs::write(path, text.replace(de, to)).unwrap();
+    assert!(text.contains(from), "{from} não está em {text}");
+    std::fs::write(path, text.replace(from, to)).unwrap();
 }
 
 fn session_is_clean(state: &Path) -> bool {
-    std::fs::read_to_string(state.join("correnteza.json"))
+    std::fs::read_to_string(state.join("seedpace.json"))
         .unwrap()
-        .contains("\"sessao_aberta\": false")
+        .contains("\"session_open\": false")
 }
 
 /// Com 300 KB a conferência pode acabar antes de o teste olhar: aí o torrent já espera a vez de rodar.
@@ -26,6 +26,7 @@ fn checking(state: State) -> bool {
     matches!(state, State::Verifying | State::Queued)
 }
 
+#[cfg(unix)]
 fn piece_map(scene: &Scenario) -> PathBuf {
     scene
         .state
@@ -429,8 +430,8 @@ fn queda_entre_esquecer_e_adicionar_volta_a_adicionar() {
         std::fs::remove_dir_all(scene.state.join("librqbit")).unwrap();
         replace_in_state(
             &scene.state,
-            "\"sessao_aberta\": false",
-            "\"sessao_aberta\": true",
+            "\"session_open\": false",
+            "\"session_open\": true",
         );
 
         let engine = open(&scene.state).await;
@@ -452,15 +453,15 @@ fn estado_ilegivel_usa_a_reserva_e_sem_ela_adota_da_librqbit_parado() {
         wait_for_state(&scene.engine, id, State::Downloading).await;
         scene.engine.close().await.unwrap();
         let (main_path, backup_path) = (
-            scene.state.join("correnteza.json"),
-            scene.state.join("correnteza.json.bak"),
+            scene.state.join("seedpace.json"),
+            scene.state.join("seedpace.json.bak"),
         );
 
         std::fs::write(&main_path, "{").unwrap();
         let engine = open(&scene.state).await;
         wait_for_state(&engine, id, State::Downloading).await;
         engine.close().await.unwrap();
-        let set_aside = scene.state.join("correnteza.json.corrompido");
+        let set_aside = scene.state.join("seedpace.json.corrupt");
         assert_eq!(std::fs::read(set_aside).unwrap(), b"{");
 
         std::fs::write(&main_path, "{").unwrap();

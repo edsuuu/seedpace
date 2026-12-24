@@ -813,10 +813,10 @@ fn segunda_instancia_e_recusada_e_o_estado_fica_intacto() {
             .add(scene.preview.id, to_dir(&scene.destination))
             .await
             .unwrap();
-        let before = std::fs::read(scene.state.join("correnteza.json")).unwrap();
+        let before = std::fs::read(scene.state.join("seedpace.json")).unwrap();
         assert_eq!(try_open(&scene.state).await.err(), Some(Error::StateInUse));
         assert_eq!(
-            std::fs::read(scene.state.join("correnteza.json")).unwrap(),
+            std::fs::read(scene.state.join("seedpace.json")).unwrap(),
             before
         );
         scene.engine.close().await.unwrap();

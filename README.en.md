@@ -38,6 +38,7 @@ mkdir -p target/demo/baixado
 - A file deleted or truncated while the app is closed is noticed on start. Content changed without changing the size is not, until "Verificar de novo" (recheck). Either way, an edited file counts as a bad piece and is downloaded over without asking: to edit it, copy the file or remove the torrent from the list first.
 - If the saved piece map gets corrupted, a torrent may show the wrong state until rechecked. If the list, its backup and `session.json` break together, the app opens empty; downloaded files stay.
 - Each tracker yields at most 1,000 new peer addresses per 10 minutes. The cap is per tracker, and peers from PEX or DHT are not capped; neither case was measured.
+- State saved under the old name (Correnteza) is not read, and is left untouched. Pointing `--state` at the old folder brings the torrents back stopped, without settings, queue order, uploaded totals or magnets still waiting for metadata.
 - `--dir` must point to an existing folder.
 - Removing with files also deletes selected files that were already there. The window lists them first; the CLI does not ask.
 - CJK names show as boxes. Screen readers have not been tried by ear. No installer or signed binaries.

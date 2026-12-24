@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use crate::rqbit::{self, Torrent};
 
 const MAX_TORRENT: u64 = 32 << 20;
-const SNAPSHOT: &str = "retrato.json";
+const SNAPSHOT: &str = "snapshot.json";
 
 /// O último retrato gravado em `dir`, sem abrir o motor nem pegar a trava. `None` se nunca houve um.
 ///
@@ -77,7 +77,7 @@ impl Store {
     pub fn open(dir: &Path) -> Result<(Self, Option<SavedState>), Error> {
         create_dir(dir)?;
         create_dir(&dir.join("torrents"))?;
-        let lock_file = dir.join("trava");
+        let lock_file = dir.join("lock");
         let file = OpenOptions::new()
             .create(true)
             .truncate(false)
@@ -192,11 +192,11 @@ impl Store {
     }
 
     fn main_path(&self) -> PathBuf {
-        self.dir.join("correnteza.json")
+        self.dir.join("seedpace.json")
     }
 
     fn backup_path(&self) -> PathBuf {
-        self.dir.join("correnteza.json.bak")
+        self.dir.join("seedpace.json.bak")
     }
 
     fn torrent_path(&self, id: Id) -> PathBuf {
@@ -204,7 +204,7 @@ impl Store {
     }
 }
 
-/// Estado ilegível não é apagado nem sobrescrito: fica ao lado, como `.corrompido`.
+/// Estado ilegível não é apagado nem sobrescrito: fica ao lado, como `.corrupt`.
 fn read_or_set_aside(path: &Path) -> Result<Option<SavedState>, Error> {
     let bytes = match std::fs::read(path) {
         Ok(bytes) => bytes,
@@ -215,7 +215,7 @@ fn read_or_set_aside(path: &Path) -> Result<Option<SavedState>, Error> {
         Ok(state) => return Ok(Some(state)),
         Err(error) => error,
     };
-    let set_aside = path.with_added_extension("corrompido");
+    let set_aside = path.with_added_extension("corrupt");
     tracing::error!(%error, file = %set_aside.display(), "estado ilegível guardado à parte");
     std::fs::rename(path, &set_aside).map_err(|error| failure(path, error))?;
     Ok(None)

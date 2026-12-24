@@ -377,7 +377,7 @@ pub fn persisted_list(state: &Path) -> Vec<Persisted> {
 /// sumiu, cortaria arquivo que cresceu e ficaria presa buscando o `.torrent` que faltasse.
 pub fn set_list_aside(state: &Path) -> Result<(), Error> {
     let list = librqbit_dir(state).join("session.json");
-    match std::fs::rename(&list, list.with_added_extension("anterior")) {
+    match std::fs::rename(&list, list.with_added_extension("previous")) {
         Err(error) if error.kind() != ErrorKind::NotFound => {
             Err(Error::Disk(format!("{}: {error}", list.display())))
         }
@@ -393,7 +393,7 @@ fn quota(limit: Option<u32>) -> Option<NonZeroU32> {
 /// Grava a lista de pares permitidos com a rede em 127.0.0.1 e devolve o endereço dela, que é como a
 /// librqbit a recebe. Um par daqui pode apresentar outros de fora (PEX), e só essa lista os barra.
 fn local_peers_only(dir: &Path) -> Result<String, Error> {
-    let list = dir.join("so-local.txt");
+    let list = dir.join("local-only.txt");
     let failure = |reason: String| Error::Disk(format!("{}: {reason}", list.display()));
     std::fs::create_dir_all(dir).map_err(|error| failure(error.to_string()))?;
     std::fs::write(&list, "local:127.0.0.0-127.255.255.255\n")
