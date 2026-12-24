@@ -25,7 +25,7 @@ mkdir -p target/demo/baixado
     baixar target/demo/fotos-da-serra.torrent --pasta target/demo/baixado --sair-ao-concluir
 ```
 
-`--so-local` keeps all traffic on `127.0.0.1`. Commands and exit codes are in [docs/cli.md](docs/cli.md) (Portuguese).
+`--so-local` keeps all traffic on `127.0.0.1`: no DHT, LSD or UPnP, trackers at any other address are not called, and outside peers are dropped. Commands and exit codes are in [docs/cli.md](docs/cli.md) (Portuguese).
 
 ## Known limits
 

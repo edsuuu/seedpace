@@ -46,8 +46,10 @@ Magnet é guardado na hora, com a pasta e os arquivos pedidos. Se o processo mor
 | Opção | Efeito |
 |---|---|
 | `--estado PASTA` | onde fica a lista de torrents |
-| `--so-local PORTA` | usa só 127.0.0.1, sem DHT, LSD nem UPnP; para teste e demonstração |
+| `--so-local PORTA` | usa só 127.0.0.1, sem DHT, LSD nem UPnP; para teste e demonstração. Ver abaixo |
 | `--json` | um objeto JSON por linha |
+
+Com `--so-local`, só é chamado o tracker que tem um endereço `127.x.x.x` escrito na URL. Os outros continuam no torrent e são ignorados nessa abertura, inclusive `[::1]` e nomes como `localhost`, porque perguntar por um nome já pode sair do computador. Pares de fora também são descartados, venham do tracker ou de outro par. Sem `--so-local`, tudo volta a valer.
 
 Com `--json`, `baixar` e `rodar` escrevem um retrato a cada mudança (`serie`, `torrents`, `descida`, `subida`, `config`), e cada item de `torrents` traz o resumo inteiro. Os outros comandos que mudam a lista escrevem um retrato no fim. `lista` escreve o último gravado, ou nada se nunca houve um. `arquivos` escreve a prévia. `criar` escreve só o caminho, com ou sem `--json`.
 

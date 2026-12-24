@@ -248,7 +248,8 @@ impl Rede {
         }
     }
 
-    /// Para teste e demonstração: nada sai desta máquina.
+    /// Para teste e demonstração: nada sai desta máquina. Com a escuta em loopback, o motor também
+    /// ignora os trackers e os pares de fora.
     pub fn so_local(porta: u16) -> Self {
         Self {
             escuta: Ipv4Addr::LOCALHOST.into(),

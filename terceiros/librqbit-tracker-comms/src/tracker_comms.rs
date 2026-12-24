@@ -1,8 +1,9 @@
 // Changed by the Correnteza project from librqbit-tracker-comms 9.1.0: the HTTP tracker response has a size cap,
-// each request has a deadline, the
-// announce interval has a floor and each tracker has a quota of peer addresses. See ALTERACOES.md.
+// each request has a deadline, the announce interval has a floor, each tracker has a quota of peer addresses and
+// a session can be kept inside this machine (ONLY_LOOPBACK). See ALTERACOES.md.
 
 use std::collections::HashSet;
+use std::net::Ipv4Addr;
 use std::net::SocketAddr;
 use std::net::SocketAddrV4;
 use std::net::SocketAddrV6;
@@ -26,6 +27,7 @@ use tracing::debug;
 use tracing::debug_span;
 use tracing::trace;
 use tracing::trace_span;
+use tracing::warn;
 use url::Url;
 
 use crate::tracker_comms_http;
@@ -42,6 +44,7 @@ pub struct TrackerComms {
     // This MUST be set as trackers don't work with 0 port.
     announce_port: u16,
     reqwest_client: reqwest::Client,
+    only_loopback: bool,
     key: u32,
 }
 
@@ -88,6 +91,31 @@ impl TorrentStatsProvider for () {
 }
 
 type Sender = tokio::sync::mpsc::Sender<SocketAddr>;
+
+tokio::task_local! {
+    /// Open the session inside `ONLY_LOOPBACK.scope(true, ..)` and it only calls trackers whose URL has a
+    /// 127.0.0.0/8 address, and only takes peers in that range. Read once, by `UdpTrackerClient::new`:
+    /// the session has no option for it, and each session keeps its own client.
+    pub static ONLY_LOOPBACK: bool;
+}
+
+// The address has to be written in the URL: resolving a name, even "localhost", could already leave the machine.
+fn is_loopback(tracker: &Url) -> bool {
+    tracker
+        .host_str()
+        .and_then(|host| host.parse::<Ipv4Addr>().ok())
+        .is_some_and(|ip| ip.is_loopback())
+}
+
+// A redirect or the proxy of the system would take the request out of the machine.
+fn loopback_http_client() -> Option<reqwest::Client> {
+    reqwest::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .inspect_err(|e| warn!("error building the loopback HTTP client: {e:#}"))
+        .ok()
+}
 
 const HTTP_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_HTTP_RESPONSE_BYTES: usize = 1 << 20;
@@ -187,8 +215,20 @@ impl TrackerComms {
         reqwest_client: reqwest::Client,
         udp_client: UdpTrackerClient,
     ) -> Option<BoxStream<'static, SocketAddr>> {
+        let only_loopback = udp_client.only_loopback();
+        let reqwest_client = match only_loopback {
+            true => loopback_http_client()?,
+            false => reqwest_client,
+        };
         let trackers = trackers
             .into_iter()
+            .filter(|t| {
+                let allowed = !only_loopback || is_loopback(t);
+                if !allowed {
+                    warn!(host = ?t.host_str(), "only loopback: tracker not called");
+                }
+                allowed
+            })
             .filter_map(|t| match t.scheme() {
                 "http" | "https" => Some(SupportedTracker::Http(t)),
                 "udp" => Some(SupportedTracker::Udp(t)),
@@ -217,6 +257,7 @@ impl TrackerComms {
                 tx,
                 announce_port,
                 reqwest_client,
+                only_loopback,
                 key: rand::random(),
             });
             let mut futures = FuturesUnordered::new();
@@ -247,6 +288,7 @@ impl TrackerComms {
         quota: &Mutex<Quota>,
         peers: impl Iterator<Item = SocketAddr>,
     ) -> anyhow::Result<()> {
+        let peers = peers.filter(|peer| !self.only_loopback || peer.ip().is_loopback());
         for peer in peers {
             let admitted = quota
                 .lock()

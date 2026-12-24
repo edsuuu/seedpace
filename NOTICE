@@ -7,8 +7,9 @@ Licenciado sob a Apache License, Version 2.0 (arquivo LICENSE).
 
 Este produto inclui uma cópia alterada de librqbit-tracker-comms 9.1.0 (Apache-2.0), do projeto rqbit
 (https://github.com/ikatson/rqbit). A alteração põe limites no que se aceita de um tracker, a começar pelo
-tamanho e pelo tempo da resposta HTTP. Só o arquivo src/tracker_comms.rs mudou, e o cabeçalho dele avisa. O que
-mudou está em terceiros/librqbit-tracker-comms/ALTERACOES.md.
+tamanho e pelo tempo da resposta HTTP, e acrescenta um modo que só fala com a própria máquina. Mudaram os
+arquivos src/tracker_comms.rs e src/tracker_comms_udp.rs, com aviso no cabeçalho, e o Cargo.toml. O que mudou
+está em terceiros/librqbit-tracker-comms/ALTERACOES.md.
 
 == Componentes de terceiros ==
 

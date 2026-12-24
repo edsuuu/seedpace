@@ -23,6 +23,7 @@ use sha2::{Digest, Sha256};
 pub const PORTA_TRACKER: u16 = 4250;
 pub const PORTA_SEMEADOR: u16 = 4251;
 pub const PORTA_CLIENTE: u16 = 4252;
+pub const PORTA_FORA: u16 = 4255;
 pub const PORTA_HOSTIL: u16 = 4259;
 pub const PRAZO: Duration = Duration::from_secs(60);
 
@@ -118,7 +119,8 @@ fn atender(escuta: &TcpListener, parar: &AtomicBool) {
 
 /// Tracker em 4259 que ataca quem pergunta: `/gigante` manda 256 MiB, `/lixo` manda 1 MiB de listas sem fim,
 /// `/enxame` manda a cada pedido 170 mil endereços que ninguém viu, `/pressa` pede para ser chamado de novo
-/// já, e o resto pinga bytes sem nunca terminar.
+/// já, `/desvio` manda procurar o tracker em `[::1]`, `/vizinho` entrega um par desta máquina e um de fora,
+/// e o resto pinga bytes sem nunca terminar.
 /// Só existe com o [`Tracker`] no ar, que é a trava das portas.
 pub struct TrackerHostil {
     parar: Arc<AtomicBool>,
@@ -211,10 +213,24 @@ fn atacar(
     }
     let comeco = Instant::now();
     let gigante = pedido.starts_with(b"GET /gigante");
+    if pedido.starts_with(b"GET /desvio") {
+        let desvio = format!(
+            "HTTP/1.1 302 Found\r\nLocation: http://[::1]:{PORTA_FORA}/desvio\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        );
+        conexao.write_all(desvio.as_bytes()).ok();
+        return Ataque {
+            gigante,
+            enviados: 0,
+            durou: comeco.elapsed(),
+        };
+    }
     let inteiro = if pedido.starts_with(b"GET /lixo") {
         Some(vec![b'l'; (1 << 20) - 1])
     } else if pedido.starts_with(b"GET /pressa") {
         Some(b"d8:intervali0e5:peers0:e".to_vec())
+    } else if pedido.starts_with(b"GET /vizinho") {
+        // 192.0.2.0/24 é reservada para documentação: não é de ninguém.
+        Some(b"d8:intervali1e5:peers12:\xc0\x00\x02\x01\x00\x09\x7f\x00\x00\x01\x00\x09e".to_vec())
     } else if pedido.starts_with(b"GET /enxame") {
         Some(enxame(vez.fetch_add(1, Ordering::Relaxed)))
     } else {

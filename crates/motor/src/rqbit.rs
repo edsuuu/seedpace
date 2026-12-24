@@ -22,6 +22,7 @@ use librqbit::{
     SessionPersistenceConfig, TorrentMetaV1Info, TorrentStatsState, dht::DhtPersistenceConfig,
     limits::LimitsConfig, spawn_utils::BlockingSpawner,
 };
+use librqbit_tracker_comms::ONLY_LOOPBACK;
 
 const BYTES_POR_HASH: usize = 20;
 /// A librqbit tenta cada par uma vez só por busca. Recomeçar é o que acha quem estava fora do ar.
@@ -396,12 +397,28 @@ fn cota(limite: Option<u32>) -> Option<NonZeroU32> {
     NonZeroU32::new(limite?.max(MENOR_LIMITE))
 }
 
+/// Grava a lista de pares permitidos com a rede em 127.0.0.1 e devolve o endereço dela, que é como a
+/// librqbit a recebe. Um par daqui pode apresentar outros de fora (PEX), e só essa lista os barra.
+fn so_pares_daqui(pasta: &Path) -> Result<String, Erro> {
+    let lista = pasta.join("so-local.txt");
+    let falha = |motivo: String| Erro::Disco(format!("{}: {motivo}", lista.display()));
+    std::fs::create_dir_all(pasta).map_err(|erro| falha(erro.to_string()))?;
+    std::fs::write(&lista, "local:127.0.0.0-127.255.255.255\n")
+        .map_err(|erro| falha(erro.to_string()))?;
+    let inteiro = std::path::absolute(&lista).map_err(|erro| falha(erro.to_string()))?;
+    url::Url::from_file_path(inteiro)
+        .map(String::from)
+        .map_err(|()| falha("o caminho não vira endereço".to_owned()))
+}
+
 pub struct Sessao(Arc<Session>);
 
 impl Sessao {
     pub async fn abrir(estado: &Path, config: &Config) -> Result<Self, Erro> {
         let rede = config.rede;
         let estado = pasta_da_librqbit(estado);
+        let so_local = rede.escuta.is_loopback();
+        let permitidos = so_local.then(|| so_pares_daqui(&estado)).transpose()?;
         let dht = rede.dht.then(|| DhtSessionConfig {
             persistence: Some(DhtPersistenceConfig {
                 config_filename: Some(estado.join("dht.json")),
@@ -413,6 +430,7 @@ impl Sessao {
             dht,
             disable_local_service_discovery: !rede.lsd,
             ipv4_only: rede.escuta.is_ipv4(),
+            allowlist_url: permitidos,
             fastresume: true,
             persistence: Some(SessionPersistenceConfig::Json {
                 folder: Some(estado),
@@ -436,7 +454,9 @@ impl Sessao {
         if let Err(erro) = librqbit::try_increase_nofile_limit() {
             tracing::warn!("o limite de arquivos abertos não subiu: {erro:#}");
         }
-        let sessao = Session::new_with_opts(config.pasta_padrao.clone(), opcoes)
+        let abrir = Session::new_with_opts(config.pasta_padrao.clone(), opcoes);
+        let sessao = ONLY_LOOPBACK
+            .scope(so_local, abrir)
             .await
             .map_err(do_motor)?;
         Ok(Self(sessao))
@@ -617,8 +637,47 @@ fn do_motor(erro: impl std::fmt::Display) -> Erro {
 }
 
 #[cfg(test)]
+#[path = "../tests/apoio/mod.rs"]
+mod apoio;
+
+#[cfg(test)]
 mod tests {
     use super::*;
+    use correnteza_nucleo::Rede;
+    use futures::StreamExt;
+
+    #[test]
+    fn so_local_descarta_par_de_fora_venha_do_tracker_ou_de_outro_par() {
+        apoio::com_rede(|| async {
+            let _vizinho = apoio::TrackerHostil::iniciar();
+            let temporaria = apoio::pasta_temporaria();
+            let raiz = temporaria.path();
+            let origem = apoio::gerar_arquivos(raiz, "fotos-da-serra", 1000);
+            let trackers = vec![apoio::TrackerHostil::url("vizinho")];
+            let bytes = criar(&origem, trackers, None).await.unwrap();
+            let torrent = Torrent::ler(bytes, Regras::deste_sistema()).unwrap();
+            let config = Config::nova(raiz.into(), Rede::so_local(apoio::PORTA_CLIENTE));
+            let sessao = Sessao::abrir(&raiz.join("com espaço e #"), &config)
+                .await
+                .unwrap();
+            let punho = sessao.adicionar(&torrent, raiz, None).await.unwrap();
+
+            // Do tracker, antes de qualquer conexão: o magnet conecta sem olhar a lista de permitidos.
+            let mut pares = sessao
+                .0
+                .make_peer_rx_managed_torrent(&punho.0, false)
+                .unwrap();
+            assert_eq!(pares.next().await.unwrap().to_string(), "127.0.0.1:9");
+
+            // De outro par (PEX): quem barra é a lista de permitidos da sessão.
+            let permitidos = sessao.0.allowlist.as_ref().unwrap();
+            assert!(permitidos.has("127.0.0.1".parse().unwrap()));
+            for fora in ["192.0.2.1", "128.0.0.0", "::1", "2001:db8::1"] {
+                assert!(!permitidos.has(fora.parse().unwrap()), "{fora}");
+            }
+            sessao.fechar().await;
+        });
+    }
 
     fn texto(valor: &str) -> String {
         format!("{}:{valor}", valor.len())

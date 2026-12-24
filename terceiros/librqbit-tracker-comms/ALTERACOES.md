@@ -2,7 +2,7 @@
 
 Origem: `librqbit-tracker-comms` 9.1.0, publicada no crates.io, do repositório <https://github.com/ikatson/rqbit>. Licença Apache-2.0, em `LICENSE`.
 
-Só `src/tracker_comms.rs` mudou. O resto é igual ao publicado.
+Mudaram `src/tracker_comms.rs`, `src/tracker_comms_udp.rs` e a feature `rt` do tokio em `Cargo.toml`. O resto é igual ao publicado.
 
 ## O que mudou
 
@@ -10,6 +10,7 @@ Só `src/tracker_comms.rs` mudou. O resto é igual ao publicado.
 - Cada pedido tem prazo de 30 segundos, da conexão até o último byte.
 - O tracker HTTP não é chamado de novo em menos de 1 segundo (o original já fazia o mesmo no UDP, com 5).
 - Cada tracker, HTTP ou UDP, entrega no máximo 1.000 endereços distintos a cada 10 minutos. Endereço repetido dentro da janela é descartado sem gastar cota: a sessão já o conhece.
+- Uma sessão aberta dentro de `ONLY_LOOPBACK.scope(true, ..)` só chama tracker com endereço `127.0.0.0/8` escrito na URL, sem proxy nem redirecionamento, e só entrega pares dessa faixa. O soquete do tracker UDP escuta em `127.0.0.1`. É o que `--so-local` usa.
 
 Depois da falha, a espera e a nova tentativa são as do código original. Os outros trackers do torrent não são afetados.
 
@@ -23,11 +24,13 @@ Medido no mesmo dia com um tracker que responde `interval 0`: 4.270 pedidos em 5
 
 A janela reabre porque a sessão descarta o par cujo recuo se esgotou e conta com o tracker para trazê-lo de volta. A cota é por tracker: um `.torrent` com centenas de trackers hostis ainda soma. PEX e DHT são outros caminhos de endereços e não passam por aqui.
 
-Os testes são `tracker_hostil_e_cortado_e_o_torrent_conclui_pelo_bom`, em `crates/motor/tests/regime.rs`, e os dois de `crates/cli/tests/hostil.rs`. A reabertura da janela de 10 minutos não tem teste.
+O modo só loopback existe porque a librqbit só deixa desligar todos os trackers ou nenhum, e porque ela conecta nos pares de um magnet sem olhar a própria lista de permitidos. Sem ele, um `.torrent` aberto com `--so-local` anunciava o endereço da pessoa ao tracker público. Os testes são `tracker_fora_de_127_0_0_1_nao_e_chamado`, em `crates/motor/tests/so_local.rs`, e `so_local_descarta_par_de_fora_venha_do_tracker_ou_de_outro_par`, em `crates/motor/src/rqbit.rs`.
+
+Os testes da cota e do teto são `tracker_hostil_e_cortado_e_o_torrent_conclui_pelo_bom`, em `crates/motor/tests/regime.rs`, e os dois de `crates/cli/tests/hostil.rs`. A reabertura da janela de 10 minutos não tem teste.
 
 ## Para o `NOTICE`
 
-> Este produto inclui uma cópia alterada de librqbit-tracker-comms 9.1.0 (Apache-2.0), do projeto rqbit. A alteração limita o tamanho e o tempo da resposta do tracker HTTP e quantos endereços cada tracker entrega. Detalhes em `terceiros/librqbit-tracker-comms/ALTERACOES.md`.
+> Este produto inclui uma cópia alterada de librqbit-tracker-comms 9.1.0 (Apache-2.0), do projeto rqbit. A alteração limita o tamanho e o tempo da resposta do tracker HTTP e quantos endereços cada tracker entrega, e acrescenta um modo que só fala com esta máquina. Detalhes em `terceiros/librqbit-tracker-comms/ALTERACOES.md`.
 
 ## Ao subir a versão da librqbit
 
@@ -36,14 +39,25 @@ Copie de novo o código publicado na versão nova e aplique o diff abaixo. Quand
 ## Diff
 
 ```diff
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -86,6 +86,7 @@
+ 
+ [dependencies.tokio]
+ version = "1"
++features = ["rt"]
+ 
+ [dependencies.tokio-util]
+ version = "0.7"
 --- a/src/tracker_comms.rs
 +++ b/src/tracker_comms.rs
-@@ -1,9 +1,16 @@
+@@ -1,9 +1,17 @@
 +// Changed by the Correnteza project from librqbit-tracker-comms 9.1.0: the HTTP tracker response has a size cap,
-+// each request has a deadline, the
-+// announce interval has a floor and each tracker has a quota of peer addresses. See ALTERACOES.md.
++// each request has a deadline, the announce interval has a floor, each tracker has a quota of peer addresses and
++// a session can be kept inside this machine (ONLY_LOOPBACK). See ALTERACOES.md.
 +
  use std::collections::HashSet;
++use std::net::Ipv4Addr;
  use std::net::SocketAddr;
  use std::net::SocketAddrV4;
  use std::net::SocketAddrV6;
@@ -55,10 +69,51 @@ Copie de novo o código publicado na versão nova e aplique o diff abaixo. Quand
  
  use anyhow::Context;
  use anyhow::bail;
-@@ -82,6 +89,36 @@
+@@ -19,6 +27,7 @@
+ use tracing::debug_span;
+ use tracing::trace;
+ use tracing::trace_span;
++use tracing::warn;
+ use url::Url;
+ 
+ use crate::tracker_comms_http;
+@@ -35,6 +44,7 @@
+     // This MUST be set as trackers don't work with 0 port.
+     announce_port: u16,
+     reqwest_client: reqwest::Client,
++    only_loopback: bool,
+     key: u32,
+ }
+ 
+@@ -82,6 +92,61 @@
  
  type Sender = tokio::sync::mpsc::Sender<SocketAddr>;
  
++tokio::task_local! {
++    /// Open the session inside `ONLY_LOOPBACK.scope(true, ..)` and it only calls trackers whose URL has a
++    /// 127.0.0.0/8 address, and only takes peers in that range. Read once, by `UdpTrackerClient::new`:
++    /// the session has no option for it, and each session keeps its own client.
++    pub static ONLY_LOOPBACK: bool;
++}
++
++// The address has to be written in the URL: resolving a name, even "localhost", could already leave the machine.
++fn is_loopback(tracker: &Url) -> bool {
++    tracker
++        .host_str()
++        .and_then(|host| host.parse::<Ipv4Addr>().ok())
++        .is_some_and(|ip| ip.is_loopback())
++}
++
++// A redirect or the proxy of the system would take the request out of the machine.
++fn loopback_http_client() -> Option<reqwest::Client> {
++    reqwest::Client::builder()
++        .no_proxy()
++        .redirect(reqwest::redirect::Policy::none())
++        .build()
++        .inspect_err(|e| warn!("error building the loopback HTTP client: {e:#}"))
++        .ok()
++}
++
 +const HTTP_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 +const MAX_HTTP_RESPONSE_BYTES: usize = 1 << 20;
 +const MAX_PEERS_PER_WINDOW: usize = 1_000;
@@ -92,7 +147,36 @@ Copie de novo o código publicado na versão nova e aplique o diff abaixo. Quand
  enum SupportedTracker {
      Udp(Url),
      Http(Url),
-@@ -205,6 +242,23 @@
+@@ -150,8 +215,20 @@
+         reqwest_client: reqwest::Client,
+         udp_client: UdpTrackerClient,
+     ) -> Option<BoxStream<'static, SocketAddr>> {
++        let only_loopback = udp_client.only_loopback();
++        let reqwest_client = match only_loopback {
++            true => loopback_http_client()?,
++            false => reqwest_client,
++        };
+         let trackers = trackers
+             .into_iter()
++            .filter(|t| {
++                let allowed = !only_loopback || is_loopback(t);
++                if !allowed {
++                    warn!(host = ?t.host_str(), "only loopback: tracker not called");
++                }
++                allowed
++            })
+             .filter_map(|t| match t.scheme() {
+                 "http" | "https" => Some(SupportedTracker::Http(t)),
+                 "udp" => Some(SupportedTracker::Udp(t)),
+@@ -180,6 +257,7 @@
+                 tx,
+                 announce_port,
+                 reqwest_client,
++                only_loopback,
+                 key: rand::random(),
+             });
+             let mut futures = FuturesUnordered::new();
+@@ -205,6 +283,24 @@
          Some(s.boxed())
      }
  
@@ -101,6 +185,7 @@ Copie de novo o código publicado na versão nova e aplique o diff abaixo. Quand
 +        quota: &Mutex<Quota>,
 +        peers: impl Iterator<Item = SocketAddr>,
 +    ) -> anyhow::Result<()> {
++        let peers = peers.filter(|peer| !self.only_loopback || peer.ip().is_loopback());
 +        for peer in peers {
 +            let admitted = quota
 +                .lock()
@@ -116,7 +201,7 @@ Copie de novo o código publicado na versão nova e aplique o diff abaixo. Quand
      fn add_tracker(
          &self,
          url: SupportedTracker,
-@@ -238,9 +292,10 @@
+@@ -238,9 +334,10 @@
      async fn task_single_tracker_monitor_http(&self, tracker_url: Url) -> anyhow::Result<()> {
          trace!(url=%tracker_url, "starting monitor");
          let mut event = Some(tracker_comms_http::TrackerRequestEvent::Started);
@@ -128,7 +213,7 @@ Copie de novo o código publicado na versão nova e aplique o diff abaixo. Quand
                  .retry(
                      ExponentialBuilder::new()
                          .without_max_times()
-@@ -264,6 +319,7 @@
+@@ -264,6 +361,7 @@
          &self,
          tracker_url: &Url,
          event: Option<tracker_comms_http::TrackerRequestEvent>,
@@ -136,7 +221,7 @@ Copie de novo o código publicado na versão nova e aplique o diff abaixo. Quand
      ) -> anyhow::Result<Duration> {
          let stats = self.stats.get();
          let request = tracker_comms_http::TrackerRequest {
-@@ -290,11 +346,23 @@
+@@ -290,11 +388,23 @@
          }
          url.set_query(Some(&queries));
  
@@ -162,7 +247,7 @@ Copie de novo o código publicado na versão nova e aplique o diff abaixo. Quand
          if let Ok((error, _)) =
              bencode::from_bytes_with_rest::<tracker_comms_http::TrackerError>(&bytes)
          {
-@@ -310,11 +378,10 @@
+@@ -310,11 +420,10 @@
              })?
              .0;
  
@@ -177,7 +262,7 @@ Copie de novo o código publicado na versão nova e aplique o diff abaixo. Quand
          ))
      }
  
-@@ -331,6 +398,7 @@
+@@ -331,6 +440,7 @@
              url.port().context("missing port")?,
          );
  
@@ -185,7 +270,7 @@ Copie de novo o código publicado na versão nova e aplique o diff abaixo. Quand
          let mut sleep_interval: Option<Duration> = None;
          let mut prev_addrs: Option<UdpTrackerResolveResult> = None;
          loop {
-@@ -361,7 +429,7 @@
+@@ -361,7 +471,7 @@
              match addrs {
                  UdpTrackerResolveResult::One(addr) => {
                      match self
@@ -194,7 +279,7 @@ Copie de novo o código publicado na versão nova e aplique o diff abaixo. Quand
                          .instrument(trace_span!("udp request", ?addr))
                          .await
                      {
-@@ -373,9 +441,9 @@
+@@ -373,9 +483,9 @@
                  }
                  UdpTrackerResolveResult::Two(v4, v6) => {
                      let (r4, r6) = tokio::join!(
@@ -206,7 +291,7 @@ Copie de novo o código publicado na versão nova e aplique o diff abaixo. Quand
                              .instrument(trace_span!("udp request", addr=?v6))
                      );
                      sleep_interval = Some(
-@@ -393,6 +461,7 @@
+@@ -393,6 +503,7 @@
          &self,
          addr: SocketAddr,
          client: &UdpTrackerClient,
@@ -214,7 +299,7 @@ Copie de novo o código publicado na versão nova e aplique o diff abaixo. Quand
      ) -> anyhow::Result<Duration> {
          use tracker_comms_udp::*;
  
-@@ -422,9 +491,7 @@
+@@ -422,9 +533,7 @@
          match client.announce(addr, request).await {
              Ok(response) => {
                  trace!(len = response.addrs.len(), "received announce response");
@@ -225,4 +310,53 @@ Copie de novo o código publicado na versão nova e aplique o diff abaixo. Quand
                  let sleep = response.interval.max(5);
                  let sleep = Duration::from_secs(sleep as u64);
                  Ok(sleep)
+--- a/src/tracker_comms_udp.rs
++++ b/src/tracker_comms_udp.rs
+@@ -1,3 +1,5 @@
++// Changed by the Correnteza project from librqbit-tracker-comms 9.1.0: see ONLY_LOOPBACK and ALTERACOES.md.
++
+ use std::{
+     collections::{HashMap, hash_map::Entry},
+     ffi::CStr,
+@@ -250,6 +252,7 @@
+ #[derive(Clone)]
+ pub struct UdpTrackerClient {
+     state: Arc<ClientShared>,
++    only_loopback: bool,
+ }
+ 
+ struct TransactionIdGuard<'a> {
+@@ -269,7 +272,12 @@
+         cancel_token: CancellationToken,
+         bind_device: Option<&BindDevice>,
+     ) -> anyhow::Result<Self> {
+-        let addr = SocketAddr::new(IpAddr::V6(Ipv6Addr::UNSPECIFIED), 0);
++        let only_loopback = crate::ONLY_LOOPBACK.try_get().unwrap_or(false);
++        let ip = match only_loopback {
++            true => IpAddr::V4(Ipv4Addr::LOCALHOST),
++            false => IpAddr::V6(Ipv6Addr::UNSPECIFIED),
++        };
++        let addr = SocketAddr::new(ip, 0);
+         let sock = UdpSocket::bind_udp(
+             addr,
+             librqbit_dualstack_sockets::BindOpts {
+@@ -284,6 +292,7 @@
+                 sock,
+                 locked: RwLock::new(Default::default()),
+             }),
++            only_loopback,
+         };
+ 
+         spawn_with_cancel(debug_span!("udp_tracker"), "udp_tracker", cancel_token, {
+@@ -294,6 +303,10 @@
+         Ok(client)
+     }
+ 
++    pub(crate) fn only_loopback(&self) -> bool {
++        self.only_loopback
++    }
++
+     async fn run(self) -> anyhow::Result<()> {
+         let mut buf = [0u8; 16384];
+         loop {
 ```

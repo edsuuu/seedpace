@@ -1,3 +1,5 @@
+// Changed by the Correnteza project from librqbit-tracker-comms 9.1.0: see ONLY_LOOPBACK and ALTERACOES.md.
+
 use std::{
     collections::{HashMap, hash_map::Entry},
     ffi::CStr,
@@ -250,6 +252,7 @@ struct ClientShared {
 #[derive(Clone)]
 pub struct UdpTrackerClient {
     state: Arc<ClientShared>,
+    only_loopback: bool,
 }
 
 struct TransactionIdGuard<'a> {
@@ -269,7 +272,12 @@ impl UdpTrackerClient {
         cancel_token: CancellationToken,
         bind_device: Option<&BindDevice>,
     ) -> anyhow::Result<Self> {
-        let addr = SocketAddr::new(IpAddr::V6(Ipv6Addr::UNSPECIFIED), 0);
+        let only_loopback = crate::ONLY_LOOPBACK.try_get().unwrap_or(false);
+        let ip = match only_loopback {
+            true => IpAddr::V4(Ipv4Addr::LOCALHOST),
+            false => IpAddr::V6(Ipv6Addr::UNSPECIFIED),
+        };
+        let addr = SocketAddr::new(ip, 0);
         let sock = UdpSocket::bind_udp(
             addr,
             librqbit_dualstack_sockets::BindOpts {
@@ -284,6 +292,7 @@ impl UdpTrackerClient {
                 sock,
                 locked: RwLock::new(Default::default()),
             }),
+            only_loopback,
         };
 
         spawn_with_cancel(debug_span!("udp_tracker"), "udp_tracker", cancel_token, {
@@ -292,6 +301,10 @@ impl UdpTrackerClient {
         });
 
         Ok(client)
+    }
+
+    pub(crate) fn only_loopback(&self) -> bool {
+        self.only_loopback
     }
 
     async fn run(self) -> anyhow::Result<()> {
