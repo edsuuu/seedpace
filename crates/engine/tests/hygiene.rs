@@ -20,15 +20,15 @@ fn violations(code: &str) -> Vec<String> {
     // Sem espaços, a quebra de linha do rustfmt não esconde nada.
     let joined: String = code.chars().filter(|c| !c.is_whitespace()).collect();
     let forbidden = [
-        "Rede::publica",
-        "Rede{",
+        "Network::public",
+        "Network{",
         "dht:true",
         "lsd:true",
         "upnp:true",
         ".dht=",
         ".lsd=",
         ".upnp=",
-        ".escuta=",
+        ".listen=",
     ];
     let mut found: Vec<String> = forbidden
         .iter()
@@ -36,10 +36,10 @@ fn violations(code: &str) -> Vec<String> {
         .map(|forbidden| (*forbidden).to_owned())
         .collect();
     // `open` sem rede usa a guardada, que no primeiro uso é a pública.
-    for call in joined.split("Motor::abrir(").skip(1) {
+    for call in joined.split("Engine::open(").skip(1) {
         let arguments = call.split(".await").next().unwrap_or(call);
         if arguments.split([',', ')']).any(|a| a == "None") {
-            found.push("Motor::abrir(.., None)".to_owned());
+            found.push("Engine::open(.., None)".to_owned());
         }
     }
     if joined.contains("CARGO_BIN_EXE_seedpace") && !joined.contains("\"--local-only\"") {
@@ -116,15 +116,15 @@ fn todo_script_abre_o_seedpace_so_local() {
 #[test]
 fn a_varredura_pega_cada_jeito_de_sair_para_a_rede() {
     for bad in [
-        "Motor::abrir(&estado, None).await",
-        "Motor::abrir(\n    &estado,\n    None,\n)\n.await",
-        "Some(Rede::publica(0))",
-        "Rede { dht: true, ..r }",
-        "config.rede.upnp = true;",
+        "Engine::open(&state, None).await",
+        "Engine::open(\n    &state,\n    None,\n)\n.await",
+        "Some(Network::public(0))",
+        "Network { dht: true, ..r }",
+        "config.network.upnp = true;",
         "env!(\"CARGO_BIN_EXE_seedpace\")",
     ] {
         assert!(!violations(bad).is_empty(), "{bad}");
     }
-    let good = "Motor::abrir(&estado, Some(Rede::so_local(4252))).await; let a = None;";
+    let good = "Engine::open(&state, Some(Network::local_only(4252))).await; let a = None;";
     assert_eq!(violations(good), Vec::<String>::new());
 }

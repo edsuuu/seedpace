@@ -520,7 +520,7 @@ fn failure_of<'a>(mut torrents: impl Iterator<Item = &'a Summary>) -> Result<(),
     }
 }
 
-fn requests<'a>(
+fn requested<'a>(
     snapshot: &'a Snapshot,
     ids: Option<&'a [Id]>,
 ) -> impl Iterator<Item = &'a Summary> {
