@@ -11,7 +11,7 @@ cargo test --workspace --locked
 python3 scripts/licencas.py --confere
 ```
 
-Quem muda a tela regrava as imagens com `UPDATE_SNAPSHOTS=1 cargo test -p correnteza-tela --test imagens` (só no macOS) e olha cada uma. Quem muda a página roda `scripts/site-prints.sh` (Chrome e Node 22 ou mais novo).
+Quem muda a tela regrava as imagens com `UPDATE_SNAPSHOTS=1 cargo test -p correnteza-tela --test imagens` (só no macOS) e olha cada uma. Quem muda a página roda `scripts/site-prints.sh` (Chrome e Node 22 ou mais novo) e o teste nos três navegadores: `cd qa && npm ci && npx playwright install && npx playwright test`.
 
 ## Regras
 

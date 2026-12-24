@@ -1,0 +1,8 @@
+{
+  "name": "correnteza-qa",
+  "private": true,
+  "description": "Teste da página de site/ no Playwright.",
+  "type": "module",
+  "scripts": { "test": "playwright test" },
+  "devDependencies": { "@playwright/test": "1.66.1" }
+}

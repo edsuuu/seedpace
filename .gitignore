@@ -1,2 +1,5 @@
 /target/
 .DS_Store
+/qa/node_modules/
+/qa/resultados/
+/qa/.firefox/
