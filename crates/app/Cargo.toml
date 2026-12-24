@@ -1,6 +1,6 @@
 [package]
-name = "correnteza-app"
-description = "Janela do Correnteza."
+name = "seedpace-app"
+description = "Janela do Seedpace."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,9 +9,9 @@ publish.workspace = true
 
 [dependencies]
 clap.workspace = true
-correnteza-motor.workspace = true
-correnteza-nucleo.workspace = true
-correnteza-tela.workspace = true
+seedpace-core.workspace = true
+seedpace-engine.workspace = true
+seedpace-ui.workspace = true
 eframe.workspace = true
 image.workspace = true
 rfd.workspace = true

@@ -11,17 +11,17 @@ Requires [Rust](https://rustup.rs) 1.97.1 or newer.
 ```sh
 git clone https://github.com/edsuuu/correnteza
 cd correnteza
-cargo build --release --locked   # target/release/correnteza-app (window) and correnteza (CLI)
+cargo build --release --locked   # target/release/seedpace-app (window) and seedpace (CLI)
 ```
 
 ## Try it offline
 
 ```sh
-cargo run --release --locked -p correnteza-motor --example demo    # local tracker and seeder, leave it running
+cargo run --release --locked -p seedpace-engine --example demo    # local tracker and seeder, leave it running
 
 # in another terminal
 mkdir -p target/demo/baixado
-./target/release/correnteza --estado target/demo/cli --so-local 4252 \
+./target/release/seedpace --estado target/demo/cli --so-local 4252 \
     baixar target/demo/fotos-da-serra.torrent --pasta target/demo/baixado --sair-ao-concluir
 ```
 

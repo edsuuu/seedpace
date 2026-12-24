@@ -24,7 +24,7 @@ cd correnteza
 cargo build --release --locked
 ```
 
-Saem dois programas em `target/release`: `correnteza-app` (janela) e `correnteza` (linha de comando).
+Saem dois programas em `target/release`: `seedpace-app` (janela) e `seedpace` (linha de comando).
 
 ## Experimentar sem sair do computador
 
@@ -33,14 +33,14 @@ O exemplo abre um tracker e um semeador em `127.0.0.1`, nas portas 4250 e 4251, 
 Em um terminal, deixe o semeador rodando:
 
 ```sh
-cargo run --release --locked -p correnteza-motor --example demo
+cargo run --release --locked -p seedpace-engine --example demo
 ```
 
 Ele imprime o caminho do `.torrent` e o magnet de cada um dos três exemplos. Em outro terminal, na mesma pasta, pela linha de comando:
 
 ```sh
 mkdir -p target/demo/baixado
-./target/release/correnteza --estado target/demo/cli --so-local 4252 \
+./target/release/seedpace --estado target/demo/cli --so-local 4252 \
     baixar target/demo/fotos-da-serra.torrent --pasta target/demo/baixado --sair-ao-concluir
 ```
 
@@ -49,7 +49,7 @@ Para o magnet, troque o caminho do `.torrent` pelo magnet impresso, entre aspas.
 Pela janela:
 
 ```sh
-./target/release/correnteza-app --estado target/demo/janela --so-local 4252 \
+./target/release/seedpace-app --estado target/demo/janela --so-local 4252 \
     target/demo/distribuicao-exemplo.iso.torrent
 ```
 
@@ -75,9 +75,9 @@ No macOS use Cmd; no Windows e no Linux, Ctrl.
 ## Linha de comando
 
 ```sh
-./target/release/correnteza baixar arquivo.torrent
-./target/release/correnteza lista
-./target/release/correnteza limite --descida 2M
+./target/release/seedpace baixar arquivo.torrent
+./target/release/seedpace lista
+./target/release/seedpace limite --descida 2M
 ```
 
 Todos os comandos, opções e códigos de saída estão em [docs/cli.md](docs/cli.md).

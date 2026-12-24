@@ -8,9 +8,9 @@ mod prova;
 use std::{path::PathBuf, process::ExitCode};
 
 use clap::Parser;
-use correnteza_motor::{Motor, pasta_estado_padrao};
-use correnteza_nucleo::{Erro, Rede};
 use eframe::egui::ViewportBuilder;
+use seedpace_core::{Erro, Rede};
+use seedpace_engine::{Motor, pasta_estado_padrao};
 
 use crate::{
     janela::Janela,
@@ -20,7 +20,7 @@ use crate::{
 
 /// Janela do Correnteza.
 #[derive(Parser)]
-#[command(name = "correnteza-app", version)]
+#[command(name = "seedpace-app", version)]
 struct Opcoes {
     /// Arquivos .torrent ou magnets para adicionar ao abrir
     #[arg(value_name = "TORRENT")]
@@ -49,7 +49,7 @@ fn main() -> ExitCode {
     let Err(erro) = rodar(Opcoes::parse()) else {
         return ExitCode::SUCCESS;
     };
-    eprintln!("correnteza-app: {erro}");
+    eprintln!("seedpace-app: {erro}");
     match erro {
         Erro::EstadoEmUso => ExitCode::from(3),
         _ => ExitCode::FAILURE,

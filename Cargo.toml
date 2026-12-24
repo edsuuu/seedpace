@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
-exclude = ["terceiros"]
+exclude = ["third_party"]
 
 [workspace.package]
 version = "0.1.0"
@@ -11,9 +11,9 @@ license = "Apache-2.0"
 publish = false
 
 [workspace.dependencies]
-correnteza-nucleo = { path = "crates/nucleo" }
-correnteza-motor = { path = "crates/motor" }
-correnteza-tela = { path = "crates/tela" }
+seedpace-core = { path = "crates/core" }
+seedpace-engine = { path = "crates/engine" }
+seedpace-ui = { path = "crates/ui" }
 
 librqbit = { version = "=9.1.0", default-features = false, features = ["rust-tls"] }
 librqbit-tracker-comms = "=9.1.0"
@@ -45,4 +45,4 @@ unwrap_used = "warn"
 expect_used = "warn"
 
 [patch.crates-io]
-librqbit-tracker-comms = { path = "terceiros/librqbit-tracker-comms" }
+librqbit-tracker-comms = { path = "third_party/librqbit-tracker-comms" }

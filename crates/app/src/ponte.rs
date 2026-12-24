@@ -6,10 +6,10 @@ use std::{
     time::Duration,
 };
 
-use correnteza_motor::{Motor, id_do_magnet};
-use correnteza_nucleo::{Detalhe, Erro, Fonte, Id, Previa, Retrato};
-use correnteza_tela::{Entrada, JaExistiam, Pedido};
 use eframe::egui::Context;
+use seedpace_core::{Detalhe, Erro, Fonte, Id, Previa, Retrato};
+use seedpace_engine::{Motor, id_do_magnet};
+use seedpace_ui::{Entrada, JaExistiam, Pedido};
 use tokio::{
     runtime::Handle,
     sync::{mpsc as fila, watch},
@@ -377,7 +377,7 @@ pub fn fonte(texto: &str) -> Fonte {
 mod tests {
     use std::fs;
 
-    use correnteza_nucleo::{Adicao, Estado, Rede};
+    use seedpace_core::{Adicao, Estado, Rede};
     use tokio::runtime::Runtime;
 
     use super::*;
@@ -417,7 +417,7 @@ mod tests {
             std::env::temp_dir()
         };
         let temporaria = tempfile::Builder::new()
-            .prefix("correnteza-")
+            .prefix("seedpace-")
             .tempdir_in(base)?;
         let raiz = temporaria.path().canonicalize()?;
         let destino = raiz.join("destino");
@@ -436,7 +436,7 @@ mod tests {
         let torrent = raiz.join("fotos.torrent");
         fs::write(
             &torrent,
-            runtime.block_on(correnteza_motor::criar(&origem, vec![], None))?,
+            runtime.block_on(seedpace_engine::criar(&origem, vec![], None))?,
         )?;
         let estado = raiz.join("estado");
         let motor = runtime.block_on(Motor::abrir(&estado, Some(Rede::so_local(PORTA))))?;

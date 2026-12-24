@@ -5,11 +5,11 @@ set -eu
 
 cd "$(dirname "$0")/.."
 binarios="${CARGO_TARGET_DIR:-target}/debug"
-for binario in correnteza correnteza-app examples/demo; do
+for binario in seedpace seedpace-app examples/demo; do
     [ -x "$binarios/$binario" ] || { echo "falta $binarios/$binario: compile antes" >&2; exit 1; }
 done
 
-pasta=$(mktemp -d /private/tmp/correnteza-XXXXXX)
+pasta=$(mktemp -d /private/tmp/seedpace-XXXXXX)
 semeador=""
 alvo=""
 limpar() {
@@ -46,11 +46,11 @@ until [ -s "$pasta/demo.txt" ]; do
 done
 
 mkdir "$pasta/destino"
-com_prazo "$binarios/correnteza" --estado "$pasta/estado" --so-local 4252 \
+com_prazo "$binarios/seedpace" --estado "$pasta/estado" --so-local 4252 \
     baixar "$pasta/fotos-da-serra.torrent" --pasta "$pasta/destino" --sair-ao-concluir
 diff -r "$pasta/origem/fotos-da-serra" "$pasta/destino/fotos-da-serra"
 
 imagem="${1:-$pasta/janela.png}"
-com_prazo "$binarios/correnteza-app" --estado "$pasta/estado" --so-local 4252 --fumaca --print "$imagem"
+com_prazo "$binarios/seedpace-app" --estado "$pasta/estado" --so-local 4252 --fumaca --print "$imagem"
 [ -s "$imagem" ] || { echo "a imagem da janela saiu vazia" >&2; exit 1; }
 echo "fumaça: baixou, abriu a janela, desenhou 60 quadros e gravou $(wc -c < "$imagem" | tr -d ' ') bytes de imagem"

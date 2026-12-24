@@ -10,7 +10,7 @@ CHROME=${CHROME:-"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"}
 [ -x "$CHROME" ] || { echo "site: navegador não encontrado em $CHROME" >&2; exit 1; }
 export CHROME
 
-perfil=$(mktemp -d /private/tmp/correnteza-XXXXXX)
+perfil=$(mktemp -d /private/tmp/seedpace-XXXXXX)
 trap 'rm -rf "$perfil"' EXIT
 trap 'exit 1' INT TERM
 

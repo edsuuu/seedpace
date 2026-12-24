@@ -17,8 +17,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-use correnteza_nucleo::{Erro, Tema};
 use eframe::egui::{ColorImage, Context, Event, Key, Modifiers, RawInput, Vec2, ViewportCommand};
+use seedpace_core::{Erro, Tema};
 
 /// Entre um quadro e outro do filme.
 const PASSO_DO_FILME: Duration = Duration::from_millis(100);

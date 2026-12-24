@@ -11,11 +11,11 @@ cargo test --workspace --locked
 python3 scripts/licencas.py --confere
 ```
 
-Quem muda a tela regrava as imagens com `UPDATE_SNAPSHOTS=1 cargo test -p correnteza-tela --test imagens` (só no macOS) e olha cada uma. Quem muda a página roda `scripts/site-prints.sh` (Chrome e Node 22 ou mais novo) e o teste nos três navegadores: `cd qa && npm ci && npx playwright install && npx playwright test`.
+Quem muda a tela regrava as imagens com `UPDATE_SNAPSHOTS=1 cargo test -p seedpace-ui --test imagens` (só no macOS) e olha cada uma. Quem muda a página roda `scripts/site-prints.sh` (Chrome e Node 22 ou mais novo) e o teste nos três navegadores: `cd qa && npm ci && npx playwright install && npx playwright test`.
 
 ## Regras
 
-- O domínio (`crates/nucleo`) não faz rede, disco nem relógio. As camadas estão em [docs/arquitetura.md](docs/arquitetura.md).
+- O domínio (`crates/core`) não faz rede, disco nem relógio. As camadas estão em [docs/arquitetura.md](docs/arquitetura.md).
 - Teste usa só `127.0.0.1`, portas 4250 a 4259, com arquivos gerados na hora, DHT, LSD e UPnP desligados. Exemplo, print e vídeo só com nomes de conteúdo livre.
 - Teste que mexe em arquivo da pessoa confere o conteúdo por SHA-256, não só se existe.
 - Dependência nova só com motivo em `docs/decisoes.md`, versão travada com `=`, e `python3 scripts/licencas.py` rodado depois.

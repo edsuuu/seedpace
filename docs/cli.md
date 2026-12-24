@@ -1,9 +1,9 @@
 # Linha de comando
 
-`correnteza` usa o mesmo motor da janela e a mesma pasta de estado. Só um dos dois fica aberto por vez nessa pasta.
+`seedpace` usa o mesmo motor da janela e a mesma pasta de estado. Só um dos dois fica aberto por vez nessa pasta.
 
 ```sh
-cargo build --release --locked -p correnteza-cli   # gera target/release/correnteza
+cargo build --release --locked -p seedpace-cli   # gera target/release/seedpace
 ```
 
 ## Comandos

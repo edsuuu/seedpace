@@ -39,11 +39,11 @@ jobs:
           mkdir pacote
           ext=""
           if [ "$RUNNER_OS" = Windows ]; then ext=.exe; fi
-          cp "target/release/correnteza$ext" "target/release/correnteza-app$ext" LICENSE NOTICE licencas-terceiros.md pacote/
+          cp "target/release/seedpace$ext" "target/release/seedpace-app$ext" LICENSE NOTICE licencas-terceiros.md pacote/
           python scripts/licencas.py --textos pacote/textos-de-licencas.txt
       - uses: actions/upload-artifact@v7
         with:
-          name: correnteza-${{ runner.os }}-${{ runner.arch }}
+          name: seedpace-${{ runner.os }}-${{ runner.arch }}
           path: pacote
           if-no-files-found: error
 

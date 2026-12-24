@@ -9,18 +9,18 @@ use std::{
 };
 
 use clap::{Args, CommandFactory, Parser, Subcommand, error::ErrorKind::ArgumentConflict};
-use correnteza_motor::{Motor, pasta_estado_padrao, previa_do_arquivo, ultimo_retrato};
-use correnteza_nucleo::{
+use seedpace_core::{
     Adicao, Config, Erro, Estado, Fonte, Id, Previa, Rede, Resumo, Retrato, formato,
 };
+use seedpace_engine::{Motor, pasta_estado_padrao, previa_do_arquivo, ultimo_retrato};
 use serde_json::json;
 use tracing_subscriber::EnvFilter;
 
 /// Baixa e semeia torrents.
 #[derive(Parser)]
-#[command(name = "correnteza", version)]
+#[command(name = "seedpace", version)]
 struct Cli {
-    /// Pasta onde o Correnteza guarda a lista de torrents
+    /// Pasta onde o Seedpace guarda a lista de torrents
     #[arg(long, global = true, value_name = "PASTA")]
     estado: Option<PathBuf>,
     /// Usa só 127.0.0.1 nesta porta, sem DHT, LSD nem UPnP
@@ -41,7 +41,7 @@ enum Comando {
     Baixar(Baixar),
     /// Baixa e semeia o que está na lista, até Ctrl-C
     Rodar,
-    /// Mostra a lista como foi gravada pela última vez, mesmo com o Correnteza aberto
+    /// Mostra a lista como foi gravada pela última vez, mesmo com o Seedpace aberto
     Lista,
     /// Pausa um torrent
     Pausar { id: String },
@@ -134,8 +134,7 @@ fn escrever(linha: impl fmt::Display) {
 #[tokio::main]
 async fn main() -> ExitCode {
     // Desligado por padrão: o log da librqbit pode trazer a URL do tracker, que às vezes tem chave pessoal.
-    let filtro =
-        EnvFilter::try_from_env("CORRENTEZA_LOG").unwrap_or_else(|_| EnvFilter::new("off"));
+    let filtro = EnvFilter::try_from_env("SEEDPACE_LOG").unwrap_or_else(|_| EnvFilter::new("off"));
     tracing_subscriber::fmt()
         .with_env_filter(filtro)
         .with_writer(std::io::stderr)
@@ -144,7 +143,7 @@ async fn main() -> ExitCode {
     let Err(erro) = executar(&Cli::parse()).await else {
         return ExitCode::SUCCESS;
     };
-    writeln!(std::io::stderr(), "correnteza: {erro}").ok();
+    writeln!(std::io::stderr(), "seedpace: {erro}").ok();
     match erro {
         Erro::EstadoEmUso => ExitCode::from(3),
         _ => ExitCode::FAILURE,
@@ -286,7 +285,7 @@ async fn criar(opcoes: &Criar) -> Result<(), Erro> {
     if opcoes.saida.exists() {
         return Err(falha(ErrorKind::AlreadyExists.into()));
     }
-    let bytes = correnteza_motor::criar(&opcoes.caminho, opcoes.trackers.clone(), None).await?;
+    let bytes = seedpace_engine::criar(&opcoes.caminho, opcoes.trackers.clone(), None).await?;
     let mut arquivo = OpenOptions::new()
         .write(true)
         .create_new(true)

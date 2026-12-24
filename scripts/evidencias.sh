@@ -1,6 +1,6 @@
 #!/bin/sh
 # Sobe o semeador de exemplo, opera a janela por roteiro só em 127.0.0.1, grava as imagens da própria
-# janela em docs/evidencias/design e a saída de `correnteza --json baixar` em docs/evidencias/demo.jsonl.
+# janela em docs/evidencias/design e a saída de `seedpace --json baixar` em docs/evidencias/demo.jsonl.
 # Uso: scripts/evidencias.sh (no Mac compartilhado, dentro de `vez tela 1`).
 # A pessoa não aparece: a pasta dela nos processos é temporária, e nada é capturado da tela do sistema.
 set -eu
@@ -14,7 +14,7 @@ set -- cargo build --workspace --bins --examples --locked
 [ -f ../programa/bin/vez ] && set -- python3 ../programa/bin/vez pesado 3 "$@"
 CARGO_BUILD_JOBS=2 "$@"
 
-pasta=$(mktemp -d /private/tmp/correnteza-XXXXXX)
+pasta=$(mktemp -d /private/tmp/seedpace-XXXXXX)
 semeador=""
 alvo=""
 limpar() {
@@ -48,7 +48,7 @@ esperar() {
 cli() {
     casa=$1
     shift
-    HOME="$casa" "$binarios/correnteza" --estado "$casa/estado" --so-local 4252 "$@" &
+    HOME="$casa" "$binarios/seedpace" --estado "$casa/estado" --so-local 4252 "$@" &
     alvo=$!
     esperar 90
 }
@@ -58,7 +58,7 @@ cli_interrompido() {
     casa=$1
     segundos=$2
     shift 2
-    HOME="$casa" "$binarios/correnteza" --estado "$casa/estado" --so-local 4252 "$@" > "$pasta/cli.txt" &
+    HOME="$casa" "$binarios/seedpace" --estado "$casa/estado" --so-local 4252 "$@" > "$pasta/cli.txt" &
     alvo=$!
     sleep "$segundos"
     kill -INT "$alvo" 2>/dev/null || true
@@ -70,7 +70,7 @@ janela() {
     casa=$1
     roteiro=$2
     shift 2
-    HOME="$casa" "$binarios/correnteza-app" --estado "$casa/estado" --so-local 4252 \
+    HOME="$casa" "$binarios/seedpace-app" --estado "$casa/estado" --so-local 4252 \
         --roteiro "$roteiro" "$@" &
     alvo=$!
     esperar 90 || falhar "a janela não terminou o roteiro"

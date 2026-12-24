@@ -1,5 +1,5 @@
-Correnteza
-Copyright 2026 contribuidores do Correnteza
+Seedpace
+Copyright 2026 contribuidores do Seedpace
 
 Licenciado sob a Apache License, Version 2.0 (arquivo LICENSE).
 
@@ -9,7 +9,7 @@ Este produto inclui uma cópia alterada de librqbit-tracker-comms 9.1.0 (Apache-
 (https://github.com/ikatson/rqbit). A alteração põe limites no que se aceita de um tracker, a começar pelo
 tamanho e pelo tempo da resposta HTTP, e acrescenta um modo que só fala com a própria máquina. Mudaram os
 arquivos src/tracker_comms.rs e src/tracker_comms_udp.rs, com aviso no cabeçalho, e o Cargo.toml. O que mudou
-está em terceiros/librqbit-tracker-comms/ALTERACOES.md.
+está em third_party/librqbit-tracker-comms/ALTERACOES.md.
 
 == Componentes de terceiros ==
 

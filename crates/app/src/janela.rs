@@ -2,8 +2,8 @@
 
 use std::{path::Path, process::Command, sync::Arc};
 
-use correnteza_tela::{Pedido, Tela};
 use eframe::egui;
+use seedpace_ui::{Pedido, Tela};
 
 use crate::{
     ponte::{Ponte, fonte},
@@ -39,11 +39,8 @@ impl<'a> Janela<'a> {
                     .add_filter("Torrent", &["torrent"])
                     .pick_files()
                     .unwrap_or_default();
-                self.tela.abrir(
-                    escolhidos
-                        .into_iter()
-                        .map(correnteza_nucleo::Fonte::Arquivo),
-                );
+                self.tela
+                    .abrir(escolhidos.into_iter().map(seedpace_core::Fonte::Arquivo));
             }
             Pedido::EscolherPasta if !sozinha => {
                 if let Some(pasta) = rfd::FileDialog::new().pick_folder() {

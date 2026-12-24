@@ -110,7 +110,7 @@ def dependencias() -> list[dict]:
 def gerar(pacotes: list[dict]) -> str:
     linhas = []
     for p in pacotes:
-        # Sem `source` é crate em caminho local: a cópia alterada de terceiros/.
+        # Sem `source` é crate em caminho local: a cópia alterada de third_party/.
         nome = p["name"] if p["source"] else f"{p['name']} (cópia alterada, ver NOTICE)"
         linhas.append(f"| {nome} | {p['version']} | {p['license']} |")
     return CABECALHO + "\n".join(linhas) + "\n"
