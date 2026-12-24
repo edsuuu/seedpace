@@ -17,7 +17,7 @@ async fn read(engine: &Engine, torrent: &Path) -> Id {
 
 /// No macOS `TRILHA.RAW` é o mesmo arquivo que `trilha.raw`; no Linux são dois. Nos dois, não muda.
 #[test]
-fn arquivos_da_pessoa_com_maiusculas_trocadas_ficam_iguais() {
+fn users_files_with_swapped_case_are_unchanged() {
     with_network(|| async {
         let scene = scenario().await;
         let root = scene.destination.parent().unwrap();
@@ -52,7 +52,7 @@ fn arquivos_da_pessoa_com_maiusculas_trocadas_ficam_iguais() {
 
 #[cfg(unix)]
 #[test]
-fn pasta_do_torrent_que_e_link_para_pasta_da_pessoa_nao_muda_nada() {
+fn torrent_dir_that_links_to_a_users_dir_changes_nothing() {
     use std::os::unix::fs::symlink;
     with_network(|| async {
         let scene = scenario().await;
@@ -96,7 +96,7 @@ fn pasta_do_torrent_que_e_link_para_pasta_da_pessoa_nao_muda_nada() {
 /// Um link pode dar outro nome à pasta de um torrent que já está na lista.
 #[cfg(unix)]
 #[test]
-fn link_para_a_pasta_de_outro_torrent_e_recusado_mesmo_com_confirmacao() {
+fn link_to_another_torrents_dir_is_rejected_even_with_confirmation() {
     with_network(|| async {
         let scene = scenario().await;
         let root = scene.destination.parent().unwrap();
@@ -144,7 +144,7 @@ async fn readme(root: &Path, name: &str, seed: u64, single: bool) -> (PathBuf, P
 }
 
 #[test]
-fn dois_torrents_com_leiame_nao_pisam_um_no_outro_nem_no_da_pessoa() {
+fn two_torrents_with_a_readme_do_not_overwrite_each_other_or_the_users() {
     with_network(|| async {
         let temp = temp_dir();
         let root = temp.path();

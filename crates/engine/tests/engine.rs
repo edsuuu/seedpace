@@ -7,7 +7,7 @@ use seedpace_engine::Engine;
 use support::*;
 
 #[test]
-fn baixa_na_subpasta_do_torrent_e_continua_na_lista_ao_reabrir() {
+fn downloads_into_the_torrent_subdir_and_stays_listed_after_reopening() {
     with_network(|| async {
         let temp = temp_dir();
         let root = temp.path();
@@ -43,7 +43,7 @@ fn baixa_na_subpasta_do_torrent_e_continua_na_lista_ao_reabrir() {
 }
 
 #[test]
-fn arquivo_alheio_de_mesmo_nome_e_recusado_e_fica_igual() {
+fn foreign_file_with_same_name_is_rejected_and_unchanged() {
     with_network(|| async {
         let Scenario {
             _temp,
@@ -70,7 +70,7 @@ fn arquivo_alheio_de_mesmo_nome_e_recusado_e_fica_igual() {
 }
 
 #[test]
-fn arquivo_maior_e_recusado_mesmo_com_confirmacao() {
+fn larger_file_is_rejected_even_with_confirmation() {
     with_network(|| async {
         let Scenario {
             _temp,
@@ -97,7 +97,7 @@ fn arquivo_maior_e_recusado_mesmo_com_confirmacao() {
 
 /// A librqbit acrescenta um hash a mais nesse caso, comum em imagem de disco.
 #[test]
-fn cria_torrent_de_tamanho_multiplo_exato_do_pedaco() {
+fn creates_torrent_whose_size_is_an_exact_multiple_of_the_piece() {
     with_network(|| async {
         let temp = temp_dir();
         let root = temp.path();
@@ -114,7 +114,7 @@ fn cria_torrent_de_tamanho_multiplo_exato_do_pedaco() {
 
 /// Se o arquivo vazio sai por último na leitura da pasta, a librqbit esquece o hash do último pedaço.
 #[test]
-fn pasta_com_arquivo_vazio_cria_torrent_ou_explica_por_que_nao() {
+fn dir_with_an_empty_file_creates_a_torrent_or_explains_why_not() {
     with_network(|| async {
         let temp = temp_dir();
         for name in ["aaa", "mmm", "zzz"] {
@@ -131,7 +131,7 @@ fn pasta_com_arquivo_vazio_cria_torrent_ou_explica_por_que_nao() {
 
 /// Sem `name`, a librqbit grava em `torrent-content`.
 #[test]
-fn torrent_solto_sem_nome_nao_toca_no_arquivo_da_pessoa() {
+fn unnamed_single_file_torrent_does_not_touch_the_users_file() {
     with_network(|| async {
         let Scenario {
             _temp,
@@ -160,7 +160,7 @@ fn torrent_solto_sem_nome_nao_toca_no_arquivo_da_pessoa() {
 }
 
 #[test]
-fn destino_de_outro_torrent_da_lista_e_recusado() {
+fn destination_of_another_listed_torrent_is_rejected() {
     with_network(|| async {
         let Scenario {
             _temp,
@@ -194,7 +194,7 @@ fn destino_de_outro_torrent_da_lista_e_recusado() {
 
 /// Dizer Ok aqui faria o CLI sair com 0 sem baixar o que a pessoa pediu.
 #[test]
-fn torrent_da_lista_com_outra_pasta_ou_outros_arquivos_e_recusado() {
+fn listed_torrent_with_another_dir_or_other_files_is_rejected() {
     with_network(|| async {
         let Scenario {
             _temp,
@@ -238,7 +238,7 @@ fn torrent_da_lista_com_outra_pasta_ou_outros_arquivos_e_recusado() {
 }
 
 #[test]
-fn pedir_todos_os_arquivos_pelo_indice_e_o_mesmo_que_nao_escolher() {
+fn requesting_every_file_by_index_equals_no_selection() {
     with_network(|| async {
         let Scenario {
             _temp,
@@ -259,7 +259,7 @@ fn pedir_todos_os_arquivos_pelo_indice_e_o_mesmo_que_nao_escolher() {
 
 #[cfg(unix)]
 #[test]
-fn link_simbolico_para_fora_da_pasta_e_recusado() {
+fn symlink_leading_outside_the_dir_is_rejected() {
     with_network(|| async {
         let Scenario {
             _temp,
@@ -284,7 +284,7 @@ fn link_simbolico_para_fora_da_pasta_e_recusado() {
 }
 
 #[test]
-fn pasta_que_nao_existe_e_indice_que_nao_existe_sao_recusados() {
+fn missing_dir_and_missing_index_are_rejected() {
     with_network(|| async {
         let Scenario {
             _temp,
@@ -310,7 +310,7 @@ fn pasta_que_nao_existe_e_indice_que_nao_existe_sao_recusados() {
 }
 
 #[test]
-fn torrent_acima_de_32_mib_e_recusado() {
+fn torrent_above_32_mib_is_rejected() {
     with_network(|| async {
         let Scenario {
             _temp,
@@ -329,7 +329,7 @@ fn torrent_acima_de_32_mib_e_recusado() {
 }
 
 #[test]
-fn porta_ocupada_volta_como_erro() {
+fn busy_port_comes_back_as_an_error() {
     with_network(|| async {
         let temp = temp_dir();
         let network = Some(Network::local_only(TRACKER_PORT));
@@ -338,7 +338,7 @@ fn porta_ocupada_volta_como_erro() {
 }
 
 #[test]
-fn arquivos_iguais_no_destino_com_confirmacao_sao_conferidos_e_semeados() {
+fn identical_files_with_confirmation_are_checked_and_seeded() {
     with_network(|| async {
         let scene = scenario().await;
         let final_dir = scene.destination.join("fotos-da-serra");
@@ -371,7 +371,7 @@ fn arquivos_iguais_no_destino_com_confirmacao_sao_conferidos_e_semeados() {
 }
 
 #[test]
-fn adicionado_parado_confere_e_fica_parado_ate_retomar() {
+fn added_stopped_checks_and_stays_stopped_until_resumed() {
     with_network(|| async {
         let scene = scenario().await;
         let root = scene.destination.parent().unwrap();
@@ -397,7 +397,7 @@ fn adicionado_parado_confere_e_fica_parado_ate_retomar() {
 }
 
 #[test]
-fn id_que_nao_existe_e_erro_em_toda_acao() {
+fn unknown_id_is_an_error_in_every_action() {
     with_network(|| async {
         let engine = scenario().await.engine;
         let id = Id([7; 20]);
@@ -416,7 +416,7 @@ fn id_que_nao_existe_e_erro_em_toda_acao() {
 }
 
 #[test]
-fn escolher_mais_um_arquivo_baixa_o_que_faltava() {
+fn selecting_one_more_file_downloads_what_was_missing() {
     with_network(|| async {
         let scene = scenario().await;
         let root = scene.destination.parent().unwrap();
@@ -449,7 +449,7 @@ fn escolher_mais_um_arquivo_baixa_o_que_faltava() {
 }
 
 #[test]
-fn remover_apagando_poupa_o_que_ja_existia_e_nao_foi_escolhido() {
+fn removing_with_delete_spares_preexisting_unselected_files() {
     with_network(|| async {
         let scene = scenario().await;
         let final_dir = scene.destination.join("fotos-da-serra");
@@ -485,7 +485,7 @@ fn remover_apagando_poupa_o_que_ja_existia_e_nao_foi_escolhido() {
 }
 
 #[test]
-fn remover_sem_apagar_deixa_os_arquivos_e_apagando_leva_a_pasta_vazia() {
+fn removing_without_delete_leaves_the_files_and_with_delete_takes_the_empty_dir() {
     with_network(|| async {
         let scene = scenario().await;
         let root = scene.destination.parent().unwrap();
@@ -513,7 +513,7 @@ fn remover_sem_apagar_deixa_os_arquivos_e_apagando_leva_a_pasta_vazia() {
 
 /// O destino de um arquivo solto é a pasta da pessoa: ela nunca é apagada, nem vazia.
 #[test]
-fn remover_apagando_arquivo_solto_mantem_a_pasta_escolhida() {
+fn removing_with_delete_a_single_file_keeps_the_chosen_dir() {
     with_network(|| async {
         let scene = scenario().await;
         let single = scene.origin.join("trilha.raw");
@@ -544,7 +544,7 @@ fn set_mode(dir: &std::path::Path, mode: u32) {
 
 #[cfg(unix)]
 #[test]
-fn arquivo_que_nao_pode_ser_apagado_volta_na_lista_e_continua_no_disco() {
+fn undeletable_file_is_reported_and_stays_on_disk() {
     with_network(|| async {
         let scene = scenario().await;
         let final_dir = scene.destination.join("fotos-da-serra");
@@ -585,7 +585,7 @@ fn arquivo_que_nao_pode_ser_apagado_volta_na_lista_e_continua_no_disco() {
 /// A pasta virou um link para fora depois que o torrent entrou na lista.
 #[cfg(unix)]
 #[test]
-fn remover_apagando_nao_segue_link_para_fora() {
+fn removing_with_delete_does_not_follow_links_outside() {
     with_network(|| async {
         let scene = scenario().await;
         let final_dir = scene.destination.join("fotos-da-serra");
@@ -618,7 +618,7 @@ fn remover_apagando_nao_segue_link_para_fora() {
 
 #[cfg(unix)]
 #[test]
-fn pasta_sem_permissao_deixa_com_erro_sem_derrubar_os_outros() {
+fn dir_without_permission_fails_without_affecting_the_others() {
     with_network(|| async {
         let scene = scenario().await;
         let root = scene.destination.parent().unwrap();
@@ -649,7 +649,7 @@ fn pasta_sem_permissao_deixa_com_erro_sem_derrubar_os_outros() {
 /// A librqbit nunca aceitou o torrent: o que apareceu na pasta depois é da pessoa.
 #[cfg(unix)]
 #[test]
-fn tentar_de_novo_nao_escreve_em_arquivo_que_a_pessoa_pos_depois_sem_confirmar() {
+fn retry_does_not_write_to_a_file_the_user_added_later_without_confirmation() {
     with_network(|| async {
         let mut scene = scenario().await;
         let root = scene.destination.parent().unwrap().to_owned();
@@ -697,7 +697,7 @@ fn tentar_de_novo_nao_escreve_em_arquivo_que_a_pessoa_pos_depois_sem_confirmar()
 
 #[cfg(unix)]
 #[test]
-fn remover_apagando_poupa_arquivo_nao_confirmado_de_torrent_que_nunca_foi_aceito() {
+fn removing_with_delete_spares_unconfirmed_file_of_a_torrent_never_accepted() {
     with_network(|| async {
         let scene = scenario().await;
         let id = scene.preview.id;
@@ -728,7 +728,7 @@ fn remover_apagando_poupa_arquivo_nao_confirmado_de_torrent_que_nunca_foi_aceito
 /// A tentativa que falhou no meio deixa arquivos vazios da própria librqbit: eles não pedem confirmação.
 #[cfg(unix)]
 #[test]
-fn sobra_vazia_da_tentativa_que_falhou_nao_impede_tentar_de_novo() {
+fn empty_leftover_of_a_failed_attempt_does_not_block_a_retry() {
     with_network(|| async {
         let scene = scenario().await;
         let id = scene.preview.id;
@@ -748,7 +748,7 @@ fn sobra_vazia_da_tentativa_que_falhou_nao_impede_tentar_de_novo() {
 
 /// Arquivo esparso de 16 GiB: a conferência demora o bastante para ser pega no meio, sem gastar disco.
 #[test]
-fn pausar_durante_a_conferencia_mostra_parado_e_retomar_volta_a_verificar() {
+fn pausing_during_the_check_shows_stopped_and_resuming_verifies_again() {
     with_network(|| async {
         const BIG_PIECE: u64 = 16 << 20;
         const PIECES: u64 = 1024;
@@ -805,7 +805,7 @@ fn pausar_durante_a_conferencia_mostra_parado_e_retomar_volta_a_verificar() {
 }
 
 #[test]
-fn segunda_instancia_e_recusada_e_o_estado_fica_intacto() {
+fn second_instance_is_rejected_and_the_state_is_untouched() {
     with_network(|| async {
         let scene = scenario().await;
         scene
@@ -825,7 +825,7 @@ fn segunda_instancia_e_recusada_e_o_estado_fica_intacto() {
 }
 
 #[test]
-fn o_ultimo_retrato_se_le_sem_abrir_o_motor() {
+fn last_snapshot_is_readable_without_opening_the_engine() {
     with_network(|| async {
         let scene = scenario().await;
         assert_eq!(seedpace_engine::last_snapshot(&scene.state), Ok(None));

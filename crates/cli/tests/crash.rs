@@ -75,17 +75,17 @@ fn crash_and_resume(zero_out: bool) {
 }
 
 #[test]
-fn morto_no_meio_verifica_e_conclui() {
+fn killed_midway_verifies_and_completes() {
     crash_and_resume(false);
 }
 
 #[test]
-fn morto_no_meio_com_trecho_zerado_baixa_o_trecho_de_novo() {
+fn killed_midway_with_a_zeroed_section_downloads_it_again() {
     crash_and_resume(true);
 }
 
 #[test]
-fn magnet_morto_antes_dos_metadados_guarda_a_pasta_e_os_arquivos() {
+fn magnet_killed_before_metadata_keeps_the_dir_and_the_files() {
     with_network(|| async {
         let temp = temp_dir();
         let root = temp.path();
@@ -137,7 +137,7 @@ fn magnet_morto_antes_dos_metadados_guarda_a_pasta_e_os_arquivos() {
 }
 
 #[test]
-fn magnet_parado_sai_sem_esperar_os_metadados_e_continua_parado_quando_eles_chegam() {
+fn stopped_magnet_exits_without_waiting_for_metadata_and_stays_stopped_when_it_arrives() {
     with_network(|| async {
         let temp = temp_dir();
         let root = temp.path();

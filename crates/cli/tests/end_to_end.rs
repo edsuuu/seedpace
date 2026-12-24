@@ -10,7 +10,7 @@ use common::{seedpace, text};
 use support::*;
 
 #[test]
-fn cria_baixa_e_os_arquivos_sao_iguais() {
+fn creates_downloads_and_the_files_match() {
     with_network(|| async {
         let temp = temp_dir();
         let root = temp.path();
@@ -60,7 +60,7 @@ fn cria_baixa_e_os_arquivos_sao_iguais() {
 }
 
 #[test]
-fn so_baixa_os_arquivos_escolhidos() {
+fn downloads_only_the_selected_files() {
     with_network(|| async {
         let temp = temp_dir();
         let root = temp.path();
@@ -99,7 +99,7 @@ fn so_baixa_os_arquivos_escolhidos() {
 }
 
 #[test]
-fn erro_sai_com_1_e_uso_errado_com_2() {
+fn error_exits_with_1_and_wrong_usage_with_2() {
     with_network(|| async {
         let temp = temp_dir();
         let state = temp.path().join("estado");

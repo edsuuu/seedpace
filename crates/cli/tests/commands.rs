@@ -62,7 +62,7 @@ fn index(preview: &Preview, name: &str) -> String {
 }
 
 #[test]
-fn arquivos_e_lista_nao_abrem_o_motor_nem_mudam_nada() {
+fn files_and_list_neither_open_the_engine_nor_change_anything() {
     with_network(|| async {
         let scene = Scene::new("fotos-da-serra", 100_000).await;
 
@@ -76,7 +76,7 @@ fn arquivos_e_lista_nao_abrem_o_motor_nem_mudam_nada() {
 }
 
 #[test]
-fn muda_e_grava_e_a_segunda_instancia_sai_com_3() {
+fn changes_are_saved_and_the_second_instance_exits_with_3() {
     with_network(|| async {
         let scene = Scene::new("fotos-da-serra", 100_000).await;
         let other = Scene::new("disco-ao-vivo-flac", 50_000).await;
@@ -145,7 +145,7 @@ fn muda_e_grava_e_a_segunda_instancia_sai_com_3() {
 }
 
 #[test]
-fn arquivo_alheio_so_e_usado_com_a_confirmacao() {
+fn foreign_file_is_used_only_with_confirmation() {
     with_network(|| async {
         let scene = Scene::new("fotos-da-serra", 100_000).await;
         let foreign = scene.destination.join("fotos-da-serra/trilha.raw");
@@ -203,7 +203,7 @@ impl Drop for ReadOnly {
 }
 
 #[test]
-fn remover_apagando_so_leva_o_que_e_do_torrent_e_conta_o_que_ficou() {
+fn removing_with_delete_takes_only_the_torrents_files_and_reports_what_stayed() {
     with_network(|| async {
         let scene = Scene::new("fotos-da-serra", 100_000).await;
         let dir = scene.destination.join("fotos-da-serra");
@@ -258,7 +258,7 @@ fn remover_apagando_so_leva_o_que_e_do_torrent_e_conta_o_que_ficou() {
 }
 
 #[test]
-fn ate_ratio_para_o_torrent_na_meta() {
+fn until_ratio_stops_the_torrent_at_the_target() {
     with_network(|| async {
         let scene = Scene::new("fotos-da-serra", 100_000).await;
         copy_dir(&scene.origin, &scene.destination.join("fotos-da-serra"));

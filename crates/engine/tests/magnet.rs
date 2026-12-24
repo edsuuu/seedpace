@@ -14,7 +14,7 @@ fn magnet(id: Id) -> String {
 }
 
 #[test]
-fn sem_pedido_a_busca_sobrevive_a_reabrir_e_espera_a_escolha() {
+fn without_a_request_the_fetch_survives_reopening_and_waits_for_the_choice() {
     with_network(|| async {
         let scene = scenario().await;
         let root = scene.destination.parent().unwrap();
@@ -55,7 +55,7 @@ fn sem_pedido_a_busca_sobrevive_a_reabrir_e_espera_a_escolha() {
 }
 
 #[test]
-fn com_dialogo_aberto_a_previa_devolve_a_lista() {
+fn preview_returns_the_list_while_the_dialog_is_open() {
     with_network(|| async {
         let scene = scenario().await;
         let root = scene.destination.parent().unwrap();
@@ -71,7 +71,7 @@ fn com_dialogo_aberto_a_previa_devolve_a_lista() {
 }
 
 #[test]
-fn com_pedido_guardado_baixa_sozinho_depois_de_reabrir() {
+fn saved_request_downloads_by_itself_after_reopening() {
     with_network(|| async {
         let scene = scenario().await;
         let root = scene.destination.parent().unwrap();
@@ -108,7 +108,7 @@ fn com_pedido_guardado_baixa_sozinho_depois_de_reabrir() {
 }
 
 #[test]
-fn pedido_guardado_que_o_destino_recusa_fica_com_erro_e_aceita_outra_pasta() {
+fn saved_request_rejected_by_the_destination_fails_and_accepts_another_dir() {
     with_network(|| async {
         let scene = scenario().await;
         let root = scene.destination.parent().unwrap();
@@ -148,7 +148,7 @@ fn pedido_guardado_que_o_destino_recusa_fica_com_erro_e_aceita_outra_pasta() {
 
 /// O magnet entrou antes, então ao reabrir ele vem antes do dono dos arquivos.
 #[test]
-fn magnet_recusado_por_destino_de_outro_continua_recusado_ao_reabrir() {
+fn magnet_rejected_for_an_owned_destination_stays_rejected_after_reopening() {
     with_network(|| async {
         let mut scene = scenario().await;
         let root = scene.destination.parent().unwrap().to_owned();
@@ -204,7 +204,7 @@ fn magnet_recusado_por_destino_de_outro_continua_recusado_ao_reabrir() {
 }
 
 #[test]
-fn cancelar_durante_a_busca_nao_deixa_nada() {
+fn canceling_during_the_fetch_leaves_nothing() {
     with_network(|| async {
         let scene = scenario().await;
         let id = scene
@@ -223,7 +223,7 @@ fn cancelar_durante_a_busca_nao_deixa_nada() {
 }
 
 #[test]
-fn magnet_sem_como_achar_pares_ou_com_pasta_ruim_e_recusado_na_hora() {
+fn magnet_with_no_way_to_find_peers_or_with_a_bad_dir_is_rejected_at_once() {
     with_network(|| async {
         let scene = scenario().await;
         let no_tracker = format!("magnet:?xt=urn:btih:{}", scene.preview.id);

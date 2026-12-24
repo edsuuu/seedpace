@@ -21,7 +21,7 @@ async fn update_config(engine: &Engine, change: impl FnOnce(&mut Config)) {
 
 #[test]
 #[ignore = "lento"]
-fn vinte_torrents_com_fila_de_2_nunca_passam_de_2_e_todos_concluem() {
+fn twenty_torrents_with_a_queue_of_2_never_exceed_2_and_all_complete() {
     with_network(|| async {
         let temp = temp_dir();
         let root = temp.path();
@@ -101,7 +101,7 @@ async fn measure(counter: impl Fn() -> u64) -> u64 {
 
 #[test]
 #[ignore = "lento"]
-fn limite_de_1_mib_medido_em_10_s_na_descida_e_na_subida() {
+fn limit_of_1_mib_measured_for_10_s_down_and_up() {
     with_network(|| async {
         let scene = scenario_with(14 << 20).await;
         let root = scene.destination.parent().unwrap();
@@ -139,7 +139,7 @@ fn limite_de_1_mib_medido_em_10_s_na_descida_e_na_subida() {
 
 #[test]
 #[ignore = "lento"]
-fn ratio_nao_diminui_com_20_pausas_e_reabre_igual() {
+fn ratio_never_drops_over_20_pauses_and_reopens_the_same() {
     const PAUSES: u64 = 20;
     with_network(|| async {
         let scene = scenario_with(20 << 20).await;

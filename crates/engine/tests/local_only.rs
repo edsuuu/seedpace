@@ -30,7 +30,7 @@ async fn wait_for_trackers(hostile: &HostileTracker, near: &UdpSocket, requests:
 }
 
 #[test]
-fn tracker_fora_de_127_0_0_1_nao_e_chamado() {
+fn tracker_outside_127_0_0_1_is_not_called() {
     with_network(|| async {
         let outside = TcpListener::bind(("::1", OUTSIDE_PORT)).unwrap();
         let outside_udp = UdpSocket::bind(("::1", OUTSIDE_PORT)).unwrap();

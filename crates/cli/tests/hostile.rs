@@ -91,7 +91,7 @@ fn attack(routes: &[&str], lasting: Duration) -> u64 {
 }
 
 #[test]
-fn resposta_gigante_lixo_e_sem_fim_nao_incham_o_processo() {
+fn huge_junk_and_endless_responses_do_not_bloat_the_process() {
     // 35 s passam do prazo de 30 s do pedido que nunca termina.
     let growth = attack(&["gigante", "lixo", "sem-fim"], Duration::from_secs(35));
     assert!(growth < CEILING_KIB, "cresceu {growth} KiB");
@@ -99,7 +99,7 @@ fn resposta_gigante_lixo_e_sem_fim_nao_incham_o_processo() {
 
 /// Cada resposta cabe no teto de 1 MiB, mas a soma delas não tinha teto: a librqbit guarda todo endereço.
 #[test]
-fn enxame_de_enderecos_nao_incha_o_processo() {
+fn swarm_of_addresses_does_not_bloat_the_process() {
     let growth = attack(&["enxame"], Duration::from_secs(20));
     assert!(growth < CEILING_KIB, "cresceu {growth} KiB");
 }

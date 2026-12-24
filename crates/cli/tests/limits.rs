@@ -11,7 +11,7 @@ use support::*;
 
 /// App aberto pelo Finder começa com 256 arquivos abertos, e a librqbit segura um por arquivo do torrent.
 #[test]
-fn torrent_de_600_arquivos_conclui_com_limite_de_256_abertos() {
+fn torrent_of_600_files_completes_with_a_limit_of_256_open() {
     with_network(|| async {
         let temp = temp_dir();
         let root = temp.path();

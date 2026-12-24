@@ -49,7 +49,7 @@ fn violations(code: &str) -> Vec<String> {
 }
 
 #[test]
-fn nenhum_teste_monta_rede_fora_de_so_local() {
+fn no_test_builds_a_network_other_than_local_only() {
     let crates = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
     let mut sources = Vec::new();
     // Só quem depende do motor alcança a rede. Os outros dois são garantidos pelo Cargo.
@@ -115,7 +115,7 @@ fn todo_script_abre_o_seedpace_so_local() {
 }
 
 #[test]
-fn a_varredura_pega_cada_jeito_de_sair_para_a_rede() {
+fn scan_catches_every_way_out_to_the_network() {
     for bad in [
         "Engine::open(&state, None).await",
         "Engine::open(\n    &state,\n    None,\n)\n.await",

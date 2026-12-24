@@ -76,7 +76,7 @@ fn all_rejected(cases: impl FnOnce(&Path) -> Vec<(String, Vec<u8>)>) {
 }
 
 #[test]
-fn toda_forma_de_caminho_perigoso_e_recusada_e_nada_nasce() {
+fn every_form_of_dangerous_path_is_rejected_and_nothing_is_created() {
     all_rejected(|root| {
         let absolute = root.join("fora.txt").display().to_string();
         let long = "a".repeat(256);
@@ -107,7 +107,7 @@ fn toda_forma_de_caminho_perigoso_e_recusada_e_nada_nasce() {
 
 /// Cada corte de um `.torrent` bom, listas sem fim e lixo: recusa, nunca queda do processo.
 #[test]
-fn bencode_cortado_fundo_ou_lixo_e_recusado_sem_derrubar_o_processo() {
+fn truncated_deep_or_junk_bencode_is_rejected_without_crashing() {
     all_rejected(|_| {
         let good = torrent("fotos", &["a.txt"]);
         let cuts = (0..good.len()).map(|end| (format!("corte em {end}"), good[..end].to_vec()));
@@ -130,7 +130,7 @@ fn bencode_cortado_fundo_ou_lixo_e_recusado_sem_derrubar_o_processo() {
 }
 
 #[test]
-fn torrent_de_33_mib_e_recusado_mesmo_com_o_comeco_valido() {
+fn torrent_of_33_mib_is_rejected_even_with_a_valid_start() {
     with_network(|| async {
         let scene = scenario().await;
         let big = scene.destination.parent().unwrap().join("grande.torrent");
@@ -145,7 +145,7 @@ fn torrent_de_33_mib_e_recusado_mesmo_com_o_comeco_valido() {
 /// Arquivo sem fim (um dispositivo ou um pipe) no lugar do `.torrent` não é lido.
 #[cfg(unix)]
 #[test]
-fn dispositivo_no_lugar_do_torrent_e_recusado() {
+fn device_in_place_of_the_torrent_is_rejected() {
     with_network(|| async {
         let scene = scenario().await;
         let link = scene.destination.parent().unwrap().join("zero.torrent");
@@ -157,7 +157,7 @@ fn dispositivo_no_lugar_do_torrent_e_recusado() {
 /// As regras de nome do Windows não valem aqui: recusar seria quebrar torrent legítimo.
 #[cfg(unix)]
 #[test]
-fn pasta_e_t_e_arquivo_com_dois_pontos_baixam() {
+fn dir_named_e_t_and_file_with_a_colon_download() {
     with_network(|| async {
         let temp = temp_dir();
         let root = temp.path();
@@ -184,7 +184,7 @@ fn pasta_e_t_e_arquivo_com_dois_pontos_baixam() {
 /// `interval 0` faria o app perguntar sem parar: gasta o processador daqui e a banda de quem o
 /// tracker apontar.
 #[test]
-fn tracker_que_pede_pressa_nao_e_chamado_sem_parar() {
+fn tracker_asking_for_haste_is_not_called_nonstop() {
     with_network(|| async {
         let hostile = HostileTracker::start();
         let temp = temp_dir();

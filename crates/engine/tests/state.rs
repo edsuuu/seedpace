@@ -23,7 +23,7 @@ async fn complete() -> (Scenario, Vec<(std::path::PathBuf, String)>) {
 
 /// Cada lixo no lugar da lista: `[`, texto cortado, outro formato, JSON fundo e binário.
 #[test]
-fn lista_estragada_de_varios_jeitos_usa_a_reserva() {
+fn list_damaged_in_several_ways_uses_the_backup() {
     with_network(|| async {
         let scene = scenario().await;
         let id = scene.preview.id;
@@ -61,7 +61,7 @@ fn lista_estragada_de_varios_jeitos_usa_a_reserva() {
 
 /// `session.json` é da librqbit: estragado, não muda o que o app sabe.
 #[test]
-fn session_json_estragado_nao_perde_torrent_nem_muda_arquivo() {
+fn damaged_session_json_neither_loses_a_torrent_nor_changes_a_file() {
     with_network(|| async {
         let (scene, before) = complete().await;
         let id = scene.preview.id;
@@ -82,7 +82,7 @@ fn session_json_estragado_nao_perde_torrent_nem_muda_arquivo() {
 /// A librqbit acredita no mapa que diz "falta": o app pode mostrar incompleto o que está inteiro.
 /// Nada se perde, e "Verificar de novo" diz a verdade.
 #[test]
-fn mapa_estragado_nao_muda_arquivo_e_verificar_de_novo_recupera() {
+fn damaged_map_changes_no_file_and_verifying_again_recovers() {
     with_network(|| async {
         let (scene, before) = complete().await;
         let id = scene.preview.id;
@@ -105,7 +105,7 @@ fn mapa_estragado_nao_muda_arquivo_e_verificar_de_novo_recupera() {
 /// A direção perigosa: o mapa diz que tudo chegou e falta um arquivo inteiro. Ao reabrir, a librqbit
 /// 9.1.0 acredita (a amostra dela ignora o hash que não bate); quem desmente é "Verificar de novo".
 #[test]
-fn mapa_que_diz_tudo_pronto_e_desmentido_por_verificar_de_novo() {
+fn map_claiming_everything_is_ready_is_disproved_by_verifying_again() {
     with_network(|| async {
         let scene = scenario().await;
         let root = scene.destination.parent().unwrap();
@@ -137,7 +137,7 @@ fn mapa_que_diz_tudo_pronto_e_desmentido_por_verificar_de_novo() {
 /// Sem lista, reserva nem `session.json` não há de onde tirar o torrent: o app abre vazio,
 /// e os arquivos, a cópia do `.torrent` e os estragados continuam no disco.
 #[test]
-fn tudo_estragado_abre_vazio_sem_apagar_nada() {
+fn everything_damaged_opens_empty_without_deleting_anything() {
     with_network(|| async {
         let (scene, before) = complete().await;
         let id = scene.preview.id;
@@ -160,7 +160,7 @@ fn tudo_estragado_abre_vazio_sem_apagar_nada() {
 }
 
 #[test]
-fn copia_do_torrent_cortada_e_refeita_e_sem_nenhuma_o_erro_diz_o_que_fazer() {
+fn truncated_torrent_copy_is_rebuilt_and_without_any_the_error_says_what_to_do() {
     with_network(|| async {
         let (scene, before) = complete().await;
         let id = scene.preview.id;
@@ -186,7 +186,7 @@ fn copia_do_torrent_cortada_e_refeita_e_sem_nenhuma_o_erro_diz_o_que_fazer() {
 
 #[cfg(unix)]
 #[test]
-fn pasta_sem_leitura_fica_com_erro_sem_apagar_e_volta_com_tentar_de_novo() {
+fn unreadable_dir_fails_without_deleting_and_recovers_on_retry() {
     use std::os::unix::fs::PermissionsExt;
     with_network(|| async {
         let (scene, before) = complete().await;
@@ -215,7 +215,7 @@ fn pasta_sem_leitura_fica_com_erro_sem_apagar_e_volta_com_tentar_de_novo() {
 }
 
 #[test]
-fn pasta_de_estado_que_nao_e_pasta_e_erro_claro() {
+fn state_dir_that_is_not_a_dir_is_a_clear_error() {
     with_network(|| async {
         let temp = temp_dir();
         let file = temp.path().join("estado");

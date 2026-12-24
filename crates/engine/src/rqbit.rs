@@ -640,7 +640,7 @@ mod tests {
     use seedpace_core::Network;
 
     #[test]
-    fn so_local_descarta_par_de_fora_venha_do_tracker_ou_de_outro_par() {
+    fn local_only_drops_outside_peers_from_the_tracker_or_from_another_peer() {
         support::with_network(|| async {
             let _neighbor = support::HostileTracker::start();
             let temp = support::temp_dir();
@@ -700,7 +700,7 @@ mod tests {
     }
 
     #[test]
-    fn previa_traz_raiz_arquivos_e_total() {
+    fn preview_brings_root_files_and_total() {
         let preview = read(torrent(
             "fotos-da-serra",
             &[(&["dia 1", "a.jpg"], 20_000, ""), (&["leia-me.txt"], 5, "")],
@@ -712,7 +712,7 @@ mod tests {
     }
 
     #[test]
-    fn preenchimento_some_da_lista_e_os_indices_continuam_os_do_torrent() {
+    fn padding_is_hidden_and_the_indices_stay_those_of_the_torrent() {
         let preview = read(torrent(
             "disco-ao-vivo-flac",
             &[
@@ -727,13 +727,13 @@ mod tests {
     }
 
     #[test]
-    fn nome_vazio_vira_o_info_hash() {
+    fn empty_name_becomes_the_info_hash() {
         let preview = read(torrent("", &[(&["a.txt"], 1, "")])).unwrap();
         assert_eq!(preview.root, Some(preview.id.to_string()));
     }
 
     #[test]
-    fn nome_perigoso_e_recusado_na_raiz_e_nos_arquivos() {
+    fn dangerous_name_is_rejected_in_the_root_and_in_the_files() {
         let cases = [
             torrent("..", &[(&["a"], 1, "")]),
             torrent("/etc", &[(&["a"], 1, "")]),
@@ -749,7 +749,7 @@ mod tests {
     }
 
     #[test]
-    fn nomes_que_viram_o_mesmo_arquivo_no_disco_sao_recusados() {
+    fn names_that_become_the_same_file_on_disk_are_rejected() {
         let cases = [
             [&["IMG.jpg"][..], &["img.jpg"][..]],
             [&["Dia 1", "a.jpg"], &["dia 1", "A.jpg"]],
@@ -762,7 +762,7 @@ mod tests {
     }
 
     #[test]
-    fn torrent_malformado_e_recusado_sem_derrubar_o_processo() {
+    fn malformed_torrent_is_rejected_without_crashing() {
         let zero_piece = b"d4:infod6:lengthi1e4:name1:x12:piece lengthi0e6:pieces0:ee".to_vec();
         let too_few_hashes = b"d4:infod6:lengthi99999999e4:name1:x12:piece lengthi1e6:pieces20:hhhhhhhhhhhhhhhhhhhhee".to_vec();
         let no_size = b"d4:infod4:name1:x12:piece lengthi1e6:pieces0:ee".to_vec();
@@ -790,7 +790,7 @@ mod tests {
     const HASH: &str = "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f";
 
     #[test]
-    fn magnet_traz_id_nome_e_trackers() {
+    fn magnet_brings_id_name_and_trackers() {
         let parsed = Magnet::parse(&format!(
             " magnet:?xt=urn:btih:{HASH}&dn=fotos+da%0Aserra&tr=http://127.0.0.1:4250/announce%3Fa%3D1\n"
         ))
@@ -801,7 +801,7 @@ mod tests {
     }
 
     #[test]
-    fn magnet_montado_volta_igual_mesmo_com_sinais_no_nome_e_no_tracker() {
+    fn built_magnet_round_trips_even_with_symbols_in_name_and_tracker() {
         let name = "É 100% & meu=nome #1";
         let tracker = "http://127.0.0.1:4250/announce?chave=a&b=c".to_owned();
         let id = HASH.parse().unwrap();
@@ -812,14 +812,14 @@ mod tests {
     }
 
     #[test]
-    fn limite_editado_a_mao_nao_fica_abaixo_de_um_bloco() {
+    fn hand_edited_limit_never_goes_below_one_block() {
         assert_eq!(quota(None), None);
         assert_eq!(quota(Some(0)), NonZeroU32::new(MIN_LIMIT));
         assert_eq!(quota(Some(1 << 20)), NonZeroU32::new(1 << 20));
     }
 
     #[test]
-    fn mapa_reduzido_so_enche_com_tudo_e_so_seca_sem_nada() {
+    fn reduced_map_is_full_only_with_everything_and_empty_only_with_nothing() {
         assert_eq!(reduce(2, 4, |piece| piece == 1), [0, 0, 255, 255]);
         assert_eq!(reduce(3, 2, |piece| piece == 0), [170, 0]);
         assert_eq!(reduce(3, 2, |_| true), [255, 255]);
@@ -829,13 +829,13 @@ mod tests {
     }
 
     #[test]
-    fn magnet_sem_nome_mostra_o_info_hash() {
+    fn unnamed_magnet_shows_the_info_hash() {
         let parsed = Magnet::parse(&format!("magnet:?xt=urn:btih:{HASH}")).unwrap();
         assert_eq!((parsed.name.as_str(), parsed.trackers), (HASH, 0));
     }
 
     #[test]
-    fn faixa_de_arquivos_gigante_no_magnet_nao_esgota_a_memoria() {
+    fn huge_file_range_in_a_magnet_does_not_exhaust_memory() {
         for name in ["so", "s\no", "%73o", "s%6F"] {
             let parsed = Magnet::parse(&format!(
                 "magnet:?{name}=0-18446744073709551614&xt=urn:btih:{HASH}"
@@ -846,7 +846,7 @@ mod tests {
     }
 
     #[test]
-    fn magnet_malformado_ou_so_da_versao_2_e_recusado() {
+    fn malformed_or_v2_only_magnet_is_rejected() {
         let v2 = format!("magnet:?xt=urn:btmh:1220{}", "0f".repeat(32));
         for bad in ["", "magnet:", "magnet:?dn=x", "http://exemplo.test/a", &v2] {
             assert!(

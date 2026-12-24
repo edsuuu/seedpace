@@ -37,7 +37,7 @@ fn piece_map(scene: &Scenario) -> PathBuf {
 }
 
 #[test]
-fn fechar_no_meio_e_reabrir_continua_de_onde_parou() {
+fn closing_midway_and_reopening_continues_where_it_stopped() {
     with_network(|| async {
         let scene = scenario().await;
         let root = scene.destination.parent().unwrap();
@@ -73,7 +73,7 @@ fn fechar_no_meio_e_reabrir_continua_de_onde_parou() {
 /// A conferência completa troca o arquivo do mapa de pedaços; a retomada rápida usa o que está lá.
 #[cfg(unix)]
 #[test]
-fn fechamento_normal_reabre_sem_conferir_tudo() {
+fn clean_close_reopens_without_a_full_check() {
     use std::os::unix::fs::MetadataExt;
     with_network(|| async {
         let scene = scenario().await;
@@ -98,7 +98,7 @@ fn fechamento_normal_reabre_sem_conferir_tudo() {
 
 /// A cópia com o motor aberto é o disco como uma queda deixaria, com um trecho que não chegou a ser gravado.
 #[test]
-fn queda_com_trecho_perdido_confere_tudo_e_baixa_de_novo() {
+fn crash_with_a_lost_section_checks_everything_and_downloads_again() {
     with_network(|| async {
         let scene = scenario().await;
         let root = scene.destination.parent().unwrap();
@@ -148,7 +148,7 @@ fn queda_com_trecho_perdido_confere_tudo_e_baixa_de_novo() {
 }
 
 #[test]
-fn verificar_acha_o_que_estragou_no_disco() {
+fn verify_finds_what_was_damaged_on_disk() {
     with_network(|| async {
         let scene = scenario().await;
         let root = scene.destination.parent().unwrap();
@@ -176,7 +176,7 @@ fn verificar_acha_o_que_estragou_no_disco() {
 }
 
 #[test]
-fn verificar_com_a_pasta_sumida_fica_com_erro_e_retomar_recupera() {
+fn verify_with_the_dir_missing_fails_and_resuming_recovers() {
     with_network(|| async {
         let scene = scenario().await;
         let root = scene.destination.parent().unwrap();
@@ -264,7 +264,7 @@ async fn found_the_damage(scene: &Scenario) {
 }
 
 #[test]
-fn verificar_quem_abriu_com_erro_confere_cada_pedaco() {
+fn verifying_one_that_opened_failed_checks_every_piece() {
     with_network(|| async {
         let scene = reopened_with_damaged_dir().await;
         scene.engine.verify(scene.preview.id).await.unwrap();
@@ -273,7 +273,7 @@ fn verificar_quem_abriu_com_erro_confere_cada_pedaco() {
 }
 
 #[test]
-fn retomar_quem_abriu_com_erro_confere_cada_pedaco() {
+fn resuming_one_that_opened_failed_checks_every_piece() {
     with_network(|| async {
         let scene = reopened_with_damaged_dir().await;
         scene.engine.resume(scene.preview.id).await.unwrap();
@@ -282,7 +282,7 @@ fn retomar_quem_abriu_com_erro_confere_cada_pedaco() {
 }
 
 #[test]
-fn reabrir_depois_de_uma_abertura_com_erro_confere_cada_pedaco() {
+fn reopening_after_a_failed_open_checks_every_piece() {
     with_network(|| async {
         let mut scene = reopened_with_damaged_dir().await;
         scene.engine.close().await.unwrap();
@@ -293,7 +293,7 @@ fn reabrir_depois_de_uma_abertura_com_erro_confere_cada_pedaco() {
 
 /// O disco externo saiu com o app aberto e só voltou depois de fechar.
 #[test]
-fn fechar_sem_a_pasta_confere_cada_pedaco_quando_ela_volta() {
+fn closing_without_the_dir_checks_every_piece_when_it_returns() {
     with_network(|| async {
         let mut scene = seeding_60_mb().await;
         let saved = scene.destination.with_file_name("guardada");
@@ -311,7 +311,7 @@ fn fechar_sem_a_pasta_confere_cada_pedaco_quando_ela_volta() {
 
 #[cfg(unix)]
 #[test]
-fn fechar_sem_a_pasta_e_sem_poder_apagar_o_mapa_deixa_a_marca_ligada() {
+fn closing_without_the_dir_and_unable_to_delete_the_map_leaves_the_mark_on() {
     use std::os::unix::fs::PermissionsExt;
     with_network(|| async {
         let scene = seeding_60_mb().await;
@@ -333,7 +333,7 @@ fn fechar_sem_a_pasta_e_sem_poder_apagar_o_mapa_deixa_a_marca_ligada() {
 }
 
 #[test]
-fn remover_quem_abriu_com_erro_nao_deixa_rastro_e_adicionar_de_novo_confere_tudo() {
+fn removing_one_that_opened_failed_leaves_no_trace_and_adding_again_checks_everything() {
     with_network(|| async {
         let scene = reopened_with_damaged_dir().await;
         let id = scene.preview.id;
@@ -355,7 +355,7 @@ fn remover_quem_abriu_com_erro_nao_deixa_rastro_e_adicionar_de_novo_confere_tudo
 }
 
 #[test]
-fn reabrir_com_a_pasta_sumida_nao_perde_o_torrent_nem_recria_a_pasta() {
+fn reopening_with_the_dir_missing_neither_loses_the_torrent_nor_recreates_the_dir() {
     with_network(|| async {
         let scene = scenario().await;
         let id = scene.preview.id;
@@ -381,7 +381,7 @@ fn reabrir_com_a_pasta_sumida_nao_perde_o_torrent_nem_recria_a_pasta() {
 /// Arquivo que cresceu com o app fechado passou a ser da pessoa: a librqbit o cortaria ao reabrir,
 /// e "remover apagando" não pode levar o que o motor recusou.
 #[test]
-fn arquivo_que_cresceu_com_o_app_fechado_nao_e_cortado_nem_apagado() {
+fn file_that_grew_while_closed_is_neither_truncated_nor_deleted() {
     with_network(|| async {
         let scene = scenario().await;
         let id = scene.preview.id;
@@ -418,7 +418,7 @@ fn arquivo_que_cresceu_com_o_app_fechado_nao_e_cortado_nem_apagado() {
 }
 
 #[test]
-fn queda_entre_esquecer_e_adicionar_volta_a_adicionar() {
+fn crash_between_forgetting_and_adding_adds_again() {
     with_network(|| async {
         let scene = scenario().await;
         let id = scene.preview.id;
@@ -444,7 +444,7 @@ fn queda_entre_esquecer_e_adicionar_volta_a_adicionar() {
 }
 
 #[test]
-fn estado_ilegivel_usa_a_reserva_e_sem_ela_adota_da_librqbit_parado() {
+fn unreadable_state_uses_the_backup_and_without_it_adopts_from_librqbit_stopped() {
     with_network(|| async {
         let scene = scenario().await;
         let id = scene.preview.id;
@@ -479,7 +479,7 @@ fn estado_ilegivel_usa_a_reserva_e_sem_ela_adota_da_librqbit_parado() {
 }
 
 #[test]
-fn copia_do_torrent_perdida_e_refeita_ou_pedida_de_novo() {
+fn lost_torrent_copy_is_rebuilt_or_asked_for_again() {
     with_network(|| async {
         let scene = scenario().await;
         let id = scene.preview.id;
@@ -516,7 +516,7 @@ fn copia_do_torrent_perdida_e_refeita_ou_pedida_de_novo() {
 
 #[cfg(unix)]
 #[test]
-fn so_a_pessoa_le_a_pasta_de_estado() {
+fn only_the_user_can_read_the_state_dir() {
     use std::os::unix::fs::PermissionsExt;
     with_network(|| async {
         let scene = scenario().await;

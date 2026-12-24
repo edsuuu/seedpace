@@ -54,7 +54,7 @@ async fn wait_for_queue(engine: &Engine, queue: &[(Id, State)]) {
 
 /// Sem ninguém semeando, quem tem a vaga fica "baixando" até o teste mandar.
 #[test]
-fn fila_respeita_o_maximo_a_ordem_e_a_pausa_da_pessoa() {
+fn queue_respects_the_maximum_the_order_and_the_users_pause() {
     use State::{Downloading, Queued, Seeding, Stopped};
     with_network(|| async {
         let temp = temp_dir();
@@ -134,7 +134,7 @@ fn fila_respeita_o_maximo_a_ordem_e_a_pausa_da_pessoa() {
 
 /// Retomar quem não tem vaga não derruba quem está baixando nem começa por um instante.
 #[test]
-fn retomar_sem_vaga_espera_na_fila() {
+fn resuming_without_a_slot_waits_in_the_queue() {
     with_network(|| async {
         let temp = temp_dir();
         let root = temp.path();
@@ -166,7 +166,7 @@ async fn measure(engine: &Engine, id: Id) -> u64 {
 }
 
 #[test]
-fn limites_mudam_com_o_download_rodando() {
+fn limits_change_while_the_download_runs() {
     with_network(|| async {
         let temp = temp_dir();
         let root = temp.path();
@@ -213,7 +213,7 @@ fn limites_mudam_com_o_download_rodando() {
 }
 
 #[test]
-fn enviado_nao_zera_e_a_meta_de_ratio_continua_valendo() {
+fn uploaded_never_resets_and_the_ratio_target_still_holds() {
     with_network(|| async {
         let scene = scenario().await;
         let root = scene.destination.parent().unwrap();
@@ -289,7 +289,7 @@ fn enviado_nao_zera_e_a_meta_de_ratio_continua_valendo() {
 }
 
 #[test]
-fn ajuste_ruim_e_recusado_e_o_bom_sobrevive_a_reabrir() {
+fn bad_setting_is_rejected_and_good_one_survives_reopening() {
     with_network(|| async {
         let scene = scenario().await;
         let before = scene.engine.snapshot().config.clone();
@@ -335,7 +335,7 @@ fn ajuste_ruim_e_recusado_e_o_bom_sobrevive_a_reabrir() {
 }
 
 #[test]
-fn canal_e_detalhe_mostram_o_que_falta_e_onde() {
+fn piece_bar_and_details_show_what_is_missing_and_where() {
     with_network(|| async {
         let scene = scenario_with(1 << 20).await;
         let root = scene.destination.parent().unwrap();
@@ -388,7 +388,7 @@ fn canal_e_detalhe_mostram_o_que_falta_e_onde() {
 }
 
 #[test]
-fn detalhe_existe_em_todo_estado() {
+fn details_exist_in_every_state() {
     with_network(|| async {
         let scene = scenario().await;
         let (engine, id) = (&scene.engine, scene.preview.id);
@@ -419,7 +419,7 @@ fn detalhe_existe_em_todo_estado() {
 }
 
 #[test]
-fn tracker_hostil_e_cortado_e_o_torrent_conclui_pelo_bom() {
+fn hostile_tracker_is_cut_off_and_the_torrent_completes_through_the_good_one() {
     with_network(|| async {
         let hostile = HostileTracker::start();
         let scene = scenario().await;
