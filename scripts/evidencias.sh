@@ -136,8 +136,8 @@ janela "$casa" "$lista"
 casa=$(nova_casa remover)
 cp -R "$pasta/origem/fotos-da-serra" "$casa/Downloads/"
 cli "$casa" baixar "$pasta/fotos-da-serra.torrent" --so 0,1 --usar-existentes --sair-ao-concluir > /dev/null
-# Do "Cancelar", Shift+Tab duas vezes chega em "Apagar também os arquivos".
-remover="espera 1.5;tecla ArrowDown;tecla Delete;espera 0.4;tecla shift+Tab;tecla shift+Tab;tecla Space;espera 0.6;"
+# Do "Cancelar", Shift+Tab chega em "Apagar também os arquivos".
+remover="espera 1.5;tecla ArrowDown;tecla Delete;espera 0.4;tecla shift+Tab;tecla Space;espera 0.6;"
 janela "$casa" "$remover$(fotos remover 960x600 1280x800 1440x900)"
 
 # Adicionar: a prévia com a pasta final e os arquivos.

@@ -1,8 +1,9 @@
 //! Peças da interface. Todas têm nome acessível, anel de foco e estado desligado visível.
 
 use egui::{
-    Align2, Color32, FontId, Galley, Id, Rect, Response, Sense, Stroke, StrokeKind, TextEdit, Ui,
-    Vec2, WidgetInfo, accesskit, accesskit::Role, pos2,
+    Align, Align2, Color32, EventFilter, FontId, Galley, Id, Key, Layout, Modifiers, Rect,
+    Response, ScrollArea, Sense, Stroke, StrokeKind, TextEdit, Ui, Vec2, WidgetInfo, accesskit,
+    accesskit::Role, pos2, scroll_area::ScrollAreaOutput,
 };
 
 use crate::{
@@ -242,6 +243,78 @@ fn texto_do_campo(
                 .desired_width(miolo.width()),
         )
         .accessible_name(nome)
+}
+
+/// Grupo encostado à direita, desenhado na ordem de leitura. Num `right_to_left` puro o Tab andaria
+/// de trás para a frente. A largura só se conhece depois de desenhar.
+pub fn em_ordem<R>(ui: &mut Ui, conteudo: impl FnOnce(&mut Ui) -> R) -> R {
+    let id = ui.unique_id().with("em ordem");
+    let largura = ui.data(|dados| dados.get_temp(id)).unwrap_or(0.0);
+    let em_linha = Layout::left_to_right(Align::Center);
+    let saida = ui.allocate_ui_with_layout(Vec2::new(largura, ALTURA), em_linha, conteudo);
+    let usada = saida.response.rect.width();
+    if usada != largura {
+        ui.data_mut(|dados| dados.insert_temp(id, usada));
+        ui.ctx().request_discard("largura do grupo");
+    }
+    saida.inner
+}
+
+/// Área que rola também pelo teclado: com só texto dentro, o Tab não teria onde parar.
+/// `linha` é quanto cada seta anda; `mostrar` recebe a área pronta e põe o conteúdo nela.
+pub fn rolavel(
+    ui: &mut Ui,
+    tokens: &Tokens,
+    nome: &str,
+    (altura, linha): (f32, f32),
+    mostrar: impl FnOnce(&mut Ui, ScrollArea) -> ScrollAreaOutput<()>,
+) {
+    let id = ui.unique_id().with(nome);
+    let mut area = ScrollArea::vertical()
+        .id_salt(nome)
+        .max_height(altura)
+        .auto_shrink([false, true]);
+    if let Some(novo) = ui.data_mut(|dados| dados.remove_temp(id)) {
+        area = area.vertical_scroll_offset(novo);
+    }
+    let saida = mostrar(ui, area);
+    let pagina = saida.inner_rect.height();
+    let fim = saida.content_size.y - pagina;
+    // O que cabe inteiro não precisa de mais uma parada do Tab.
+    if fim <= 0.5 {
+        return;
+    }
+    let resposta = ui.interact(saida.inner_rect, id, Sense::focusable_noninteractive());
+    resposta.widget_info(|| WidgetInfo::labeled(Role::ScrollView, ui.is_enabled(), nome));
+    foco_por_fora(ui, tokens, &resposta);
+    if !resposta.has_focus() {
+        return;
+    }
+    // Sem isto, seta para cima e para baixo trocariam de controle.
+    let setas = EventFilter {
+        vertical_arrows: true,
+        ..Default::default()
+    };
+    ui.memory_mut(|memoria| memoria.set_focus_lock_filter(id, setas));
+    let antes = saida.state.clamped_offset().y;
+    let mut novo = antes;
+    ui.input_mut(|entrada| {
+        for (tecla, passo) in [
+            (Key::ArrowUp, -linha),
+            (Key::ArrowDown, linha),
+            (Key::PageUp, -pagina),
+            (Key::PageDown, pagina),
+            (Key::Home, -fim),
+            (Key::End, fim),
+        ] {
+            let vezes = entrada.count_and_consume_key(Modifiers::NONE, tecla);
+            novo = (novo + passo * vezes as f32).clamp(0.0, fim);
+        }
+    });
+    if novo != antes {
+        ui.data_mut(|dados| dados.insert_temp(id, novo));
+        ui.ctx().request_repaint();
+    }
 }
 
 pub fn caixa(ui: &mut Ui, tokens: &Tokens, marcada: &mut bool, texto: &str) -> Response {

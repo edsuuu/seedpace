@@ -598,3 +598,179 @@ fn a_pasta_da_pessoa_aparece_e_e_aceita_como_til() {
         [Pedido::Adicionar(previa().id, esperada)]
     );
 }
+
+/// Nove arquivos em `pasta`, com nomes que dizem o número.
+fn nove(pasta: &str) -> Vec<PathBuf> {
+    (1..=9)
+        .map(|numero| Path::new(pasta).join(format!("meu-{numero}.txt")))
+        .collect()
+}
+
+/// Leva o foco por Tab até a área que rola e devolve se chegou.
+fn tab_ate(janela: &mut Janela, papel: Role) -> bool {
+    for _ in 0..12 {
+        let focado = janela.query_all_by_role(papel).any(|no| no.is_focused());
+        if focado {
+            return true;
+        }
+        janela.key_press(Key::Tab);
+        janela.run();
+    }
+    false
+}
+
+/// Com o foco na lista de nove, cada tecla mostra o que promete e o foco não sai dela.
+fn andar_pelos_nove(janela: &mut Janela) {
+    assert!(tem(janela, "meu-1.txt") && !tem(janela, "meu-9.txt"));
+    for (tecla, a_vista, escondido) in [
+        (Key::End, "meu-9.txt", "meu-1.txt"),
+        (Key::Home, "meu-1.txt", "meu-9.txt"),
+        (Key::PageDown, "meu-6.txt", "meu-1.txt"),
+        (Key::PageUp, "meu-1.txt", "meu-6.txt"),
+    ] {
+        janela.key_press(tecla);
+        janela.run();
+        assert!(tem(janela, a_vista), "{tecla:?} não mostrou {a_vista}");
+        assert!(!tem(janela, escondido), "{tecla:?} deixou {escondido}");
+    }
+    for numero in 1..=9 {
+        let nome = format!("meu-{numero}.txt");
+        let mut setas = 0;
+        while !tem(janela, &nome) {
+            setas += 1;
+            assert!(setas < 9, "as setas não chegam a {nome}");
+            janela.key_press(Key::ArrowDown);
+            janela.run();
+        }
+    }
+    janela.key_press(Key::ArrowUp);
+    janela.run();
+    let mut areas = janela.query_all_by_role(Role::ScrollView);
+    assert!(areas.any(|no| no.is_focused()), "o foco saiu da lista");
+}
+
+#[test]
+fn remover_apagando_mostra_todos_os_nomes_so_pelo_teclado() {
+    let torrents = vec![torrent(1, "album", Estado::Semeando)];
+    let mut janela = abrir(torrents, Tema::Escuro, MINIMA, 1.0);
+    janela.key_press(Key::ArrowDown);
+    janela.key_press(Key::Delete);
+    janela.run();
+    assert!(tab_ate(&mut janela, Role::CheckBox));
+    janela.key_press(Key::Space);
+    janela.run();
+    janela.state_mut().ja_existiam = Some(JaExistiam {
+        saem: nove("Downloads/album"),
+        ficam: vec![],
+    });
+    janela.run();
+
+    assert!(tab_ate(&mut janela, Role::ScrollView));
+    let nome = "arquivos que já estavam na pasta também serão apagados";
+    assert!(janela.get_by_label(nome).is_focused());
+    assert_eq!(janela.unnamed_widgets(), Vec::<String>::new());
+    andar_pelos_nove(&mut janela);
+}
+
+#[test]
+fn arquivos_existentes_do_adicionar_rolam_pelo_teclado() {
+    let mut janela = abrir(vec![], Tema::Escuro, MINIMA, 1.0);
+    abrir_o_dialogo(&mut janela, vec![arquivo("fotos.torrent")]);
+    responder_previa(&mut janela);
+    janela.key_press(Key::Enter);
+    janela.run();
+    janela.state_mut().resposta = Some(Err(Erro::DestinoOcupado {
+        existentes: nove("Downloads/fotos-da-serra"),
+    }));
+    janela.run();
+    janela.state_mut().resposta = None;
+    janela.run();
+    assert!(tab_ate(&mut janela, Role::ScrollView));
+    andar_pelos_nove(&mut janela);
+}
+
+#[test]
+fn erro_comprido_rola_pelo_teclado_e_o_curto_nao_para_o_tab() {
+    for (linhas, rola) in [(1, false), (40, true)] {
+        let mut janela = abrir(vec![], Tema::Escuro, MINIMA, 1.0);
+        abrir_o_dialogo(&mut janela, vec![arquivo("ruim.torrent")]);
+        let motivo = "motivo\n".repeat(linhas);
+        janela.state_mut().previa = Some(Err(Erro::TorrentInvalido(motivo)));
+        janela.run();
+        assert_eq!(tab_ate(&mut janela, Role::ScrollView), rola);
+        if !rola {
+            continue;
+        }
+        let topo = |janela: &Janela| janela.get_by_label_contains("motivo").rect().top();
+        let antes = topo(&janela);
+        janela.key_press(Key::End);
+        janela.run();
+        assert!(topo(&janela) < antes, "End não rolou o erro");
+    }
+}
+
+#[test]
+fn avisos_compridos_rolam_pelo_teclado() {
+    let mut janela = abrir(sessao(), Tema::Escuro, MINIMA, 1.0);
+    janela.state_mut().avisos = (1..=60).map(|n| format!("aviso de número {n}")).collect();
+    janela.run();
+    janela.get_by_role(Role::Alert).click();
+    janela.run();
+    assert!(tab_ate(&mut janela, Role::ScrollView));
+    let topo = |janela: &Janela| janela.get_by_label("aviso de número 60").rect().top();
+    let antes = topo(&janela);
+    janela.key_press(Key::PageDown);
+    janela.run();
+    assert!(topo(&janela) < antes, "PageDown não rolou os avisos");
+}
+
+/// Nome de quem tem o foco depois de cada Tab.
+fn caminho_do_tab(janela: &mut Janela, quantos: usize) -> Vec<String> {
+    let mut nomes = Vec::new();
+    for _ in 0..quantos {
+        janela.key_press(Key::Tab);
+        janela.run();
+        let focado = janela.query_all(egui_kittest::kittest::By::new());
+        let mut focado = focado.filter(|no| no.is_focused());
+        nomes.push(
+            focado
+                .next()
+                .and_then(|no| no.accesskit_node().label())
+                .unwrap_or_default(),
+        );
+    }
+    nomes
+}
+
+#[test]
+fn tab_segue_a_ordem_de_leitura_nos_grupos_a_direita() {
+    let torrents = vec![torrent(1, "album", Estado::Baixando)];
+    let mut janela = abrir(torrents, Tema::Escuro, JANELA, 1.0);
+    janela.key_press(Key::ArrowDown);
+    janela.run();
+    let caminho = caminho_do_tab(&mut janela, 40);
+    let em_ordem = |nomes: &[&str]| {
+        assert!(
+            caminho.windows(nomes.len()).any(|trecho| trecho == nomes),
+            "{nomes:?} fora de ordem em {caminho:?}"
+        );
+    };
+    em_ordem(&["Filtrar por nome", "Ajustes"]);
+    em_ordem(&[
+        "Para o topo da fila",
+        "Subir na fila",
+        "Descer na fila",
+        "Verificar de novo",
+        "Abrir pasta",
+    ]);
+
+    janela.key_press_modifiers(Modifiers::COMMAND, Key::Comma);
+    janela.run();
+    let pasta = janela.get_by_label("Pasta padrão");
+    assert!(pasta.is_focused(), "os ajustes não abrem no primeiro campo");
+    let caminho = caminho_do_tab(&mut janela, 20);
+    assert!(
+        caminho.windows(2).any(|par| par == ["Cancelar", "Salvar"]),
+        "{caminho:?}"
+    );
+}

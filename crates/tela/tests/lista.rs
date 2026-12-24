@@ -163,7 +163,8 @@ fn delete_confirma_antes_e_esc_desiste() {
 
     janela.key_press(Key::Delete);
     janela.run();
-    janela.key_press_modifiers(Modifiers::SHIFT, Key::Tab);
+    // "Remover" vem depois de "Cancelar", na leitura e no Tab.
+    janela.key_press(Key::Tab);
     janela.run();
     janela.key_press(Key::Enter);
     janela.run();
@@ -435,7 +436,7 @@ fn leitor_de_tela_que_foca_uma_linha_passa_a_agir_nela() {
     janela.key_press(Key::Delete);
     janela.run();
     assert!(janela.query_by_role(Role::Dialog).is_some());
-    janela.key_press_modifiers(Modifiers::SHIFT, Key::Tab);
+    janela.key_press(Key::Tab);
     janela.run();
     janela.key_press(Key::Enter);
     janela.run();

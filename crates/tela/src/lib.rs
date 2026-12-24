@@ -22,7 +22,7 @@ use egui::{
 };
 
 use canal::Canais;
-use componentes::{Peso, aba, aviso, botao, campo};
+use componentes::{Peso, aba, aviso, botao, campo, em_ordem};
 use detalhe::Painel;
 use dialogos::{Ajustes, Dialogo};
 use lista::{Linha, Ordem, Selecao};
@@ -560,26 +560,29 @@ impl Tela {
                 }
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if botao(ui, tokens, Peso::Discreto, icones::AJUSTES, "Ajustes", true).clicked() {
-                    self.abrir_ajustes(retrato);
-                }
-                if !retrato.torrents.is_empty() {
-                    let largura = ui.available_width().min(260.0);
-                    let filtro = campo(
-                        ui,
-                        tokens,
-                        id_do_filtro(),
-                        icones::FILTRAR,
-                        "Filtrar por nome",
-                        &mut self.filtro,
-                        largura,
-                    );
-                    if filtro.lost_focus() && ui.input(|i| i.key_pressed(Key::Escape)) {
-                        self.filtro.clear();
-                        self.atualizar_vista(retrato);
-                        self.voltar_ao_cursor(ui.ctx());
+                let largura = (ui.available_width() - ALTURA - 8.0).clamp(0.0, 260.0);
+                em_ordem(ui, |ui| {
+                    if !retrato.torrents.is_empty() {
+                        let filtro = campo(
+                            ui,
+                            tokens,
+                            id_do_filtro(),
+                            icones::FILTRAR,
+                            "Filtrar por nome",
+                            &mut self.filtro,
+                            largura,
+                        );
+                        if filtro.lost_focus() && ui.input(|i| i.key_pressed(Key::Escape)) {
+                            self.filtro.clear();
+                            self.atualizar_vista(retrato);
+                            self.voltar_ao_cursor(ui.ctx());
+                        }
                     }
-                }
+                    if botao(ui, tokens, Peso::Discreto, icones::AJUSTES, "Ajustes", true).clicked()
+                    {
+                        self.abrir_ajustes(retrato);
+                    }
+                });
             });
         });
     }

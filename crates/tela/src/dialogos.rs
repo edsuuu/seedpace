@@ -5,15 +5,13 @@ use std::path::{Path, PathBuf};
 use correnteza_nucleo::{
     Adicao, Config, Erro, Estado, Fonte, Id, Previa, Resumo, Retrato, Tema, caminho, formato,
 };
-use egui::{
-    Align, Frame, Key, Layout, Modal, Modifiers, RichText, ScrollArea, Spinner, Ui, UiKind, Vec2,
-};
+use egui::{Align, Frame, Key, Layout, Modal, Modifiers, RichText, Spinner, Ui, UiKind, Vec2};
 
 use crate::{
     Entrada, JaExistiam, Pedido, Tela,
     arvore::{Arvore, LINHA},
     caminhos::{curto, por_extenso},
-    componentes::{self, Peso, botao, caixa, entrada},
+    componentes::{self, Peso, botao, caixa, em_ordem, entrada, rolavel},
     icones,
     tema::{self, ALTURA, Tokens},
 };
@@ -400,18 +398,16 @@ fn listar(
     ui.label(RichText::new(format!("{} {frase}:", arquivos.len())).color(cor));
     ui.add_space(4.0);
     // Altura em linhas inteiras: nada aparece pela metade. Quatro, para as duas listas caberem.
-    ScrollArea::vertical()
-        .id_salt(um)
-        .max_height(4.0 * 18.0)
-        .auto_shrink([false, true])
-        .show_rows(ui, 18.0, arquivos.len(), |ui, visiveis| {
+    rolavel(ui, tokens, frase, (4.0 * 18.0, 18.0), |ui, area| {
+        area.show_rows(ui, 18.0, arquivos.len(), |ui, visiveis| {
             for arquivo in &arquivos[visiveis] {
                 ui.allocate_ui(Vec2::new(ui.available_width(), 18.0), |ui| {
                     ui.set_height(18.0);
                     linha_cortada(ui, &curto(casa, arquivo), tema::numero(), tokens.texto);
                 });
             }
-        });
+        })
+    });
 }
 
 fn desenhar_adicionar(
@@ -546,9 +542,12 @@ fn esperar_previa(
     });
     ui.add_space(24.0);
     let (mut cancelar, mut deixar) = (false, false);
-    ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+    botoes_do_dialogo(ui, |ui| {
+        let texto = if magnet { "Cancelar busca" } else { "Cancelar" };
+        let nao = botao(ui, tokens, Peso::Comum, icones::LIMPAR, texto, false);
+        cancelar = nao.clicked();
         if magnet {
-            let botao_ = botao(
+            let buscando = botao(
                 ui,
                 tokens,
                 Peso::Comum,
@@ -556,13 +555,10 @@ fn esperar_previa(
                 "Deixar buscando",
                 false,
             );
-            focar_ao_abrir(ui, &botao_);
-            deixar = botao_.clicked();
+            focar_ao_abrir(ui, &buscando);
+            deixar = buscando.clicked();
         }
-        let texto = if magnet { "Cancelar busca" } else { "Cancelar" };
-        let botao_ = botao(ui, tokens, Peso::Comum, icones::LIMPAR, texto, false);
-        focar_ao_abrir(ui, &botao_);
-        cancelar = botao_.clicked();
+        focar_ao_abrir(ui, &nao);
     });
     if cancelar || esc {
         dialogo.desistir(pedidos);
@@ -739,20 +735,20 @@ fn formulario(
     let pronto =
         !parado && !nenhum && !dialogo.pasta.trim().is_empty() && !sem_saida && !falta_confirmar;
     let (mut adicionar, mut cancelar) = (false, false);
-    ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+    botoes_do_dialogo(ui, |ui| {
         let texto = if parado {
             "Adicionando…"
         } else {
             "Adicionar"
         };
-        let sim = ui
-            .add_enabled_ui(pronto, |ui| {
-                botao(ui, tokens, Peso::Principal, icones::ADICIONAR, texto, false)
-            })
-            .inner;
         let nao = ui
             .add_enabled_ui(!parado, |ui| {
                 botao(ui, tokens, Peso::Comum, icones::LIMPAR, "Cancelar", false)
+            })
+            .inner;
+        let sim = ui
+            .add_enabled_ui(pronto, |ui| {
+                botao(ui, tokens, Peso::Principal, icones::ADICIONAR, texto, false)
             })
             .inner;
         // Adicionar não sobrescreve nada sem confirmação: pode ser o que o Enter faz.
@@ -845,16 +841,15 @@ fn mostrar_recusa(
             ui.label(RichText::new(explicacao).color(tokens.verificando));
             ui.add_space(4.0);
             // O motor devolve o caminho sem links; o mostrado pode ter vindo digitado com eles.
-            ScrollArea::vertical()
-                .id_salt("existentes")
-                .max_height(48.0)
-                .auto_shrink([false, true])
-                .show_rows(ui, 16.0, quantos, |ui, visiveis| {
+            let nome = "Arquivos que já existem no destino";
+            rolavel(ui, tokens, nome, (48.0, 16.0), |ui, area| {
+                area.show_rows(ui, 16.0, quantos, |ui, visiveis| {
                     for arquivo in &existentes[visiveis] {
                         let relativo = arquivo.strip_prefix(destino).unwrap_or(arquivo);
                         linha_cortada(ui, &curto(casa, relativo), tema::numero(), tokens.texto);
                     }
-                });
+                })
+            });
             ui.add_space(8.0);
             caixa(
                 ui,
@@ -905,7 +900,8 @@ fn desenhar_ajustes(
     ui.horizontal(|ui| {
         rotulo(ui, "Pasta padrão");
         let largura = (ui.available_width() - 112.0).max(80.0);
-        entrada(ui, tokens, "Pasta padrão", "", &mut ajustes.pasta, largura);
+        let pasta = entrada(ui, tokens, "Pasta padrão", "", &mut ajustes.pasta, largura);
+        focar_ao_abrir(ui, &pasta);
         let escolher = botao(
             ui,
             tokens,
@@ -914,7 +910,6 @@ fn desenhar_ajustes(
             "Escolher…",
             false,
         );
-        focar_ao_abrir(ui, &escolher);
         if escolher.clicked() {
             pedidos.push(Pedido::EscolherPasta);
         }
@@ -1006,32 +1001,29 @@ fn lista_de_avisos(ui: &mut Ui, contexto: &Contexto, pedidos: &mut Vec<Pedido>) 
     if entrada.avisos.is_empty() {
         ui.label(RichText::new("Nenhum aviso.").color(tokens.texto_2));
     }
-    ScrollArea::vertical()
-        .id_salt("avisos")
-        .max_height((ui.ctx().content_rect().height() - 220.0).max(80.0))
-        .auto_shrink([false, true])
-        .show(ui, |ui| {
+    let altura = (ui.ctx().content_rect().height() - 220.0).max(80.0);
+    rolavel(ui, tokens, "Lista de avisos", (altura, 18.0), |ui, area| {
+        area.show(ui, |ui| {
             for aviso in entrada.avisos.iter().rev() {
                 ui.add(egui::Label::new(RichText::new(aviso).color(tokens.texto)).wrap());
                 ui.add_space(10.0);
             }
-        });
-    ui.add_space(16.0);
-    let (limpar, fechar) = ui
-        .with_layout(Layout::right_to_left(Align::Min), |ui| {
-            let fechar = botao(ui, tokens, Peso::Comum, icones::LIMPAR, "Fechar", false);
-            focar_ao_abrir(ui, &fechar);
-            let limpar = botao(
-                ui,
-                tokens,
-                Peso::Discreto,
-                icones::REMOVER,
-                "Limpar avisos",
-                false,
-            );
-            (limpar.clicked(), fechar.clicked())
         })
-        .inner;
+    });
+    ui.add_space(16.0);
+    let (limpar, fechar) = botoes_do_dialogo(ui, |ui| {
+        let limpar = botao(
+            ui,
+            tokens,
+            Peso::Discreto,
+            icones::REMOVER,
+            "Limpar avisos",
+            false,
+        );
+        let fechar = botao(ui, tokens, Peso::Comum, icones::LIMPAR, "Fechar", false);
+        focar_ao_abrir(ui, &fechar);
+        (limpar.clicked(), fechar.clicked())
+    });
     if limpar {
         pedidos.push(Pedido::LimparAvisos);
     }
@@ -1039,13 +1031,11 @@ fn lista_de_avisos(ui: &mut Ui, contexto: &Contexto, pedidos: &mut Vec<Pedido>) 
 }
 
 fn texto_de_erro(ui: &mut Ui, tokens: &Tokens, texto: &str) {
-    ScrollArea::vertical()
-        .id_salt("erro")
-        .max_height(96.0)
-        .auto_shrink([false, true])
-        .show(ui, |ui| {
+    rolavel(ui, tokens, "Mensagem de erro", (96.0, 18.0), |ui, area| {
+        area.show(ui, |ui| {
             ui.add(egui::Label::new(RichText::new(texto).color(tokens.erro)).wrap());
-        });
+        })
+    });
 }
 
 /// Uma linha, cortada no meio se não couber, inteira na dica.
@@ -1075,6 +1065,12 @@ fn titulo_do_dialogo(ui: &mut Ui, tokens: &Tokens, texto: &str) {
     crate::titulo(ui, tokens, texto);
 }
 
+/// Os botões do fim do diálogo, encostados à direita.
+fn botoes_do_dialogo<R>(ui: &mut Ui, botoes: impl FnOnce(&mut Ui) -> R) -> R {
+    ui.with_layout(Layout::right_to_left(Align::Min), |ui| em_ordem(ui, botoes))
+        .inner
+}
+
 /// Devolve se a pessoa confirmou e se cancelou.
 fn rodape_do_dialogo(
     ui: &mut Ui,
@@ -1083,17 +1079,16 @@ fn rodape_do_dialogo(
     confirmar: &str,
     pronto: bool,
 ) -> (bool, bool) {
-    ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+    botoes_do_dialogo(ui, |ui| {
+        let nao = botao(ui, tokens, Peso::Comum, icones::LIMPAR, "Cancelar", false);
         let sim = ui
             .add_enabled_ui(pronto, |ui| {
                 botao(ui, tokens, Peso::Principal, icone, confirmar, false)
             })
             .inner;
-        let nao = botao(ui, tokens, Peso::Comum, icones::LIMPAR, "Cancelar", false);
         focar_ao_abrir(ui, &nao);
         (sim.clicked(), nao.clicked())
     })
-    .inner
 }
 
 /// Põe o teclado dentro do diálogo. Enter sem querer não pode confirmar nada que apague.

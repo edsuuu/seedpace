@@ -96,7 +96,9 @@ impl Tela {
             Vec2::new(ui.available_width(), ALTURA),
             Layout::right_to_left(Align::Center),
             |ui| {
-                self.acoes_do_torrent(ui, tokens, torrent, pedidos);
+                componentes::em_ordem(ui, |ui| {
+                    self.acoes_do_torrent(ui, tokens, torrent, pedidos);
+                });
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                     let largura = ui.available_width();
                     let nome = componentes::texto_cortado(
@@ -112,7 +114,6 @@ impl Tela {
         );
     }
 
-    /// Da direita para a esquerda: a primeira chamada fica na ponta.
     fn acoes_do_torrent(
         &mut self,
         ui: &mut Ui,
@@ -151,30 +152,16 @@ impl Tela {
             }
             return;
         }
-        if torrent.estado == Estado::ComErro {
-            let tentar = botao(
-                ui,
-                tokens,
-                Peso::Principal,
-                icones::VERIFICANDO,
-                "Tentar de novo",
-                false,
-            );
-            if tentar.clicked() {
-                pedidos.push(Pedido::Retomar(id));
-            }
-        }
-        if !torrent.pasta.as_os_str().is_empty() {
-            let abrir = botao(
-                ui,
-                tokens,
-                Peso::Comum,
-                icones::ABRIR_PASTA,
-                "Abrir pasta",
-                false,
-            );
-            if abrir.clicked() {
-                pedidos.push(Pedido::AbrirPasta(torrent.pasta.clone()));
+        if matches!(torrent.estado, Estado::NaFila | Estado::Baixando) {
+            let ordem = torrent.ordem;
+            for (icone, texto, para) in [
+                (icones::TOPO, "Para o topo da fila", 0),
+                (icones::SUBIR, "Subir na fila", ordem.saturating_sub(1)),
+                (icones::DESCER, "Descer na fila", ordem.saturating_add(1)),
+            ] {
+                if botao(ui, tokens, Peso::Discreto, icone, texto, true).clicked() {
+                    pedidos.push(Pedido::MoverNaFila(id, para));
+                }
             }
         }
         if !matches!(torrent.estado, Estado::Verificando | Estado::ComErro) {
@@ -190,16 +177,30 @@ impl Tela {
                 pedidos.push(Pedido::Verificar(id));
             }
         }
-        if matches!(torrent.estado, Estado::NaFila | Estado::Baixando) {
-            let ordem = torrent.ordem;
-            for (icone, texto, para) in [
-                (icones::DESCER, "Descer na fila", ordem.saturating_add(1)),
-                (icones::SUBIR, "Subir na fila", ordem.saturating_sub(1)),
-                (icones::TOPO, "Para o topo da fila", 0),
-            ] {
-                if botao(ui, tokens, Peso::Discreto, icone, texto, true).clicked() {
-                    pedidos.push(Pedido::MoverNaFila(id, para));
-                }
+        if !torrent.pasta.as_os_str().is_empty() {
+            let abrir = botao(
+                ui,
+                tokens,
+                Peso::Comum,
+                icones::ABRIR_PASTA,
+                "Abrir pasta",
+                false,
+            );
+            if abrir.clicked() {
+                pedidos.push(Pedido::AbrirPasta(torrent.pasta.clone()));
+            }
+        }
+        if torrent.estado == Estado::ComErro {
+            let tentar = botao(
+                ui,
+                tokens,
+                Peso::Principal,
+                icones::VERIFICANDO,
+                "Tentar de novo",
+                false,
+            );
+            if tentar.clicked() {
+                pedidos.push(Pedido::Retomar(id));
             }
         }
     }
