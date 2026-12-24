@@ -497,7 +497,8 @@ fn acabou(retrato: &Retrato, ids: Option<&[Id]>, opcoes: &Baixar) -> Result<bool
         Estado::Semeando => meta.is_some(),
         // "Concluído" também é o instante entre a conferência e a fila começar a semear.
         Estado::Concluido => meta.is_some_and(|meta| !atingiu(torrent, meta)),
-        Estado::Parado => !opcoes.parado,
+        // Com `--parado` não há download a esperar, e os metadados de um magnet podem nunca chegar.
+        Estado::Parado | Estado::BuscandoMetadados => !opcoes.parado,
         _ => true,
     };
     if pedidos(retrato, ids).any(esperando) {

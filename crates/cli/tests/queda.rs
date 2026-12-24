@@ -126,3 +126,43 @@ fn magnet_morto_antes_dos_metadados_guarda_a_pasta_e_os_arquivos() {
         semeador.fechar().await.unwrap();
     });
 }
+
+#[test]
+fn magnet_parado_sai_sem_esperar_os_metadados_e_continua_parado_quando_eles_chegam() {
+    com_rede(|| async {
+        let temporaria = pasta_temporaria();
+        let raiz = temporaria.path();
+        let origem = gerar_arquivos(&raiz.join("origem"), "fotos-da-serra", 1 << 20);
+        let torrent = raiz.join("fotos.torrent");
+        criar_torrent(&origem, &torrent).await;
+        let (estado, destino) = (raiz.join("estado"), raiz.join("destino"));
+        std::fs::create_dir(&destino).unwrap();
+        let previa: Previa =
+            serde_json::from_str(&certo(&estado, &["arquivos", texto(&torrent), "--json"]))
+                .unwrap();
+        let magnet = format!("magnet:?xt=urn:btih:{}&tr={}", previa.id, Tracker::url());
+
+        // Sem semeador, os metadados não chegam: `certo` reprova se o comando ficar esperando.
+        let baixar = ["baixar", &magnet, "--parado", "--pasta", texto(&destino)];
+        certo(&estado, &baixar);
+        assert!(certo(&estado, &["lista"]).contains(&previa.id.to_string()[..8]));
+
+        let semeador = semear(&raiz.join("semeador"), &torrent, &raiz.join("origem")).await;
+        let rodando = Aberto::iniciar(&estado, &["rodar"]);
+        let parado = rodando.esperar_estado(Estado::Parado);
+        rodando.interromper();
+        assert!(
+            !parado.aguarda_escolha,
+            "o pedido guardado vale: {parado:?}"
+        );
+        // A librqbit cria os arquivos já no registro, ainda sem conteúdo.
+        assert_eq!(parado.baixado, 0, "parado não baixa");
+        let no_disco = hashes(&destino.join("fotos-da-serra"));
+        assert!(
+            hashes(&origem)
+                .iter()
+                .all(|arquivo| !no_disco.contains(arquivo))
+        );
+        semeador.fechar().await.unwrap();
+    });
+}
