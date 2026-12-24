@@ -20,100 +20,104 @@ use seedpace_core::{AddOptions, Error, Id, Network, Preview, Snapshot, Source, S
 use seedpace_engine::Engine;
 use sha2::{Digest, Sha256};
 
-pub const PORTA_TRACKER: u16 = 4250;
-pub const PORTA_SEMEADOR: u16 = 4251;
-pub const PORTA_CLIENTE: u16 = 4252;
-pub const PORTA_FORA: u16 = 4255;
-pub const PORTA_HOSTIL: u16 = 4259;
-pub const PRAZO: Duration = Duration::from_secs(60);
+pub const TRACKER_PORT: u16 = 4250;
+pub const SEEDER_PORT: u16 = 4251;
+pub const CLIENT_PORT: u16 = 4252;
+pub const OUTSIDE_PORT: u16 = 4255;
+pub const HOSTILE_PORT: u16 = 4259;
+pub const DEADLINE: Duration = Duration::from_secs(60);
 
 /// Pedaços pequenos para o mapa ter o que mostrar com poucos megabytes.
-pub const PEDACO: u32 = 64 << 10;
+pub const PIECE: u32 = 64 << 10;
 
 /// Tracker HTTP mínimo: guarda as portas anunciadas e responde sempre com 127.0.0.1.
 pub struct Tracker {
-    parar: Arc<AtomicBool>,
+    stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
 
 impl Tracker {
     /// Espera a porta 4250 ficar livre. Quem tem o tracker tem as portas do projeto:
     /// é a trava única entre testes, inclusive de processos diferentes.
-    pub fn iniciar() -> Self {
-        let comeco = Instant::now();
-        let listen = loop {
-            match TcpListener::bind(("127.0.0.1", PORTA_TRACKER)) {
-                Ok(listen) => break listen,
-                Err(error) if comeco.elapsed() > 5 * PRAZO => {
-                    panic!("porta {PORTA_TRACKER}: {error}")
+    pub fn start() -> Self {
+        let start = Instant::now();
+        let listener = loop {
+            match TcpListener::bind(("127.0.0.1", TRACKER_PORT)) {
+                Ok(listener) => break listener,
+                Err(error) if start.elapsed() > 5 * DEADLINE => {
+                    panic!("porta {TRACKER_PORT}: {error}")
                 }
                 Err(_) => std::thread::sleep(Duration::from_millis(100)),
             }
         };
-        let parar = Arc::new(AtomicBool::new(false));
+        let stop = Arc::new(AtomicBool::new(false));
         let thread = std::thread::spawn({
-            let parar = parar.clone();
-            move || atender(&listen, &parar)
+            let stop = stop.clone();
+            move || serve(&listener, &stop)
         });
         Self {
-            parar,
+            stop,
             thread: Some(thread),
         }
     }
 
     pub fn url() -> String {
-        format!("http://127.0.0.1:{PORTA_TRACKER}/announce")
+        format!("http://127.0.0.1:{TRACKER_PORT}/announce")
     }
 }
 
 impl Drop for Tracker {
     fn drop(&mut self) {
-        self.parar.store(true, Ordering::Relaxed);
+        self.stop.store(true, Ordering::Relaxed);
         // Acorda o `accept` para a thread ver o aviso e soltar a porta.
-        drop(TcpStream::connect(("127.0.0.1", PORTA_TRACKER)));
+        drop(TcpStream::connect(("127.0.0.1", TRACKER_PORT)));
         if let Some(thread) = self.thread.take() {
             thread.join().ok();
         }
     }
 }
 
-fn atender(listen: &TcpListener, parar: &AtomicBool) {
+fn serve(listener: &TcpListener, stop: &AtomicBool) {
     let mut peers: HashMap<String, Vec<u16>> = HashMap::new();
-    for conexao in listen.incoming() {
-        if parar.load(Ordering::Relaxed) {
+    for connection in listener.incoming() {
+        if stop.load(Ordering::Relaxed) {
             return;
         }
-        let Ok(mut conexao) = conexao else { continue };
-        conexao.set_read_timeout(Some(Duration::from_secs(2))).ok();
-        let mut pedido = [0; 4096];
-        let lidos = conexao.read(&mut pedido).unwrap_or(0);
-        let pedido = String::from_utf8_lossy(&pedido[..lidos]);
-        let consulta = pedido.split([' ', '?']).nth(2).unwrap_or_default();
-        let campo = |name: &str| {
-            consulta
-                .split('&')
-                .filter_map(|par| par.split_once('='))
-                .find(|(chave, _)| *chave == name)
-                .map_or("", |(_, valor)| valor)
+        let Ok(mut connection) = connection else {
+            continue;
         };
-        let portas = peers.entry(campo("info_hash").to_lowercase()).or_default();
-        if let Ok(port) = campo("port").parse()
-            && !portas.contains(&port)
+        connection
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .ok();
+        let mut request = [0; 4096];
+        let received = connection.read(&mut request).unwrap_or(0);
+        let request = String::from_utf8_lossy(&request[..received]);
+        let query = request.split([' ', '?']).nth(2).unwrap_or_default();
+        let field = |name: &str| {
+            query
+                .split('&')
+                .filter_map(|pair| pair.split_once('='))
+                .find(|(key, _)| *key == name)
+                .map_or("", |(_, value)| value)
+        };
+        let ports = peers.entry(field("info_hash").to_lowercase()).or_default();
+        if let Ok(port) = field("port").parse()
+            && !ports.contains(&port)
         {
-            portas.push(port);
+            ports.push(port);
         }
-        let mut corpo = format!("d8:intervali1e5:peers{}:", portas.len() * 6).into_bytes();
-        for port in portas {
-            corpo.extend([127, 0, 0, 1]);
-            corpo.extend(port.to_be_bytes());
+        let mut body = format!("d8:intervali1e5:peers{}:", ports.len() * 6).into_bytes();
+        for port in ports {
+            body.extend([127, 0, 0, 1]);
+            body.extend(port.to_be_bytes());
         }
-        corpo.push(b'e');
-        let cabecalho = format!(
+        body.push(b'e');
+        let header = format!(
             "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-            corpo.len()
+            body.len()
         );
-        conexao.write_all(cabecalho.as_bytes()).ok();
-        conexao.write_all(&corpo).ok();
+        connection.write_all(header.as_bytes()).ok();
+        connection.write_all(&body).ok();
     }
 }
 
@@ -122,178 +126,180 @@ fn atender(listen: &TcpListener, parar: &AtomicBool) {
 /// já, `/desvio` manda procurar o tracker em `[::1]`, `/vizinho` entrega um par desta máquina e um de fora,
 /// e o resto pinga bytes sem nunca terminar.
 /// Só existe com o [`Tracker`] no ar, que é a trava das portas.
-pub struct TrackerHostil {
-    parar: Arc<AtomicBool>,
+pub struct HostileTracker {
+    stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
     /// Um por conexão, quando quem perguntou desliga.
-    pub ataques: mpsc::Receiver<Ataque>,
+    pub attacks: mpsc::Receiver<Attack>,
     /// Pedidos já recebidos, respondidos ou não.
-    pub pedidos: Arc<AtomicUsize>,
-    segurar: Arc<AtomicBool>,
+    pub requests: Arc<AtomicUsize>,
+    hold: Arc<AtomicBool>,
 }
 
 #[derive(Debug)]
-pub struct Ataque {
-    pub gigante: bool,
-    pub enviados: usize,
-    pub durou: Duration,
+pub struct Attack {
+    pub huge: bool,
+    pub sent: usize,
+    pub lasted: Duration,
 }
 
-impl TrackerHostil {
-    pub fn iniciar() -> Self {
-        let listen = TcpListener::bind(("127.0.0.1", PORTA_HOSTIL)).unwrap();
-        let parar = Arc::new(AtomicBool::new(false));
-        let segurar = Arc::new(AtomicBool::new(false));
-        let pedidos = Arc::new(AtomicUsize::new(0));
-        let (aviso, ataques) = mpsc::channel();
+impl HostileTracker {
+    pub fn start() -> Self {
+        let listener = TcpListener::bind(("127.0.0.1", HOSTILE_PORT)).unwrap();
+        let stop = Arc::new(AtomicBool::new(false));
+        let hold = Arc::new(AtomicBool::new(false));
+        let requests = Arc::new(AtomicUsize::new(0));
+        let (sender, attacks) = mpsc::channel();
         let thread = std::thread::spawn({
-            let (parar, segurar, pedidos) = (parar.clone(), segurar.clone(), pedidos.clone());
+            let (stop, hold, requests) = (stop.clone(), hold.clone(), requests.clone());
             // Cada resposta do enxame traz endereços novos.
-            let vez = Arc::new(AtomicUsize::new(0));
+            let turn = Arc::new(AtomicUsize::new(0));
             move || {
-                for conexao in listen.incoming().flatten() {
-                    if parar.load(Ordering::Relaxed) {
+                for connection in listener.incoming().flatten() {
+                    if stop.load(Ordering::Relaxed) {
                         return;
                     }
-                    let aviso = aviso.clone();
-                    let (segurar, pedidos, vez) = (segurar.clone(), pedidos.clone(), vez.clone());
+                    let sender = sender.clone();
+                    let (hold, requests, turn) = (hold.clone(), requests.clone(), turn.clone());
                     // Quem ouve pode já ter visto o que queria.
                     std::thread::spawn(move || {
-                        aviso.send(atacar(conexao, &segurar, &pedidos, &vez)).ok()
+                        sender
+                            .send(attack(connection, &hold, &requests, &turn))
+                            .ok()
                     });
                 }
             }
         });
         Self {
-            parar,
+            stop,
             thread: Some(thread),
-            ataques,
-            pedidos,
-            segurar,
+            attacks,
+            requests,
+            hold,
         }
     }
 
-    /// Daqui em diante os pedidos chegam e ficam sem resposta, até [`Self::soltar`].
-    pub fn segurar(&self) {
-        self.segurar.store(true, Ordering::Relaxed);
+    /// Daqui em diante os pedidos chegam e ficam sem resposta, até [`Self::release`].
+    pub fn hold(&self) {
+        self.hold.store(true, Ordering::Relaxed);
     }
 
-    pub fn soltar(&self) {
-        self.segurar.store(false, Ordering::Relaxed);
+    pub fn release(&self) {
+        self.hold.store(false, Ordering::Relaxed);
     }
 
-    pub fn url(rota: &str) -> String {
-        format!("http://127.0.0.1:{PORTA_HOSTIL}/{rota}")
+    pub fn url(route: &str) -> String {
+        format!("http://127.0.0.1:{HOSTILE_PORT}/{route}")
     }
 }
 
-impl Drop for TrackerHostil {
+impl Drop for HostileTracker {
     fn drop(&mut self) {
-        self.parar.store(true, Ordering::Relaxed);
-        drop(TcpStream::connect(("127.0.0.1", PORTA_HOSTIL)));
+        self.stop.store(true, Ordering::Relaxed);
+        drop(TcpStream::connect(("127.0.0.1", HOSTILE_PORT)));
         if let Some(thread) = self.thread.take() {
             thread.join().ok();
         }
     }
 }
 
-fn atacar(
-    mut conexao: TcpStream,
-    segurar: &AtomicBool,
-    pedidos: &AtomicUsize,
-    vez: &AtomicUsize,
-) -> Ataque {
-    const GIGANTE: usize = 256 << 20;
-    let mut pedido = [0; 4096];
-    let lidos = conexao.read(&mut pedido).unwrap_or(0);
-    let pedido = &pedido[..lidos];
-    pedidos.fetch_add(1, Ordering::Relaxed);
-    while segurar.load(Ordering::Relaxed) {
+fn attack(
+    mut connection: TcpStream,
+    hold: &AtomicBool,
+    requests: &AtomicUsize,
+    turn: &AtomicUsize,
+) -> Attack {
+    const HUGE: usize = 256 << 20;
+    let mut request = [0; 4096];
+    let received = connection.read(&mut request).unwrap_or(0);
+    let request = &request[..received];
+    requests.fetch_add(1, Ordering::Relaxed);
+    while hold.load(Ordering::Relaxed) {
         std::thread::sleep(Duration::from_millis(20));
     }
-    let comeco = Instant::now();
-    let gigante = pedido.starts_with(b"GET /gigante");
-    if pedido.starts_with(b"GET /desvio") {
-        let desvio = format!(
-            "HTTP/1.1 302 Found\r\nLocation: http://[::1]:{PORTA_FORA}/desvio\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+    let start = Instant::now();
+    let huge = request.starts_with(b"GET /gigante");
+    if request.starts_with(b"GET /desvio") {
+        let redirect = format!(
+            "HTTP/1.1 302 Found\r\nLocation: http://[::1]:{OUTSIDE_PORT}/desvio\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
         );
-        conexao.write_all(desvio.as_bytes()).ok();
-        return Ataque {
-            gigante,
-            enviados: 0,
-            durou: comeco.elapsed(),
+        connection.write_all(redirect.as_bytes()).ok();
+        return Attack {
+            huge,
+            sent: 0,
+            lasted: start.elapsed(),
         };
     }
-    let inteiro = if pedido.starts_with(b"GET /lixo") {
+    let whole = if request.starts_with(b"GET /lixo") {
         Some(vec![b'l'; (1 << 20) - 1])
-    } else if pedido.starts_with(b"GET /pressa") {
+    } else if request.starts_with(b"GET /pressa") {
         Some(b"d8:intervali0e5:peers0:e".to_vec())
-    } else if pedido.starts_with(b"GET /vizinho") {
+    } else if request.starts_with(b"GET /vizinho") {
         // 192.0.2.0/24 é reservada para documentação: não é de ninguém.
         Some(b"d8:intervali1e5:peers12:\xc0\x00\x02\x01\x00\x09\x7f\x00\x00\x01\x00\x09e".to_vec())
-    } else if pedido.starts_with(b"GET /enxame") {
-        Some(enxame(vez.fetch_add(1, Ordering::Relaxed)))
+    } else if request.starts_with(b"GET /enxame") {
+        Some(swarm(turn.fetch_add(1, Ordering::Relaxed)))
     } else {
         None
     };
-    let enviados = if let Some(corpo) = inteiro {
-        let cabecalho = format!(
+    let sent = if let Some(body) = whole {
+        let header = format!(
             "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-            corpo.len()
+            body.len()
         );
-        conexao.write_all(cabecalho.as_bytes()).ok();
-        conexao.write_all(&corpo).ok();
-        corpo.len()
+        connection.write_all(header.as_bytes()).ok();
+        connection.write_all(&body).ok();
+        body.len()
     } else {
-        let (cabecalho, bloco, pausa) = if gigante {
-            let cabecalho = format!("HTTP/1.1 200 OK\r\nContent-Length: {GIGANTE}\r\n\r\n");
-            (cabecalho, vec![b'0'; 64 << 10], Duration::ZERO)
+        let (header, block, pause) = if huge {
+            let header = format!("HTTP/1.1 200 OK\r\nContent-Length: {HUGE}\r\n\r\n");
+            (header, vec![b'0'; 64 << 10], Duration::ZERO)
         } else {
-            let cabecalho = "HTTP/1.1 200 OK\r\n\r\n".to_owned();
-            (cabecalho, vec![b'0'], Duration::from_millis(200))
+            let header = "HTTP/1.1 200 OK\r\n\r\n".to_owned();
+            (header, vec![b'0'], Duration::from_millis(200))
         };
-        let mut enviados = 0;
-        let mut continua = conexao.write_all(cabecalho.as_bytes()).is_ok();
-        while continua && enviados < GIGANTE {
-            std::thread::sleep(pausa);
-            continua = conexao.write_all(&bloco).is_ok();
-            enviados += bloco.len();
+        let mut sent = 0;
+        let mut going = connection.write_all(header.as_bytes()).is_ok();
+        while going && sent < HUGE {
+            std::thread::sleep(pause);
+            going = connection.write_all(&block).is_ok();
+            sent += block.len();
         }
-        enviados
+        sent
     };
-    Ataque {
-        gigante,
-        enviados,
-        durou: comeco.elapsed(),
+    Attack {
+        huge,
+        sent,
+        lasted: start.elapsed(),
     }
 }
 
 /// Resposta válida, pouco abaixo de 1 MiB, com 170 mil endereços de `127.0.0.0/8` que não se repetem
 /// entre respostas. Nada sai desta máquina: a porta 4258 não tem ninguém, e `127.0.0.x` não é usado.
-fn enxame(vez: usize) -> Vec<u8> {
-    const POR_RESPOSTA: usize = 170_000;
-    let mut corpo = format!("d8:intervali1e5:peers{}:", POR_RESPOSTA * 6).into_bytes();
-    for i in 0..POR_RESPOSTA {
-        let n = 256 + (vez * POR_RESPOSTA + i) % 0x00FF_0000;
-        corpo.extend([127, (n >> 16) as u8, (n >> 8) as u8, n as u8]);
-        corpo.extend(4258u16.to_be_bytes());
+fn swarm(turn: usize) -> Vec<u8> {
+    const PER_RESPONSE: usize = 170_000;
+    let mut body = format!("d8:intervali1e5:peers{}:", PER_RESPONSE * 6).into_bytes();
+    for i in 0..PER_RESPONSE {
+        let n = 256 + (turn * PER_RESPONSE + i) % 0x00FF_0000;
+        body.extend([127, (n >> 16) as u8, (n >> 8) as u8, n as u8]);
+        body.extend(4258u16.to_be_bytes());
     }
-    corpo.push(b'e');
-    corpo
+    body.push(b'e');
+    body
 }
 
 /// Roda o teste com o tracker no ar. O runtime morre antes do tracker, também em pânico,
 /// então as portas dos clientes já estão livres quando o próximo teste entra.
-pub fn com_rede<Teste: Future<Output = ()>>(teste: impl FnOnce() -> Teste) {
-    let _tracker = Tracker::iniciar();
+pub fn with_network<Test: Future<Output = ()>>(test: impl FnOnce() -> Test) {
+    let _tracker = Tracker::start();
     let runtime = tokio::runtime::Runtime::new().unwrap();
-    runtime.block_on(teste());
+    runtime.block_on(test());
 }
 
-pub fn pasta_temporaria() -> tempfile::TempDir {
-    let do_mac = Path::new("/private/tmp");
-    let base = if do_mac.is_dir() {
-        do_mac.to_owned()
+pub fn temp_dir() -> tempfile::TempDir {
+    let mac_dir = Path::new("/private/tmp");
+    let base = if mac_dir.is_dir() {
+        mac_dir.to_owned()
     } else {
         std::env::temp_dir()
     };
@@ -304,8 +310,8 @@ pub fn pasta_temporaria() -> tempfile::TempDir {
 }
 
 /// Bytes pseudoaleatórios que dependem só da semente.
-pub fn conteudo(semente: u64, size: usize) -> Vec<u8> {
-    let mut state = 0x9E37_79B9_7F4A_7C15 ^ semente;
+pub fn content(seed: u64, size: usize) -> Vec<u8> {
+    let mut state = 0x9E37_79B9_7F4A_7C15 ^ seed;
     let mut bytes = Vec::with_capacity(size + 8);
     while bytes.len() < size {
         state ^= state << 13;
@@ -317,125 +323,129 @@ pub fn conteudo(semente: u64, size: usize) -> Vec<u8> {
     bytes
 }
 
-/// Cria `<pasta>/<nome>` com três arquivos, um deles em subpasta, e devolve o caminho.
-pub fn gerar_arquivos(dir: &Path, name: &str, bytes_por_arquivo: usize) -> PathBuf {
+/// Cria `<dir>/<name>` com três arquivos, um deles em subpasta, e devolve o caminho.
+pub fn generate_files(dir: &Path, name: &str, bytes_per_file: usize) -> PathBuf {
     let root = dir.join(name);
     std::fs::create_dir_all(root.join("dia 2")).unwrap();
-    for (semente, arquivo) in ["cachoeira.raw", "trilha.raw", "dia 2/mirante.raw"]
+    for (seed, file) in ["cachoeira.raw", "trilha.raw", "dia 2/mirante.raw"]
         .iter()
         .enumerate()
     {
         // Tamanhos quebrados: a divisa entre arquivos cai no meio de um pedaço.
-        let size = bytes_por_arquivo + 1000 * (semente + 1);
-        std::fs::write(root.join(arquivo), conteudo(semente as u64 + 1, size)).unwrap();
+        let size = bytes_per_file + 1000 * (seed + 1);
+        std::fs::write(root.join(file), content(seed as u64 + 1, size)).unwrap();
     }
     root
 }
 
 /// SHA-256 de cada arquivo da pasta, com caminho relativo e em ordem.
 pub fn hashes(root: &Path) -> Vec<(PathBuf, String)> {
-    let mut lista = Vec::new();
-    let mut pastas = vec![root.to_owned()];
-    while let Some(dir) = pastas.pop() {
-        for entrada in std::fs::read_dir(dir).unwrap() {
-            let path = entrada.unwrap().path();
+    let mut list = Vec::new();
+    let mut dirs = vec![root.to_owned()];
+    while let Some(dir) = dirs.pop() {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
             if path.is_dir() {
-                pastas.push(path);
+                dirs.push(path);
                 continue;
             }
-            lista.push((path.strip_prefix(root).unwrap().to_owned(), sha256(&path)));
+            list.push((path.strip_prefix(root).unwrap().to_owned(), sha256(&path)));
         }
     }
-    lista.sort();
-    lista
+    list.sort();
+    list
 }
 
-pub fn sha256(arquivo: &Path) -> String {
-    let resumo = Sha256::digest(std::fs::read(arquivo).unwrap());
-    resumo.iter().map(|byte| format!("{byte:02x}")).collect()
+pub fn sha256(file: &Path) -> String {
+    let summary = Sha256::digest(std::fs::read(file).unwrap());
+    summary.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-/// Cria `<saida>` a partir de `root`, com o tracker de teste.
-pub async fn criar_torrent(root: &Path, saida: &Path) {
-    let bytes = seedpace_engine::criar(root, vec![Tracker::url()], Some(PEDACO))
+/// Cria `<output>` a partir de `root`, com o tracker de teste.
+pub async fn make_torrent(root: &Path, output: &Path) {
+    let bytes = seedpace_engine::create(root, vec![Tracker::url()], Some(PIECE))
         .await
         .unwrap();
-    std::fs::write(saida, bytes).unwrap();
+    std::fs::write(output, bytes).unwrap();
 }
 
-/// Semeia em 4251 o que já está em `<pasta>/<nome do torrent>`.
-pub async fn semear(state: &Path, torrent: &Path, dir: &Path) -> Engine {
-    let motor = Engine::abrir(state, Some(Network::local_only(PORTA_SEMEADOR)))
+/// Semeia em 4251 o que já está em `<dir>/<nome do torrent>`.
+pub async fn start_seeder(state: &Path, torrent: &Path, dir: &Path) -> Engine {
+    let engine = Engine::open(state, Some(Network::local_only(SEEDER_PORT)))
         .await
         .unwrap();
-    let id = motor
-        .previa(Source::File(torrent.to_owned()))
+    let id = engine
+        .preview(Source::File(torrent.to_owned()))
         .await
         .unwrap()
         .id;
-    let adicao = AddOptions {
+    let add_options = AddOptions {
         dir: dir.to_owned(),
         use_existing: true,
         ..Default::default()
     };
-    motor.adicionar(id, adicao).await.unwrap();
-    esperar(&motor, id, "semear", |retrato| {
-        retrato
+    engine.add(id, add_options).await.unwrap();
+    wait_for(&engine, id, "semear", |snapshot| {
+        snapshot
             .torrents
             .iter()
             .any(|torrent| torrent.completed_at.is_some())
     })
     .await;
-    motor
+    engine
 }
 
 /// Espera o retrato cumprir a condição; em 60 s desiste mostrando o último.
-pub async fn esperar(motor: &Engine, id: Id, o_que: &str, condicao: impl Fn(&Snapshot) -> bool) {
-    let mut retratos = motor.assinar();
-    let chegou = tokio::time::timeout(PRAZO, retratos.wait_for(|retrato| condicao(retrato))).await;
-    if chegou.is_err() {
-        panic!("{id} não chegou a {o_que}: {:#?}", motor.retrato().torrents);
+pub async fn wait_for(engine: &Engine, id: Id, what: &str, condition: impl Fn(&Snapshot) -> bool) {
+    let mut snapshots = engine.subscribe();
+    let arrived =
+        tokio::time::timeout(DEADLINE, snapshots.wait_for(|snapshot| condition(snapshot))).await;
+    if arrived.is_err() {
+        panic!(
+            "{id} não chegou a {what}: {:#?}",
+            engine.snapshot().torrents
+        );
     }
 }
 
 /// Um `.torrent` de três arquivos, um cliente sem ninguém semeando e uma pasta de destino vazia.
-pub struct Cenario {
-    pub _temporaria: tempfile::TempDir,
-    pub motor: Engine,
+pub struct Scenario {
+    pub _temp: tempfile::TempDir,
+    pub engine: Engine,
     pub state: PathBuf,
     pub torrent: PathBuf,
-    pub origem: PathBuf,
+    pub origin: PathBuf,
     pub destination: PathBuf,
-    pub previa: Preview,
+    pub preview: Preview,
 }
 
-pub async fn cenario() -> Cenario {
-    cenario_de(100_000).await
+pub async fn scenario() -> Scenario {
+    scenario_with(100_000).await
 }
 
-pub async fn cenario_de(bytes_por_arquivo: usize) -> Cenario {
-    let temporaria = pasta_temporaria();
-    let root = temporaria.path();
-    let origem = gerar_arquivos(&root.join("origem"), "fotos-da-serra", bytes_por_arquivo);
+pub async fn scenario_with(bytes_per_file: usize) -> Scenario {
+    let temp = temp_dir();
+    let root = temp.path();
+    let origin = generate_files(&root.join("origem"), "fotos-da-serra", bytes_per_file);
     let torrent = root.join("fotos.torrent");
-    criar_torrent(&origem, &torrent).await;
+    make_torrent(&origin, &torrent).await;
     let destination = root.join("destino");
     std::fs::create_dir(&destination).unwrap();
     let state = root.join("estado");
-    let motor = abrir(&state).await;
-    let previa = motor.previa(Source::File(torrent.clone())).await.unwrap();
-    Cenario {
-        _temporaria: temporaria,
-        motor,
+    let engine = open(&state).await;
+    let preview = engine.preview(Source::File(torrent.clone())).await.unwrap();
+    Scenario {
+        _temp: temp,
+        engine,
         state,
         torrent,
-        origem,
+        origin,
         destination,
-        previa,
+        preview,
     }
 }
 
-pub fn em(dir: &Path) -> AddOptions {
+pub fn to_dir(dir: &Path) -> AddOptions {
     AddOptions {
         dir: dir.to_owned(),
         ..Default::default()
@@ -443,25 +453,25 @@ pub fn em(dir: &Path) -> AddOptions {
 }
 
 /// Com a confirmação de que os arquivos que já estão lá são do torrent.
-pub fn confirmando(dir: &Path) -> AddOptions {
+pub fn confirming(dir: &Path) -> AddOptions {
     AddOptions {
         use_existing: true,
-        ..em(dir)
+        ..to_dir(dir)
     }
 }
 
 /// Abre o cliente de teste.
-pub async fn abrir(state: &Path) -> Engine {
-    tentar_abrir(state).await.unwrap()
+pub async fn open(state: &Path) -> Engine {
+    try_open(state).await.unwrap()
 }
 
-pub async fn tentar_abrir(state: &Path) -> Result<Engine, Error> {
-    Engine::abrir(state, Some(Network::local_only(PORTA_CLIENTE))).await
+pub async fn try_open(state: &Path) -> Result<Engine, Error> {
+    Engine::open(state, Some(Network::local_only(CLIENT_PORT))).await
 }
 
-pub async fn esperar_estado(motor: &Engine, id: Id, state: State) {
-    esperar(motor, id, &state.to_string(), |retrato| {
-        retrato
+pub async fn wait_for_state(engine: &Engine, id: Id, state: State) {
+    wait_for(engine, id, &state.to_string(), |snapshot| {
+        snapshot
             .torrents
             .iter()
             .any(|torrent| torrent.id == id && torrent.state == state)
@@ -469,46 +479,46 @@ pub async fn esperar_estado(motor: &Engine, id: Id, state: State) {
     .await;
 }
 
-pub fn resumo(motor: &Engine, id: Id) -> Summary {
-    let retrato = motor.retrato();
-    let torrent = retrato.torrents.iter().find(|torrent| torrent.id == id);
+pub fn summary(engine: &Engine, id: Id) -> Summary {
+    let snapshot = engine.snapshot();
+    let torrent = snapshot.torrents.iter().find(|torrent| torrent.id == id);
     torrent.unwrap().clone()
 }
 
 /// Semeia só uma parte: falta um dos três arquivos. Devolve quantos bytes ele tem para dar.
-pub async fn semear_parte(root: &Path, torrent: &Path, origem: &Path) -> (Engine, u64) {
+pub async fn start_partial_seeder(root: &Path, torrent: &Path, origin: &Path) -> (Engine, u64) {
     let dir = root.join("parte");
-    copiar(origem, &dir.join(origem.file_name().unwrap()));
+    copy_dir(origin, &dir.join(origin.file_name().unwrap()));
     std::fs::remove_file(dir.join("fotos-da-serra/trilha.raw")).unwrap();
-    let network = Some(Network::local_only(PORTA_SEMEADOR));
-    let motor = Engine::abrir(&root.join("estado-da-parte"), network)
+    let network = Some(Network::local_only(SEEDER_PORT));
+    let engine = Engine::open(&root.join("estado-da-parte"), network)
         .await
         .unwrap();
-    let previa = motor
-        .previa(Source::File(torrent.to_owned()))
+    let preview = engine
+        .preview(Source::File(torrent.to_owned()))
         .await
         .unwrap();
-    let adicao = AddOptions {
+    let add_options = AddOptions {
         use_existing: true,
-        ..em(&dir)
+        ..to_dir(&dir)
     };
-    motor.adicionar(previa.id, adicao).await.unwrap();
-    esperar_estado(&motor, previa.id, State::Downloading).await;
-    let tem = resumo(&motor, previa.id).downloaded;
-    assert!(tem > 0 && tem < previa.total);
-    (motor, tem)
+    engine.add(preview.id, add_options).await.unwrap();
+    wait_for_state(&engine, preview.id, State::Downloading).await;
+    let has = summary(&engine, preview.id).downloaded;
+    assert!(has > 0 && has < preview.total);
+    (engine, has)
 }
 
 /// Copia a pasta inteira.
-pub fn copiar(de: &Path, para: &Path) {
-    std::fs::create_dir_all(para).unwrap();
-    for entrada in std::fs::read_dir(de).unwrap() {
-        let path = entrada.unwrap().path();
-        let novo = para.join(path.file_name().unwrap());
+pub fn copy_dir(de: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(de).unwrap() {
+        let path = entry.unwrap().path();
+        let new = to.join(path.file_name().unwrap());
         if path.is_dir() {
-            copiar(&path, &novo);
+            copy_dir(&path, &new);
         } else {
-            std::fs::copy(&path, &novo).unwrap();
+            std::fs::copy(&path, &new).unwrap();
         }
     }
 }

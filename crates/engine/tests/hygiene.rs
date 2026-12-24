@@ -4,22 +4,22 @@
 
 use std::path::{Path, PathBuf};
 
-fn files(dir: &Path, extensao: &str, achados: &mut Vec<PathBuf>) {
-    for entrada in std::fs::read_dir(dir).into_iter().flatten() {
-        let path = entrada.unwrap().path();
+fn files(dir: &Path, extension: &str, found: &mut Vec<PathBuf>) {
+    for entry in std::fs::read_dir(dir).into_iter().flatten() {
+        let path = entry.unwrap().path();
         if path.is_dir() {
-            files(&path, extensao, achados);
-        } else if path.extension().is_some_and(|e| e == extensao) {
-            achados.push(path);
+            files(&path, extension, found);
+        } else if path.extension().is_some_and(|e| e == extension) {
+            found.push(path);
         }
     }
 }
 
 /// O que no código Rust de teste tira a rede de `Network::local_only`.
-fn violacoes(codigo: &str) -> Vec<String> {
+fn violations(code: &str) -> Vec<String> {
     // Sem espaços, a quebra de linha do rustfmt não esconde nada.
-    let junto: String = codigo.chars().filter(|c| !c.is_whitespace()).collect();
-    let proibidos = [
+    let joined: String = code.chars().filter(|c| !c.is_whitespace()).collect();
+    let forbidden = [
         "Rede::publica",
         "Rede{",
         "dht:true",
@@ -30,95 +30,92 @@ fn violacoes(codigo: &str) -> Vec<String> {
         ".upnp=",
         ".escuta=",
     ];
-    let mut achadas: Vec<String> = proibidos
+    let mut found: Vec<String> = forbidden
         .iter()
-        .filter(|proibido| junto.contains(*proibido))
-        .map(|proibido| (*proibido).to_owned())
+        .filter(|forbidden| joined.contains(*forbidden))
+        .map(|forbidden| (*forbidden).to_owned())
         .collect();
-    // `abrir` sem rede usa a guardada, que no primeiro uso é a pública.
-    for chamada in junto.split("Motor::abrir(").skip(1) {
-        let argumentos = chamada.split(".await").next().unwrap_or(chamada);
-        if argumentos.split([',', ')']).any(|a| a == "None") {
-            achadas.push("Motor::abrir(.., None)".to_owned());
+    // `open` sem rede usa a guardada, que no primeiro uso é a pública.
+    for call in joined.split("Motor::abrir(").skip(1) {
+        let arguments = call.split(".await").next().unwrap_or(call);
+        if arguments.split([',', ')']).any(|a| a == "None") {
+            found.push("Motor::abrir(.., None)".to_owned());
         }
     }
-    if junto.contains("CARGO_BIN_EXE_seedpace") && !junto.contains("\"--local-only\"") {
-        achadas.push("binário sem --local-only".to_owned());
+    if joined.contains("CARGO_BIN_EXE_seedpace") && !joined.contains("\"--local-only\"") {
+        found.push("binário sem --local-only".to_owned());
     }
-    achadas
+    found
 }
 
 #[test]
 fn nenhum_teste_monta_rede_fora_de_so_local() {
     let crates = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
-    let mut fontes = Vec::new();
+    let mut sources = Vec::new();
     // Só quem depende do motor alcança a rede. Os outros dois são garantidos pelo Cargo.
     for name in ["engine", "cli", "app"] {
-        files(&crates.join(name), "rs", &mut fontes);
+        files(&crates.join(name), "rs", &mut sources);
     }
     for name in ["ui", "core"] {
-        let manifesto = std::fs::read_to_string(crates.join(name).join("Cargo.toml")).unwrap();
-        assert!(!manifesto.contains("seedpace-engine"), "{name}");
-        assert!(!manifesto.contains("librqbit"), "{name}");
+        let manifest = std::fs::read_to_string(crates.join(name).join("Cargo.toml")).unwrap();
+        assert!(!manifest.contains("seedpace-engine"), "{name}");
+        assert!(!manifest.contains("librqbit"), "{name}");
     }
-    let mut conferidos = 0;
-    for fonte in fontes {
+    let mut checked = 0;
+    for source in sources {
         // Este arquivo cita os proibidos.
-        if fonte.ends_with("tests/hygiene.rs") {
+        if source.ends_with("tests/hygiene.rs") {
             continue;
         }
-        let codigo = std::fs::read_to_string(&fonte).unwrap();
-        let de_teste = fonte
+        let code = std::fs::read_to_string(&source).unwrap();
+        let is_test = source
             .components()
-            .any(|parte| parte.as_os_str() == "tests" || parte.as_os_str() == "examples");
-        let trecho = match de_teste {
-            true => Some(codigo.as_str()),
+            .any(|part| part.as_os_str() == "tests" || part.as_os_str() == "examples");
+        let section = match is_test {
+            true => Some(code.as_str()),
             // No código do produto, só os módulos de teste.
-            false => codigo.split_once("#[cfg(test)]").map(|(_, teste)| teste),
+            false => code.split_once("#[cfg(test)]").map(|(_, test)| test),
         };
-        if let Some(trecho) = trecho {
-            conferidos += 1;
+        if let Some(section) = section {
+            checked += 1;
             assert_eq!(
-                violacoes(trecho),
+                violations(section),
                 Vec::<String>::new(),
                 "{}",
-                fonte.display()
+                source.display()
             );
         }
     }
-    assert!(
-        conferidos > 10,
-        "a varredura achou só {conferidos} arquivos"
-    );
+    assert!(checked > 10, "a varredura achou só {checked} arquivos");
 }
 
 #[test]
 fn todo_script_abre_o_seedpace_so_local() {
     let scripts = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts");
-    let mut fontes = Vec::new();
-    files(&scripts, "sh", &mut fontes);
-    let mut chamadas = 0;
-    for fonte in fontes {
-        let texto = std::fs::read_to_string(&fonte)
+    let mut sources = Vec::new();
+    files(&scripts, "sh", &mut sources);
+    let mut calls = 0;
+    for source in sources {
+        let text = std::fs::read_to_string(&source)
             .unwrap()
             .replace("\\\n", " ");
-        for linha in texto.lines().filter(|l| l.contains("$binarios/seedpace")) {
-            chamadas += 1;
+        for line in text.lines().filter(|l| l.contains("$binarios/seedpace")) {
+            calls += 1;
             // `create` não abre o motor.
-            let sem_motor = linha.contains(" create ");
+            let no_engine = line.contains(" create ");
             assert!(
-                sem_motor || linha.contains("--local-only"),
-                "{}: {linha}",
-                fonte.display()
+                no_engine || line.contains("--local-only"),
+                "{}: {line}",
+                source.display()
             );
         }
     }
-    assert!(chamadas > 0, "nenhuma chamada achada nos scripts");
+    assert!(calls > 0, "nenhuma chamada achada nos scripts");
 }
 
 #[test]
 fn a_varredura_pega_cada_jeito_de_sair_para_a_rede() {
-    for ruim in [
+    for bad in [
         "Motor::abrir(&estado, None).await",
         "Motor::abrir(\n    &estado,\n    None,\n)\n.await",
         "Some(Rede::publica(0))",
@@ -126,8 +123,8 @@ fn a_varredura_pega_cada_jeito_de_sair_para_a_rede() {
         "config.rede.upnp = true;",
         "env!(\"CARGO_BIN_EXE_seedpace\")",
     ] {
-        assert!(!violacoes(ruim).is_empty(), "{ruim}");
+        assert!(!violations(bad).is_empty(), "{bad}");
     }
-    let bom = "Motor::abrir(&estado, Some(Rede::so_local(4252))).await; let a = None;";
-    assert_eq!(violacoes(bom), Vec::<String>::new());
+    let good = "Motor::abrir(&estado, Some(Rede::so_local(4252))).await; let a = None;";
+    assert_eq!(violations(good), Vec::<String>::new());
 }

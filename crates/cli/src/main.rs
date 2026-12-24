@@ -12,7 +12,7 @@ use clap::{Args, CommandFactory, Parser, Subcommand, error::ErrorKind::ArgumentC
 use seedpace_core::{
     AddOptions, Config, Error, Id, Network, Preview, Snapshot, Source, State, Summary, format,
 };
-use seedpace_engine::{Engine, pasta_estado_padrao, previa_do_arquivo, ultimo_retrato};
+use seedpace_engine::{Engine, default_state_dir, last_snapshot, preview_file};
 use serde_json::json;
 use tracing_subscriber::EnvFilter;
 
@@ -152,16 +152,16 @@ async fn main() -> ExitCode {
 
 async fn executar(cli: &Cli) -> Result<(), Error> {
     match &cli.command {
-        Command::Create(opcoes) => return criar(opcoes).await,
+        Command::Create(opcoes) => return create(opcoes).await,
         Command::Files { source } if !e_magnet(source) => {
-            mostrar_arquivos(cli, &previa_do_arquivo(Path::new(source))?);
+            mostrar_arquivos(cli, &preview_file(Path::new(source))?);
             return Ok(());
         }
         _ => {}
     }
     let state = match &cli.state {
         Some(state) => state.clone(),
-        None => pasta_estado_padrao()?,
+        None => default_state_dir()?,
     };
     if matches!(cli.command, Command::List) {
         return lista(cli, &state);
@@ -174,9 +174,9 @@ async fn executar(cli: &Cli) -> Result<(), Error> {
             .error(ArgumentConflict, "--only vale para uma fonte só")
             .exit();
     }
-    let motor = Engine::abrir(&state, cli.local_only.map(Network::local_only)).await?;
+    let motor = Engine::open(&state, cli.local_only.map(Network::local_only)).await?;
     let resultado = agir(cli, &motor).await;
-    let fechado = motor.fechar().await;
+    let fechado = motor.close().await;
     resultado.and(fechado)
 }
 
@@ -186,14 +186,14 @@ async fn agir(cli: &Cli, motor: &Engine) -> Result<(), Error> {
         Command::Files { source } => return arquivos_do_magnet(cli, motor, source).await,
         Command::Download(opcoes) => return baixar(cli, motor, opcoes).await,
         Command::Run => return acompanhar(cli, motor, None, None).await,
-        Command::Pause { id } => motor.pausar(achar(motor, id)?).await?,
-        Command::Resume { id } => motor.retomar(achar(motor, id)?).await?,
-        Command::Verify { id } => verificar(motor, achar(motor, id)?).await?,
+        Command::Pause { id } => motor.pause(achar(motor, id)?).await?,
+        Command::Resume { id } => motor.resume(achar(motor, id)?).await?,
+        Command::Verify { id } => verify(motor, achar(motor, id)?).await?,
         Command::Remove { id, delete_files } => {
-            motor.remover(achar(motor, id)?, *delete_files).await?
+            motor.remove(achar(motor, id)?, *delete_files).await?
         }
         Command::Queue { id, position } => {
-            motor.mover_na_fila(achar(motor, id)?, position - 1).await?;
+            motor.move_in_queue(achar(motor, id)?, position - 1).await?;
         }
         Command::Limit { down, up } => {
             limitar(cli, motor, *down, *up).await?;
@@ -201,7 +201,7 @@ async fn agir(cli: &Cli, motor: &Engine) -> Result<(), Error> {
         Command::List | Command::Create(_) => {}
     }
     if cli.json {
-        escrever(json!(*motor.retrato()));
+        escrever(json!(*motor.snapshot()));
     }
     Ok(())
 }
@@ -210,7 +210,7 @@ async fn agir(cli: &Cli, motor: &Engine) -> Result<(), Error> {
 fn achar(motor: &Engine, prefixo: &str) -> Result<Id, Error> {
     let prefixo = prefixo.to_ascii_lowercase();
     let mut achados = motor
-        .retrato()
+        .snapshot()
         .torrents
         .iter()
         .map(|torrent| torrent.id)
@@ -229,18 +229,18 @@ fn achar(motor: &Engine, prefixo: &str) -> Result<Id, Error> {
 }
 
 /// Espera a conferência: sair antes a deixaria para a próxima abertura.
-async fn verificar(motor: &Engine, id: Id) -> Result<(), Error> {
-    motor.verificar(id).await?;
-    let mut retratos = motor.assinar();
-    let terminou = |retrato: &std::sync::Arc<Snapshot>| {
-        !retrato
+async fn verify(motor: &Engine, id: Id) -> Result<(), Error> {
+    motor.verify(id).await?;
+    let mut retratos = motor.subscribe();
+    let terminou = |snapshot: &std::sync::Arc<Snapshot>| {
+        !snapshot
             .torrents
             .iter()
             .any(|torrent| torrent.id == id && torrent.state == State::Verifying)
     };
     tokio::select! {
-        retrato = retratos.wait_for(terminou) => match retrato {
-            Ok(retrato) => falha_de(pedidos(&retrato, Some(&[id]))),
+        snapshot = retratos.wait_for(terminou) => match snapshot {
+            Ok(snapshot) => falha_de(pedidos(&snapshot, Some(&[id]))),
             Err(_) => Ok(()),
         },
         _ = tokio::signal::ctrl_c() => Ok(()),
@@ -253,7 +253,7 @@ async fn limitar(
     down: Option<u32>,
     up: Option<u32>,
 ) -> Result<(), Error> {
-    let mut config = motor.retrato().config.clone();
+    let mut config = motor.snapshot().config.clone();
     if down.is_some() || up.is_some() {
         // Sem a opção, fica como está; com 0, sai o limite.
         let novo =
@@ -263,7 +263,7 @@ async fn limitar(
             up_limit: novo(up, config.up_limit),
             ..config
         };
-        motor.configurar(config.clone()).await?;
+        motor.configure(config.clone()).await?;
     }
     if !cli.json {
         let texto = |limite: Option<u32>| {
@@ -275,13 +275,13 @@ async fn limitar(
     Ok(())
 }
 
-async fn criar(opcoes: &Create) -> Result<(), Error> {
+async fn create(opcoes: &Create) -> Result<(), Error> {
     let falha = |error| Error::Disk(format!("{}: {error}", opcoes.output.display()));
     // Ler a origem pode levar minutos: melhor recusar antes.
     if opcoes.output.exists() {
         return Err(falha(ErrorKind::AlreadyExists.into()));
     }
-    let bytes = seedpace_engine::criar(&opcoes.path, opcoes.trackers.clone(), None).await?;
+    let bytes = seedpace_engine::create(&opcoes.path, opcoes.trackers.clone(), None).await?;
     let mut arquivo = OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -296,12 +296,12 @@ async fn criar(opcoes: &Create) -> Result<(), Error> {
 }
 
 fn lista(cli: &Cli, state: &Path) -> Result<(), Error> {
-    let retrato = ultimo_retrato(state)?;
-    let torrents = retrato.as_ref().map_or(&[][..], |r| &r.torrents);
+    let snapshot = last_snapshot(state)?;
+    let torrents = snapshot.as_ref().map_or(&[][..], |r| &r.torrents);
     if cli.json {
         // Sem retrato gravado não há linha: inventar uma config vazia enganaria quem lê.
-        if let Some(retrato) = &retrato {
-            escrever(json!(retrato));
+        if let Some(snapshot) = &snapshot {
+            escrever(json!(snapshot));
         }
         return Ok(());
     }
@@ -334,17 +334,17 @@ fn e_magnet(fonte: &str) -> bool {
     fonte.starts_with("magnet:")
 }
 
-fn mostrar_arquivos(cli: &Cli, previa: &Preview) {
+fn mostrar_arquivos(cli: &Cli, preview: &Preview) {
     if cli.json {
-        escrever(json!(previa));
+        escrever(json!(preview));
         return;
     }
     escrever(format_args!(
         "{}  ({})",
-        previa.name,
-        format::bytes(previa.total)
+        preview.name,
+        format::bytes(preview.total)
     ));
-    for arquivo in &previa.files {
+    for arquivo in &preview.files {
         escrever(format_args!(
             "{:>4}  {:>10}  {}",
             arquivo.index,
@@ -356,23 +356,23 @@ fn mostrar_arquivos(cli: &Cli, previa: &Preview) {
 
 /// Buscar metadados põe o magnet na lista: quem só quer ver os arquivos sai como entrou.
 async fn arquivos_do_magnet(cli: &Cli, motor: &Engine, magnet: &str) -> Result<(), Error> {
-    let antes: Vec<Id> = motor.retrato().torrents.iter().map(|t| t.id).collect();
-    let previa = tokio::select! {
-        previa = motor.previa(Source::Magnet(magnet.to_owned())) => Some(previa),
+    let antes: Vec<Id> = motor.snapshot().torrents.iter().map(|t| t.id).collect();
+    let preview = tokio::select! {
+        preview = motor.preview(Source::Magnet(magnet.to_owned())) => Some(preview),
         _ = tokio::signal::ctrl_c() => None,
     };
     let novos: Vec<Id> = motor
-        .retrato()
+        .snapshot()
         .torrents
         .iter()
         .map(|t| t.id)
         .filter(|id| !antes.contains(id))
         .collect();
     for id in novos {
-        motor.remover(id, false).await?;
+        motor.remove(id, false).await?;
     }
-    if let Some(previa) = previa {
-        mostrar_arquivos(cli, &previa?);
+    if let Some(preview) = preview {
+        mostrar_arquivos(cli, &preview?);
     }
     Ok(())
 }
@@ -381,7 +381,7 @@ async fn baixar(cli: &Cli, motor: &Engine, opcoes: &Download) -> Result<(), Erro
     let dir = opcoes
         .dir
         .clone()
-        .unwrap_or_else(|| motor.retrato().config.default_dir.clone());
+        .unwrap_or_else(|| motor.snapshot().config.default_dir.clone());
     let mut ids = Vec::new();
     for fonte in &opcoes.sources {
         let adicao = AddOptions {
@@ -391,19 +391,19 @@ async fn baixar(cli: &Cli, motor: &Engine, opcoes: &Download) -> Result<(), Erro
             use_existing: opcoes.use_existing,
             ..Default::default()
         };
-        ids.push(adicionar(motor, fonte, adicao).await?);
+        ids.push(add(motor, fonte, adicao).await?);
     }
     acompanhar(cli, motor, Some(&ids), Some(opcoes)).await
 }
 
-async fn adicionar(motor: &Engine, fonte: &str, adicao: AddOptions) -> Result<Id, Error> {
+async fn add(motor: &Engine, fonte: &str, adicao: AddOptions) -> Result<Id, Error> {
     // O magnet guarda o pedido e volta na hora: ele vale mesmo se o processo morrer antes dos metadados.
     if e_magnet(fonte) {
-        return motor.adicionar_magnet(fonte.to_owned(), adicao).await;
+        return motor.add_magnet(fonte.to_owned(), adicao).await;
     }
-    let previa = motor.previa(Source::File(fonte.into())).await?;
-    motor.adicionar(previa.id, adicao).await?;
-    Ok(previa.id)
+    let preview = motor.preview(Source::File(fonte.into())).await?;
+    motor.add(preview.id, adicao).await?;
+    Ok(preview.id)
 }
 
 /// Mostra o andamento até Ctrl-C ou até não haver mais o que esperar. Sem `ids`, é a lista toda.
@@ -413,18 +413,18 @@ async fn acompanhar(
     ids: Option<&[Id]>,
     opcoes: Option<&Download>,
 ) -> Result<(), Error> {
-    let mut retratos = motor.assinar();
+    let mut retratos = motor.subscribe();
     let mut mostrados = HashMap::new();
     // Um só para o laço todo: um novo a cada volta perderia o Ctrl-C que chegasse entre duas.
     let mut interrompido = pin!(tokio::signal::ctrl_c());
     loop {
-        let retrato = retratos.borrow_and_update().clone();
-        mostrar(cli, &retrato, ids, &mut mostrados);
+        let snapshot = retratos.borrow_and_update().clone();
+        mostrar(cli, &snapshot, ids, &mut mostrados);
         if let Some(opcoes) = opcoes {
             if let Some(alvo) = opcoes.until_ratio {
-                pausar_na_meta(motor, &retrato, ids, alvo).await?;
+                pausar_na_meta(motor, &snapshot, ids, alvo).await?;
             }
-            if acabou(&retrato, ids, opcoes)? {
+            if acabou(&snapshot, ids, opcoes)? {
                 return Ok(());
             }
         }
@@ -437,13 +437,13 @@ async fn acompanhar(
 
 async fn pausar_na_meta(
     motor: &Engine,
-    retrato: &Snapshot,
+    snapshot: &Snapshot,
     ids: Option<&[Id]>,
     alvo: f64,
 ) -> Result<(), Error> {
-    for torrent in pedidos(retrato, ids) {
+    for torrent in pedidos(snapshot, ids) {
         if torrent.state == State::Seeding && atingiu(torrent, alvo) {
-            motor.pausar(torrent.id).await?;
+            motor.pause(torrent.id).await?;
         }
     }
     Ok(())
@@ -454,12 +454,17 @@ fn atingiu(torrent: &Summary, ratio: f64) -> bool {
 }
 
 /// Em JSON, um retrato por linha. Em texto, uma linha por torrent quando o estado ou a porcentagem muda.
-fn mostrar(cli: &Cli, retrato: &Snapshot, ids: Option<&[Id]>, mostrados: &mut HashMap<Id, String>) {
+fn mostrar(
+    cli: &Cli,
+    snapshot: &Snapshot,
+    ids: Option<&[Id]>,
+    mostrados: &mut HashMap<Id, String>,
+) {
     if cli.json {
-        escrever(json!(retrato));
+        escrever(json!(snapshot));
         return;
     }
-    for torrent in pedidos(retrato, ids) {
+    for torrent in pedidos(snapshot, ids) {
         let marca = linha(torrent);
         if mostrados.get(&torrent.id) == Some(&marca) {
             continue;
@@ -481,10 +486,10 @@ fn mostrar(cli: &Cli, retrato: &Snapshot, ids: Option<&[Id]>, mostrados: &mut Ha
 ///
 /// # Errors
 /// O motivo de quem ficou com erro, quando os outros já terminaram.
-fn acabou(retrato: &Snapshot, ids: Option<&[Id]>, opcoes: &Download) -> Result<bool, Error> {
+fn acabou(snapshot: &Snapshot, ids: Option<&[Id]>, opcoes: &Download) -> Result<bool, Error> {
     // A meta dos ajustes, se menor, para o torrent antes: esperar pela do pedido não acabaria.
     let meta = opcoes.until_ratio.map(|pedida| {
-        let guardada = retrato.config.ratio_target.map_or(pedida, f64::from);
+        let guardada = snapshot.config.ratio_target.map_or(pedida, f64::from);
         pedida.min(guardada)
     });
     let esperando = |torrent: &Summary| match torrent.state {
@@ -496,15 +501,15 @@ fn acabou(retrato: &Snapshot, ids: Option<&[Id]>, opcoes: &Download) -> Result<b
         State::Stopped | State::FetchingMetadata => !opcoes.stopped,
         _ => true,
     };
-    if pedidos(retrato, ids).any(esperando) {
+    if pedidos(snapshot, ids).any(esperando) {
         return Ok(false);
     }
-    let tudo_com_erro = pedidos(retrato, ids).all(|t| t.state == State::Failed);
+    let tudo_com_erro = pedidos(snapshot, ids).all(|t| t.state == State::Failed);
     // Sem pedir para sair, continua semeando o que deu certo.
     if !tudo_com_erro && !opcoes.exit_when_done && !opcoes.stopped && opcoes.until_ratio.is_none() {
         return Ok(false);
     }
-    falha_de(pedidos(retrato, ids)).map(|()| true)
+    falha_de(pedidos(snapshot, ids)).map(|()| true)
 }
 
 fn falha_de<'a>(mut torrents: impl Iterator<Item = &'a Summary>) -> Result<(), Error> {
@@ -517,8 +522,8 @@ fn falha_de<'a>(mut torrents: impl Iterator<Item = &'a Summary>) -> Result<(), E
     }
 }
 
-fn pedidos<'a>(retrato: &'a Snapshot, ids: Option<&'a [Id]>) -> impl Iterator<Item = &'a Summary> {
-    retrato
+fn pedidos<'a>(snapshot: &'a Snapshot, ids: Option<&'a [Id]>) -> impl Iterator<Item = &'a Summary> {
+    snapshot
         .torrents
         .iter()
         .filter(move |torrent| ids.is_none_or(|ids| ids.contains(&torrent.id)))

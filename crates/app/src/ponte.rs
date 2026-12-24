@@ -8,7 +8,7 @@ use std::{
 
 use eframe::egui::Context;
 use seedpace_core::{Details, Error, Id, Preview, Snapshot, Source};
-use seedpace_engine::{Engine, id_do_magnet};
+use seedpace_engine::{Engine, magnet_id};
 use seedpace_ui::{Entrada, JaExistiam, Pedido};
 use tokio::{
     runtime::Handle,
@@ -112,7 +112,7 @@ impl Ponte {
         if self.correio.janela.set(janela.clone()).is_err() {
             return;
         }
-        let (janela, mut retratos) = (janela.clone(), self.motor.assinar());
+        let (janela, mut retratos) = (janela.clone(), self.motor.subscribe());
         self.runtime.spawn(async move {
             while retratos.changed().await.is_ok() {
                 janela.request_repaint();
@@ -121,7 +121,7 @@ impl Ponte {
     }
 
     pub fn retrato(&self) -> Arc<Snapshot> {
-        self.motor.retrato()
+        self.motor.snapshot()
     }
 
     pub fn receber(&mut self) {
@@ -189,7 +189,7 @@ impl Ponte {
         self.previa = None;
         self.buscas += 1;
         let novo = match &fonte {
-            Source::Magnet(magnet) => id_do_magnet(magnet)
+            Source::Magnet(magnet) => magnet_id(magnet)
                 .ok()
                 .filter(|id| !self.retrato().torrents.iter().any(|t| t.id == *id)),
             _ => None,
@@ -197,7 +197,7 @@ impl Ponte {
         let (motor, correio, numero) = (self.motor.clone(), self.correio.clone(), self.buscas);
         let pedida = fonte.clone();
         let tarefa = self.runtime.spawn(async move {
-            let previa = motor.previa(pedida).await;
+            let previa = motor.preview(pedida).await;
             correio.mandar(Evento::Preview(numero, previa));
         });
         self.busca = Some(Busca {
@@ -243,7 +243,7 @@ impl Ponte {
             .map_err(|error| Error::Engine(error.to_string()))?;
         Arc::into_inner(motor)
             .ok_or_else(|| Error::Engine("o motor ainda estava em uso".to_owned()))?
-            .fechar()
+            .close()
             .await
     }
 }
@@ -260,7 +260,7 @@ async fn trabalhar(
             Action::Desistir(busca, novo) => {
                 busca.await.ok();
                 let Some(id) = novo else { continue };
-                match motor.remover(id, false).await {
+                match motor.remove(id, false).await {
                     // Cancelado antes de chegar à lista.
                     Ok(()) | Err(Error::NotFound(_)) => {}
                     Err(error) => correio.mandar(Evento::Aviso(error.to_string())),
@@ -273,25 +273,25 @@ async fn trabalhar(
 async fn atender(motor: &Engine, pedido: Pedido, correio: &Correio) {
     let (id, resultado) = match pedido {
         Pedido::Adicionar(id, adicao) => {
-            let resposta = motor.adicionar(id, adicao).await;
+            let resposta = motor.add(id, adicao).await;
             return correio.mandar(Evento::Resposta(resposta));
         }
         Pedido::Configurar(config) => {
-            let resposta = motor.configurar(config).await;
+            let resposta = motor.configure(config).await;
             return correio.mandar(Evento::Resposta(resposta));
         }
         Pedido::ConferirRemocao(ids) => {
             let ja_existiam = o_que_ja_existia(motor, &ids).await;
             return correio.mandar(Evento::JaExistiam(ja_existiam));
         }
-        Pedido::Pausar(id) => (id, motor.pausar(id).await),
-        Pedido::Retomar(id) => (id, motor.retomar(id).await),
-        Pedido::Verificar(id) => (id, motor.verificar(id).await),
-        Pedido::MoverNaFila(id, para) => (id, motor.mover_na_fila(id, para).await),
+        Pedido::Pausar(id) => (id, motor.pause(id).await),
+        Pedido::Retomar(id) => (id, motor.resume(id).await),
+        Pedido::Verificar(id) => (id, motor.verify(id).await),
+        Pedido::MoverNaFila(id, para) => (id, motor.move_in_queue(id, para).await),
         Pedido::EscolherArquivos(id, files) => {
-            let resultado = motor.escolher_arquivos(id, files).await;
+            let resultado = motor.select_files(id, files).await;
             // Sem esperar o ciclo, para a caixa marcada não voltar atrás por um instante.
-            if let Ok(detalhe) = motor.detalhe(id).await {
+            if let Ok(detalhe) = motor.details(id).await {
                 correio.mandar(Evento::Details(Box::new((id, detalhe))));
             }
             (id, resultado)
@@ -299,7 +299,7 @@ async fn atender(motor: &Engine, pedido: Pedido, correio: &Correio) {
         Pedido::Remover(id, apagar) => {
             // O nome é lido antes: depois de remover ele não está mais na lista.
             let name = name(motor, id);
-            if let Err(error) = motor.remover(id, apagar).await {
+            if let Err(error) = motor.remove(id, apagar).await {
                 correio.mandar(Evento::Aviso(format!("{name}: {error}")));
             }
             return;
@@ -313,7 +313,7 @@ async fn atender(motor: &Engine, pedido: Pedido, correio: &Correio) {
 }
 
 fn name(motor: &Engine, id: Id) -> String {
-    let retrato = motor.retrato();
+    let retrato = motor.snapshot();
     let torrent = retrato.torrents.iter().find(|torrent| torrent.id == id);
     torrent.map_or_else(|| id.to_string(), |torrent| torrent.name.clone())
 }
@@ -322,11 +322,11 @@ fn name(motor: &Engine, id: Id) -> String {
 // ponytail: não prevê arquivo que cresceu depois de baixado nem adição que falhou no meio; o motor
 // não apaga nenhum dos dois e avisa o primeiro. Para listar antes, o motor teria de simular a remoção.
 async fn o_que_ja_existia(motor: &Engine, ids: &[Id]) -> JaExistiam {
-    let retrato = motor.retrato();
+    let retrato = motor.snapshot();
     let mut ja_existiam = JaExistiam::default();
     for torrent in retrato.torrents.iter().filter(|t| ids.contains(&t.id)) {
         // Só falha se o torrent saiu da lista, e aí não há o que apagar.
-        let Ok(detalhe) = motor.detalhe(torrent.id).await else {
+        let Ok(detalhe) = motor.details(torrent.id).await else {
             continue;
         };
         for arquivo in detalhe.files.iter().filter(|a| a.preexisting) {
@@ -353,7 +353,7 @@ async fn acompanhar(motor: Arc<Engine>, mut alvo: watch::Receiver<Option<Id>>, c
         let Some(id) = *alvo.borrow_and_update() else {
             continue;
         };
-        let atual = motor.detalhe(id).await.ok().map(|detalhe| (id, detalhe));
+        let atual = motor.details(id).await.ok().map(|detalhe| (id, detalhe));
         if atual == ultimo {
             continue;
         }
@@ -438,10 +438,10 @@ mod tests {
         let torrent = root.join("fotos.torrent");
         fs::write(
             &torrent,
-            runtime.block_on(seedpace_engine::criar(&origem, vec![], None))?,
+            runtime.block_on(seedpace_engine::create(&origem, vec![], None))?,
         )?;
         let state = root.join("estado");
-        let motor = runtime.block_on(Engine::abrir(&state, Some(Network::local_only(PORTA))))?;
+        let motor = runtime.block_on(Engine::open(&state, Some(Network::local_only(PORTA))))?;
         let mut ponte = Ponte::new(motor, runtime.handle());
 
         ponte.pedir(Pedido::Preview(Source::File(torrent)));

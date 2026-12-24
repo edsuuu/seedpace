@@ -10,42 +10,43 @@ use seedpace_core::{Error, Id, Source, State};
 use seedpace_engine::Engine;
 use support::*;
 
-async fn ler(motor: &Engine, torrent: &Path) -> Id {
-    let fonte = Source::File(torrent.to_owned());
-    motor.previa(fonte).await.unwrap().id
+async fn read(engine: &Engine, torrent: &Path) -> Id {
+    let source = Source::File(torrent.to_owned());
+    engine.preview(source).await.unwrap().id
 }
 
 /// No macOS `TRILHA.RAW` é o mesmo arquivo que `trilha.raw`; no Linux são dois. Nos dois, não muda.
 #[test]
 fn arquivos_da_pessoa_com_maiusculas_trocadas_ficam_iguais() {
-    com_rede(|| async {
-        let cena = cenario().await;
-        let root = cena.destination.parent().unwrap();
-        let dir = cena.destination.join("FOTOS-DA-SERRA");
+    with_network(|| async {
+        let scene = scenario().await;
+        let root = scene.destination.parent().unwrap();
+        let dir = scene.destination.join("FOTOS-DA-SERRA");
         std::fs::create_dir_all(dir.join("DIA 2")).unwrap();
         std::fs::write(dir.join("TRILHA.RAW"), "da pessoa").unwrap();
         std::fs::write(dir.join("DIA 2/Mirante.RAW"), "também").unwrap();
-        let antes = hashes(&cena.destination);
-        let semeador = semear(&root.join("semeador"), &cena.torrent, &root.join("origem")).await;
+        let before = hashes(&scene.destination);
+        let seeder =
+            start_seeder(&root.join("semeador"), &scene.torrent, &root.join("origem")).await;
 
-        let resultado = cena
-            .motor
-            .adicionar(cena.previa.id, em(&cena.destination))
+        let result = scene
+            .engine
+            .add(scene.preview.id, to_dir(&scene.destination))
             .await;
 
         if !cfg!(target_os = "linux") {
             assert!(
-                matches!(&resultado, Err(Error::DestinationOccupied { existing }) if existing.len() == 2),
-                "{resultado:?}"
+                matches!(&result, Err(Error::DestinationOccupied { existing }) if existing.len() == 2),
+                "{result:?}"
             );
-            assert_eq!(hashes(&cena.destination), antes);
+            assert_eq!(hashes(&scene.destination), before);
         } else {
-            resultado.unwrap();
-            esperar_estado(&cena.motor, cena.previa.id, State::Seeding).await;
-            let depois = hashes(&cena.destination);
-            assert!(antes.iter().all(|arquivo| depois.contains(arquivo)));
+            result.unwrap();
+            wait_for_state(&scene.engine, scene.preview.id, State::Seeding).await;
+            let after = hashes(&scene.destination);
+            assert!(before.iter().all(|file| after.contains(file)));
         }
-        semeador.fechar().await.unwrap();
+        seeder.close().await.unwrap();
     });
 }
 
@@ -53,21 +54,21 @@ fn arquivos_da_pessoa_com_maiusculas_trocadas_ficam_iguais() {
 #[test]
 fn pasta_do_torrent_que_e_link_para_pasta_da_pessoa_nao_muda_nada() {
     use std::os::unix::fs::symlink;
-    com_rede(|| async {
-        let cena = cenario().await;
-        let root = cena.destination.parent().unwrap();
-        let fora = root.join("documentos");
-        let dentro = cena.destination.join("documentos");
-        for dir in [&fora, &dentro] {
+    with_network(|| async {
+        let scene = scenario().await;
+        let root = scene.destination.parent().unwrap();
+        let outside = root.join("documentos");
+        let inside = scene.destination.join("documentos");
+        for dir in [&outside, &inside] {
             std::fs::create_dir(dir).unwrap();
             std::fs::write(dir.join("trilha.raw"), "da pessoa").unwrap();
         }
-        let (antes_fora, antes_dentro) = (hashes(&fora), hashes(&dentro));
-        let link = cena.destination.join("fotos-da-serra");
+        let (outside_before, inside_before) = (hashes(&outside), hashes(&inside));
+        let link = scene.destination.join("fotos-da-serra");
 
-        symlink(&fora, &link).unwrap();
-        for adicao in [em(&cena.destination), confirmando(&cena.destination)] {
-            let error = cena.motor.adicionar(cena.previa.id, adicao).await;
+        symlink(&outside, &link).unwrap();
+        for add_options in [to_dir(&scene.destination), confirming(&scene.destination)] {
+            let error = scene.engine.add(scene.preview.id, add_options).await;
             assert!(
                 matches!(error, Err(Error::PathRejected { .. })),
                 "{error:?}"
@@ -76,19 +77,19 @@ fn pasta_do_torrent_que_e_link_para_pasta_da_pessoa_nao_muda_nada() {
         std::fs::remove_file(&link).unwrap();
 
         // Para dentro da pasta escolhida o link vale, mas o que está lá pede confirmação.
-        symlink(&dentro, &link).unwrap();
-        let error = cena
-            .motor
-            .adicionar(cena.previa.id, em(&cena.destination))
+        symlink(&inside, &link).unwrap();
+        let error = scene
+            .engine
+            .add(scene.preview.id, to_dir(&scene.destination))
             .await;
         assert!(
             matches!(error, Err(Error::DestinationOccupied { .. })),
             "{error:?}"
         );
 
-        assert_eq!(hashes(&fora), antes_fora);
-        assert_eq!(hashes(&dentro), antes_dentro);
-        assert!(cena.motor.retrato().torrents.is_empty());
+        assert_eq!(hashes(&outside), outside_before);
+        assert_eq!(hashes(&inside), inside_before);
+        assert!(scene.engine.snapshot().torrents.is_empty());
     });
 }
 
@@ -96,95 +97,94 @@ fn pasta_do_torrent_que_e_link_para_pasta_da_pessoa_nao_muda_nada() {
 #[cfg(unix)]
 #[test]
 fn link_para_a_pasta_de_outro_torrent_e_recusado_mesmo_com_confirmacao() {
-    com_rede(|| async {
-        let cena = cenario().await;
-        let root = cena.destination.parent().unwrap();
+    with_network(|| async {
+        let scene = scenario().await;
+        let root = scene.destination.parent().unwrap();
         // Mesmos nomes de arquivo e mesmos tamanhos, outro conteúdo e outro nome de torrent.
-        let outra = gerar_arquivos(&root.join("outra"), "copia", 100_000);
-        std::fs::write(outra.join("trilha.raw"), conteudo(9, 102_000)).unwrap();
+        let other = generate_files(&root.join("outra"), "copia", 100_000);
+        std::fs::write(other.join("trilha.raw"), content(9, 102_000)).unwrap();
         let torrent = root.join("copia.torrent");
-        criar_torrent(&outra, &torrent).await;
-        let semeador = semear(&root.join("semeador"), &cena.torrent, &root.join("origem")).await;
-        cena.motor
-            .adicionar(cena.previa.id, em(&cena.destination))
+        make_torrent(&other, &torrent).await;
+        let seeder =
+            start_seeder(&root.join("semeador"), &scene.torrent, &root.join("origem")).await;
+        scene
+            .engine
+            .add(scene.preview.id, to_dir(&scene.destination))
             .await
             .unwrap();
-        esperar_estado(&cena.motor, cena.previa.id, State::Seeding).await;
-        let primeira = cena.destination.join("fotos-da-serra");
-        let antes = hashes(&primeira);
-        std::os::unix::fs::symlink(&primeira, cena.destination.join("copia")).unwrap();
-        let id = ler(&cena.motor, &torrent).await;
+        wait_for_state(&scene.engine, scene.preview.id, State::Seeding).await;
+        let first = scene.destination.join("fotos-da-serra");
+        let before = hashes(&first);
+        std::os::unix::fs::symlink(&first, scene.destination.join("copia")).unwrap();
+        let id = read(&scene.engine, &torrent).await;
 
-        let error = cena
-            .motor
-            .adicionar(id, confirmando(&cena.destination))
-            .await;
+        let error = scene.engine.add(id, confirming(&scene.destination)).await;
 
         assert!(
-            matches!(error, Err(Error::DestinationOwned { owner, .. }) if owner == cena.previa.id),
+            matches!(error, Err(Error::DestinationOwned { owner, .. }) if owner == scene.preview.id),
             "{error:?}"
         );
-        assert_eq!(hashes(&primeira), antes);
-        semeador.fechar().await.unwrap();
+        assert_eq!(hashes(&first), before);
+        seeder.close().await.unwrap();
     });
 }
 
 /// Cria um torrent com um `README.txt` e devolve o `.torrent` e o conteúdo de origem.
-async fn leiame(root: &Path, name: &str, semente: u64, solto: bool) -> (PathBuf, PathBuf) {
-    let origem = root.join(name);
-    std::fs::create_dir(&origem).unwrap();
-    std::fs::write(origem.join("README.txt"), conteudo(semente, 40_000)).unwrap();
+async fn readme(root: &Path, name: &str, seed: u64, single: bool) -> (PathBuf, PathBuf) {
+    let origin = root.join(name);
+    std::fs::create_dir(&origin).unwrap();
+    std::fs::write(origin.join("README.txt"), content(seed, 40_000)).unwrap();
     let torrent = root.join(format!("{name}.torrent"));
-    let fonte = match solto {
-        true => origem.join("README.txt"),
-        false => origem.clone(),
+    let source = match single {
+        true => origin.join("README.txt"),
+        false => origin.clone(),
     };
-    criar_torrent(&fonte, &torrent).await;
-    (torrent, origem)
+    make_torrent(&source, &torrent).await;
+    (torrent, origin)
 }
 
 #[test]
 fn dois_torrents_com_leiame_nao_pisam_um_no_outro_nem_no_da_pessoa() {
-    com_rede(|| async {
-        let temporaria = pasta_temporaria();
-        let root = temporaria.path();
+    with_network(|| async {
+        let temp = temp_dir();
+        let root = temp.path();
         let destination = root.join("destino");
         std::fs::create_dir(&destination).unwrap();
-        let da_pessoa = destination.join("README.txt");
-        std::fs::write(&da_pessoa, "da pessoa").unwrap();
-        let antes = sha256(&da_pessoa);
-        let motor = abrir(&root.join("estado")).await;
+        let users_file = destination.join("README.txt");
+        std::fs::write(&users_file, "da pessoa").unwrap();
+        let before = sha256(&users_file);
+        let engine = open(&root.join("estado")).await;
 
         // Cada um com a sua subpasta.
-        for (name, semente) in [("disco", 1), ("fotos", 2)] {
-            let (torrent, _) = leiame(root, name, semente, false).await;
-            let id = ler(&motor, &torrent).await;
-            motor.adicionar(id, em(&destination)).await.unwrap();
+        for (name, seed) in [("disco", 1), ("fotos", 2)] {
+            let (torrent, _) = readme(root, name, seed, false).await;
+            let id = read(&engine, &torrent).await;
+            engine.add(id, to_dir(&destination)).await.unwrap();
         }
-        assert_eq!(motor.retrato().torrents.len(), 2);
+        assert_eq!(engine.snapshot().torrents.len(), 2);
 
         // Soltos, os dois iriam para o `README.txt` que já é da pessoa.
-        let (um, _) = leiame(root, "um", 3, true).await;
-        let (outro, _) = leiame(root, "outro", 4, true).await;
-        let (um, outro) = (ler(&motor, &um).await, ler(&motor, &outro).await);
-        let error = motor.adicionar(um, em(&destination)).await;
+        let (one, _) = readme(root, "um", 3, true).await;
+        let (other, _) = readme(root, "outro", 4, true).await;
+        let (one, other) = (read(&engine, &one).await, read(&engine, &other).await);
+        let error = engine.add(one, to_dir(&destination)).await;
         assert!(
             matches!(error, Err(Error::DestinationOccupied { .. })),
             "{error:?}"
         );
-        assert_eq!(sha256(&da_pessoa), antes);
+        assert_eq!(sha256(&users_file), before);
 
         // Sem o arquivo da pessoa, o primeiro entra e o segundo é recusado, com ou sem confirmação.
-        let livre = root.join("livre");
-        std::fs::create_dir(&livre).unwrap();
-        motor.adicionar(um, em(&livre)).await.unwrap();
-        for adicao in [em(&livre), confirmando(&livre)] {
-            let error = motor.adicionar(outro, adicao).await;
+        let free = root.join("livre");
+        std::fs::create_dir(&free).unwrap();
+        engine.add(one, to_dir(&free)).await.unwrap();
+        for add_options in [to_dir(&free), confirming(&free)] {
+            let error = engine.add(other, add_options).await;
             assert!(
-                matches!(error, Err(Error::DestinationOwned { owner, .. }) if owner == um),
+                matches!(error, Err(Error::DestinationOwned { owner, .. }) if owner == one),
                 "{error:?}"
             );
         }
-        assert_eq!(sha256(&da_pessoa), antes);
+        assert_eq!(sha256(&users_file), before);
     });
 }

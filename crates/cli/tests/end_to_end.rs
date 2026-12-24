@@ -6,15 +6,15 @@ mod support;
 
 mod common;
 
-use common::{seedpace, texto};
+use common::{seedpace, text};
 use support::*;
 
 #[test]
 fn cria_baixa_e_os_arquivos_sao_iguais() {
-    com_rede(|| async {
-        let temporaria = pasta_temporaria();
-        let root = temporaria.path();
-        let origem = gerar_arquivos(&root.join("origem"), "fotos-da-serra", 3 << 20);
+    with_network(|| async {
+        let temp = temp_dir();
+        let root = temp.path();
+        let origin = generate_files(&root.join("origem"), "fotos-da-serra", 3 << 20);
         let (torrent, state, destination) = (
             root.join("fotos.torrent"),
             root.join("estado"),
@@ -22,101 +22,101 @@ fn cria_baixa_e_os_arquivos_sao_iguais() {
         );
         std::fs::create_dir(&destination).unwrap();
 
-        let criar = [
+        let create = [
             "create",
-            texto(&origem),
+            text(&origin),
             "--tracker",
             &Tracker::url(),
             "-o",
-            texto(&torrent),
+            text(&torrent),
         ];
-        let saida = seedpace(&state, &criar);
-        assert!(saida.status.success(), "{saida:?}");
-        let de_novo = seedpace(&state, &criar);
+        let output = seedpace(&state, &create);
+        assert!(output.status.success(), "{output:?}");
+        let again = seedpace(&state, &create);
         assert_eq!(
-            de_novo.status.code(),
+            again.status.code(),
             Some(1),
             "não substitui o que já existe"
         );
 
-        let semeador = semear(&root.join("semeador"), &torrent, &root.join("origem")).await;
-        let baixar = [
+        let seeder = start_seeder(&root.join("semeador"), &torrent, &root.join("origem")).await;
+        let download = [
             "download",
-            texto(&torrent),
+            text(&torrent),
             "--dir",
-            texto(&destination),
+            text(&destination),
             "--exit-when-done",
         ];
-        let saida = seedpace(&state, &baixar);
+        let output = seedpace(&state, &download);
 
-        assert!(saida.status.success(), "{saida:?}");
+        assert!(output.status.success(), "{output:?}");
         assert!(
-            String::from_utf8_lossy(&saida.stdout).contains("100%"),
-            "{saida:?}"
+            String::from_utf8_lossy(&output.stdout).contains("100%"),
+            "{output:?}"
         );
-        assert_eq!(hashes(&destination.join("fotos-da-serra")), hashes(&origem));
-        semeador.fechar().await.unwrap();
+        assert_eq!(hashes(&destination.join("fotos-da-serra")), hashes(&origin));
+        seeder.close().await.unwrap();
     });
 }
 
 #[test]
 fn so_baixa_os_arquivos_escolhidos() {
-    com_rede(|| async {
-        let temporaria = pasta_temporaria();
-        let root = temporaria.path();
-        let origem = gerar_arquivos(&root.join("origem"), "fotos-da-serra", 1 << 20);
+    with_network(|| async {
+        let temp = temp_dir();
+        let root = temp.path();
+        let origin = generate_files(&root.join("origem"), "fotos-da-serra", 1 << 20);
         let (torrent, destination) = (root.join("fotos.torrent"), root.join("destino"));
         std::fs::create_dir(&destination).unwrap();
-        criar_torrent(&origem, &torrent).await;
-        let semeador = semear(&root.join("semeador"), &torrent, &root.join("origem")).await;
-        let previa = semeador
-            .previa(seedpace_core::Source::File(torrent.clone()))
+        make_torrent(&origin, &torrent).await;
+        let seeder = start_seeder(&root.join("semeador"), &torrent, &root.join("origem")).await;
+        let preview = seeder
+            .preview(seedpace_core::Source::File(torrent.clone()))
             .await
             .unwrap();
-        let selected = &previa.files[1];
+        let selected = &preview.files[1];
 
         let index = selected.index.to_string();
-        let argumentos = [
+        let arguments = [
             "download",
-            texto(&torrent),
+            text(&torrent),
             "--dir",
-            texto(&destination),
+            text(&destination),
             "--only",
             &index,
             "--exit-when-done",
         ];
-        let saida = seedpace(&root.join("estado"), &argumentos);
+        let output = seedpace(&root.join("estado"), &arguments);
 
-        assert!(saida.status.success(), "{saida:?}");
-        let baixados = hashes(&destination.join("fotos-da-serra"));
-        let originais = hashes(&origem);
-        for (path, hash) in &originais {
-            let igual = baixados.contains(&(path.clone(), hash.clone()));
-            assert_eq!(igual, *path == selected.path, "{}", path.display());
+        assert!(output.status.success(), "{output:?}");
+        let downloaded = hashes(&destination.join("fotos-da-serra"));
+        let originals = hashes(&origin);
+        for (path, hash) in &originals {
+            let equal = downloaded.contains(&(path.clone(), hash.clone()));
+            assert_eq!(equal, *path == selected.path, "{}", path.display());
         }
-        semeador.fechar().await.unwrap();
+        seeder.close().await.unwrap();
     });
 }
 
 #[test]
 fn erro_sai_com_1_e_uso_errado_com_2() {
-    com_rede(|| async {
-        let temporaria = pasta_temporaria();
-        let state = temporaria.path().join("estado");
-        let sumido = temporaria.path().join("sumido.torrent");
-        let saida = seedpace(&state, &["download", texto(&sumido)]);
-        assert_eq!(saida.status.code(), Some(1), "{saida:?}");
+    with_network(|| async {
+        let temp = temp_dir();
+        let state = temp.path().join("estado");
+        let missing = temp.path().join("sumido.torrent");
+        let output = seedpace(&state, &["download", text(&missing)]);
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
         assert!(
-            String::from_utf8_lossy(&saida.stderr).contains("sumido.torrent"),
-            "{saida:?}"
+            String::from_utf8_lossy(&output.stderr).contains("sumido.torrent"),
+            "{output:?}"
         );
         assert_eq!(seedpace(&state, &["download"]).status.code(), Some(2));
         let magnet = format!("magnet:?xt=urn:btih:{}", "0f".repeat(20));
-        let saida = seedpace(&state, &["download", &magnet]);
-        assert_eq!(saida.status.code(), Some(1), "{saida:?}");
+        let output = seedpace(&state, &["download", &magnet]);
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
         assert!(
-            String::from_utf8_lossy(&saida.stderr).contains("não traz tracker"),
-            "{saida:?}"
+            String::from_utf8_lossy(&output.stderr).contains("não traz tracker"),
+            "{output:?}"
         );
     });
 }

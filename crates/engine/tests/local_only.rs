@@ -14,16 +14,16 @@ use seedpace_core::Source;
 use support::*;
 
 /// Espera o tracker do desvio, o de 127.0.0.1 em UDP e mais dois segundos para os outros.
-async fn esperar_os_trackers(hostil: &TrackerHostil, perto: &UdpSocket, pedidos: usize) {
-    let espera = async {
-        let mut pacote = [0; 64];
-        while hostil.pedidos.load(Ordering::Relaxed) <= pedidos
-            || perto.recv_from(&mut pacote).is_err()
+async fn wait_for_trackers(hostile: &HostileTracker, near: &UdpSocket, requests: usize) {
+    let wait = async {
+        let mut packet = [0; 64];
+        while hostile.requests.load(Ordering::Relaxed) <= requests
+            || near.recv_from(&mut packet).is_err()
         {
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
     };
-    tokio::time::timeout(PRAZO, espera)
+    tokio::time::timeout(DEADLINE, wait)
         .await
         .expect("os trackers de 127.0.0.1 não foram chamados");
     tokio::time::sleep(Duration::from_secs(2)).await;
@@ -31,55 +31,62 @@ async fn esperar_os_trackers(hostil: &TrackerHostil, perto: &UdpSocket, pedidos:
 
 #[test]
 fn tracker_fora_de_127_0_0_1_nao_e_chamado() {
-    com_rede(|| async {
-        let fora = TcpListener::bind(("::1", PORTA_FORA)).unwrap();
-        let fora_udp = UdpSocket::bind(("::1", PORTA_FORA)).unwrap();
-        let perto = UdpSocket::bind(("127.0.0.1", PORTA_FORA)).unwrap();
-        fora.set_nonblocking(true).unwrap();
-        fora_udp.set_nonblocking(true).unwrap();
-        perto.set_nonblocking(true).unwrap();
-        let ninguem_saiu = |caso: &str| {
-            assert!(fora.accept().is_err(), "{caso}: HTTP saiu de 127.0.0.1");
-            let recebido = fora_udp.recv_from(&mut [0; 64]);
-            assert!(recebido.is_err(), "{caso}: UDP saiu de 127.0.0.1");
+    with_network(|| async {
+        let outside = TcpListener::bind(("::1", OUTSIDE_PORT)).unwrap();
+        let outside_udp = UdpSocket::bind(("::1", OUTSIDE_PORT)).unwrap();
+        let near = UdpSocket::bind(("127.0.0.1", OUTSIDE_PORT)).unwrap();
+        outside.set_nonblocking(true).unwrap();
+        outside_udp.set_nonblocking(true).unwrap();
+        near.set_nonblocking(true).unwrap();
+        let nothing_left = |case: &str| {
+            assert!(outside.accept().is_err(), "{case}: HTTP saiu de 127.0.0.1");
+            let received = outside_udp.recv_from(&mut [0; 64]);
+            assert!(received.is_err(), "{case}: UDP saiu de 127.0.0.1");
         };
 
-        let hostil = TrackerHostil::iniciar();
-        let cena = cenario().await;
-        let root = cena.destination.parent().unwrap();
+        let hostile = HostileTracker::start();
+        let scene = scenario().await;
+        let root = scene.destination.parent().unwrap();
         let trackers = vec![
-            format!("http://[::1]:{PORTA_FORA}/announce"),
-            format!("http://localhost:{PORTA_FORA}/announce"),
-            format!("udp://[::1]:{PORTA_FORA}/announce"),
-            format!("udp://localhost:{PORTA_FORA}/announce"),
-            format!("udp://127.0.0.1:{PORTA_FORA}/announce"),
-            TrackerHostil::url("desvio"),
+            format!("http://[::1]:{OUTSIDE_PORT}/announce"),
+            format!("http://localhost:{OUTSIDE_PORT}/announce"),
+            format!("udp://[::1]:{OUTSIDE_PORT}/announce"),
+            format!("udp://localhost:{OUTSIDE_PORT}/announce"),
+            format!("udp://127.0.0.1:{OUTSIDE_PORT}/announce"),
+            HostileTracker::url("desvio"),
         ];
-        let bytes = seedpace_engine::criar(&cena.origem, trackers, Some(PEDACO))
+        let bytes = seedpace_engine::create(&scene.origin, trackers, Some(PIECE))
             .await
             .unwrap();
         let torrent = root.join("de-fora.torrent");
         std::fs::write(&torrent, bytes).unwrap();
-        let id = cena.motor.previa(Source::File(torrent)).await.unwrap().id;
-        cena.motor
-            .adicionar(id, em(&cena.destination))
+        let id = scene
+            .engine
+            .preview(Source::File(torrent))
+            .await
+            .unwrap()
+            .id;
+        scene
+            .engine
+            .add(id, to_dir(&scene.destination))
             .await
             .unwrap();
 
-        esperar_os_trackers(&hostil, &perto, 0).await;
-        ninguem_saiu(".torrent");
+        wait_for_trackers(&hostile, &near, 0).await;
+        nothing_left(".torrent");
 
         // A pessoa continua vendo e copiando os seis trackers: `--so-local` não muda o torrent.
-        let detalhe = cena.motor.detalhe(id).await.unwrap();
-        assert_eq!(detalhe.trackers, 6);
+        let details = scene.engine.details(id).await.unwrap();
+        assert_eq!(details.trackers, 6);
 
-        cena.motor.remover(id, false).await.unwrap();
-        let pedidos = hostil.pedidos.load(Ordering::Relaxed);
-        cena.motor
-            .adicionar_magnet(detalhe.magnet, em(&cena.destination))
+        scene.engine.remove(id, false).await.unwrap();
+        let requests = hostile.requests.load(Ordering::Relaxed);
+        scene
+            .engine
+            .add_magnet(details.magnet, to_dir(&scene.destination))
             .await
             .unwrap();
-        esperar_os_trackers(&hostil, &perto, pedidos).await;
-        ninguem_saiu("magnet");
+        wait_for_trackers(&hostile, &near, requests).await;
+        nothing_left("magnet");
     });
 }

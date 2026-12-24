@@ -1,14 +1,14 @@
 //! Motor do Seedpace. A janela e a linha de comando usam a mesma API: [`Engine`].
 
-mod controle;
+mod control;
 mod destination;
-mod guarda;
-mod motor;
+mod engine;
 mod rqbit;
+mod store;
 
-pub use guarda::ultimo_retrato;
-pub use motor::{Engine, id_do_magnet, pasta_estado_padrao, previa_do_arquivo};
-pub use rqbit::criar;
+pub use engine::{Engine, default_state_dir, magnet_id, preview_file};
+pub use rqbit::create;
+pub use store::last_snapshot;
 
 // O apoio dos testes de rede usa a crate pelo nome; os testes de dentro dela também o usam.
 #[cfg(test)]

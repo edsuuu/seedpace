@@ -13,107 +13,114 @@ use support::*;
 
 const MIB: u64 = 1 << 20;
 
-async fn mudar(motor: &Engine, mudanca: impl FnOnce(&mut Config)) {
-    let mut config = motor.retrato().config.clone();
-    mudanca(&mut config);
-    motor.configurar(config).await.unwrap();
+async fn update_config(engine: &Engine, change: impl FnOnce(&mut Config)) {
+    let mut config = engine.snapshot().config.clone();
+    change(&mut config);
+    engine.configure(config).await.unwrap();
 }
 
 #[test]
 #[ignore = "lento"]
 fn vinte_torrents_com_fila_de_2_nunca_passam_de_2_e_todos_concluem() {
-    com_rede(|| async {
-        let temporaria = pasta_temporaria();
-        let root = temporaria.path();
-        let (origem, destination) = (root.join("origem"), root.join("destino"));
+    with_network(|| async {
+        let temp = temp_dir();
+        let root = temp.path();
+        let (origin, destination) = (root.join("origem"), root.join("destino"));
         std::fs::create_dir(&destination).unwrap();
-        let motor = abrir(&root.join("estado")).await;
-        mudar(&motor, |config| config.max_downloading = 2).await;
+        let engine = open(&root.join("estado")).await;
+        update_config(&engine, |config| config.max_downloading = 2).await;
         let mut torrents = Vec::new();
         for n in 0..20 {
-            let dir = gerar_arquivos(&origem, &format!("fotos-{n:02}"), 200_000);
+            let dir = generate_files(&origin, &format!("fotos-{n:02}"), 200_000);
             let torrent = root.join(format!("{n}.torrent"));
-            criar_torrent(&dir, &torrent).await;
-            let fonte = Source::File(torrent.clone());
-            let id = motor.previa(fonte).await.unwrap().id;
-            motor.adicionar(id, em(&destination)).await.unwrap();
+            make_torrent(&dir, &torrent).await;
+            let source = Source::File(torrent.clone());
+            let id = engine.preview(source).await.unwrap().id;
+            engine.add(id, to_dir(&destination)).await.unwrap();
             torrents.push(torrent);
         }
 
         // Sem quem semeie: os dois primeiros ficam com as vagas.
         tokio::time::sleep(Duration::from_secs(3)).await;
-        let estados: Vec<_> = motor.retrato().torrents.iter().map(|t| t.state).collect();
-        assert_eq!(estados[..2], [State::Downloading; 2], "{estados:?}");
-        assert_eq!(estados[2..], [State::Queued; 18], "{estados:?}");
+        let states: Vec<_> = engine.snapshot().torrents.iter().map(|t| t.state).collect();
+        assert_eq!(states[..2], [State::Downloading; 2], "{states:?}");
+        assert_eq!(states[2..], [State::Queued; 18], "{states:?}");
 
-        let semeador = Engine::abrir(
+        let seeder = Engine::open(
             &root.join("semeador"),
-            Some(Network::local_only(PORTA_SEMEADOR)),
+            Some(Network::local_only(SEEDER_PORT)),
         )
         .await
         .unwrap();
         for torrent in &torrents {
-            let id = semeador
-                .previa(Source::File(torrent.clone()))
+            let id = seeder
+                .preview(Source::File(torrent.clone()))
                 .await
                 .unwrap()
                 .id;
-            semeador.adicionar(id, confirmando(&origem)).await.unwrap();
+            seeder.add(id, confirming(&origin)).await.unwrap();
         }
 
-        let comeco = Instant::now();
-        let mut retratos = motor.assinar();
-        let mut pico = 0;
+        let start = Instant::now();
+        let mut snapshots = engine.subscribe();
+        let mut peak = 0;
         loop {
-            let retrato = retratos.borrow_and_update().clone();
-            let conta = |state| retrato.torrents.iter().filter(|t| t.state == state).count();
-            pico = pico.max(conta(State::Downloading));
-            if conta(State::Seeding) == 20 {
+            let snapshot = snapshots.borrow_and_update().clone();
+            let count = |state| {
+                snapshot
+                    .torrents
+                    .iter()
+                    .filter(|t| t.state == state)
+                    .count()
+            };
+            peak = peak.max(count(State::Downloading));
+            if count(State::Seeding) == 20 {
                 break;
             }
-            let mudou = tokio::time::timeout(PRAZO, retratos.changed()).await;
-            assert!(mudou.is_ok(), "a fila parou: {:#?}", retrato.torrents);
-            assert!(comeco.elapsed() < 3 * PRAZO);
+            let changed = tokio::time::timeout(DEADLINE, snapshots.changed()).await;
+            assert!(changed.is_ok(), "a fila parou: {:#?}", snapshot.torrents);
+            assert!(start.elapsed() < 3 * DEADLINE);
         }
         println!(
-            "20 torrents, fila de 2: {:?}, pico de {pico} baixando",
-            comeco.elapsed()
+            "20 torrents, fila de 2: {:?}, pico de {peak} baixando",
+            start.elapsed()
         );
-        assert!(pico <= 2, "{pico} baixando ao mesmo tempo");
-        assert_eq!(hashes(&destination), hashes(&origem));
-        semeador.fechar().await.unwrap();
+        assert!(peak <= 2, "{peak} baixando ao mesmo tempo");
+        assert_eq!(hashes(&destination), hashes(&origin));
+        seeder.close().await.unwrap();
     });
 }
 
 /// Bytes por segundo de um contador durante 10 s, depois da cota que se junta no primeiro segundo.
-async fn medir(contador: impl Fn() -> u64) -> u64 {
+async fn measure(counter: impl Fn() -> u64) -> u64 {
     tokio::time::sleep(Duration::from_millis(1500)).await;
-    let (comeco, antes) = (Instant::now(), contador());
+    let (start, before) = (Instant::now(), counter());
     tokio::time::sleep(Duration::from_secs(10)).await;
-    ((contador() - antes) as f64 / comeco.elapsed().as_secs_f64()) as u64
+    ((counter() - before) as f64 / start.elapsed().as_secs_f64()) as u64
 }
 
 #[test]
 #[ignore = "lento"]
 fn limite_de_1_mib_medido_em_10_s_na_descida_e_na_subida() {
-    com_rede(|| async {
-        let cena = cenario_de(14 << 20).await;
-        let root = cena.destination.parent().unwrap();
-        let (motor, id) = (&cena.motor, cena.previa.id);
-        let semeador = semear(&root.join("semeador"), &cena.torrent, &root.join("origem")).await;
-        mudar(motor, |config| config.down_limit = Some(MIB as u32)).await;
-        motor.adicionar(id, em(&cena.destination)).await.unwrap();
-        esperar(motor, id, "baixar", |r| {
+    with_network(|| async {
+        let scene = scenario_with(14 << 20).await;
+        let root = scene.destination.parent().unwrap();
+        let (engine, id) = (&scene.engine, scene.preview.id);
+        let seeder =
+            start_seeder(&root.join("semeador"), &scene.torrent, &root.join("origem")).await;
+        update_config(engine, |config| config.down_limit = Some(MIB as u32)).await;
+        engine.add(id, to_dir(&scene.destination)).await.unwrap();
+        wait_for(engine, id, "baixar", |r| {
             r.torrents[0].state == State::Downloading && r.torrents[0].downloaded > 0
         })
         .await;
-        let down_rate = medir(|| resumo(motor, id).downloaded).await;
+        let down_rate = measure(|| summary(engine, id).downloaded).await;
 
-        mudar(&semeador, |config| config.up_limit = Some(MIB as u32)).await;
-        mudar(motor, |config| config.down_limit = None).await;
-        let up_rate = medir(|| resumo(&semeador, id).uploaded).await;
+        update_config(&seeder, |config| config.up_limit = Some(MIB as u32)).await;
+        update_config(engine, |config| config.down_limit = None).await;
+        let up_rate = measure(|| summary(&seeder, id).uploaded).await;
         assert_eq!(
-            resumo(motor, id).state,
+            summary(engine, id).state,
             State::Downloading,
             "acabou antes da medida"
         );
@@ -123,72 +130,72 @@ fn limite_de_1_mib_medido_em_10_s_na_descida_e_na_subida() {
             format::rate(down_rate),
             format::rate(up_rate)
         );
-        let aceito = MIB / 2..=MIB * 12 / 10;
-        assert!(aceito.contains(&down_rate), "descida: {down_rate} B/s");
-        assert!(aceito.contains(&up_rate), "subida: {up_rate} B/s");
-        semeador.fechar().await.unwrap();
+        let accepted = MIB / 2..=MIB * 12 / 10;
+        assert!(accepted.contains(&down_rate), "descida: {down_rate} B/s");
+        assert!(accepted.contains(&up_rate), "subida: {up_rate} B/s");
+        seeder.close().await.unwrap();
     });
 }
 
 #[test]
 #[ignore = "lento"]
 fn ratio_nao_diminui_com_20_pausas_e_reabre_igual() {
-    const PAUSAS: u64 = 20;
-    com_rede(|| async {
-        let cena = cenario_de(20 << 20).await;
-        let root = cena.destination.parent().unwrap();
-        let (cliente, id) = (&cena.motor, cena.previa.id);
+    const PAUSES: u64 = 20;
+    with_network(|| async {
+        let scene = scenario_with(20 << 20).await;
+        let root = scene.destination.parent().unwrap();
+        let (client, id) = (&scene.engine, scene.preview.id);
         let state = root.join("semeador");
-        let semeador = semear(&state, &cena.torrent, &root.join("origem")).await;
+        let seeder = start_seeder(&state, &scene.torrent, &root.join("origem")).await;
         // Devagar, para o download não acabar no meio das pausas.
-        mudar(cliente, |config| config.down_limit = Some(MIB as u32)).await;
-        cliente.adicionar(id, em(&cena.destination)).await.unwrap();
+        update_config(client, |config| config.down_limit = Some(MIB as u32)).await;
+        client.add(id, to_dir(&scene.destination)).await.unwrap();
 
-        let comeco = Instant::now();
+        let start = Instant::now();
         let mut uploaded = 0;
-        for pausa in 0..PAUSAS {
+        for pause in 0..PAUSES {
             // Cada volta envia mais um tanto: pausa sem nada enviado não provaria a soma.
-            esperar(&semeador, id, &format!("enviar na volta {pausa}"), |r| {
+            wait_for(&seeder, id, &format!("enviar na volta {pause}"), |r| {
                 r.torrents[0].uploaded >= uploaded + 256 * 1024
             })
             .await;
-            let antes = resumo(&semeador, id).uploaded;
-            semeador.pausar(id).await.unwrap();
-            let stopped = resumo(&semeador, id).uploaded;
-            assert!(stopped >= antes, "pausa {pausa}: {antes} virou {stopped}");
-            semeador.retomar(id).await.unwrap();
-            uploaded = resumo(&semeador, id).uploaded;
+            let before = summary(&seeder, id).uploaded;
+            seeder.pause(id).await.unwrap();
+            let stopped = summary(&seeder, id).uploaded;
+            assert!(stopped >= before, "pausa {pause}: {before} virou {stopped}");
+            seeder.resume(id).await.unwrap();
+            uploaded = summary(&seeder, id).uploaded;
             assert!(
                 uploaded >= stopped,
-                "retomada {pausa}: {stopped} virou {uploaded}"
+                "retomada {pause}: {stopped} virou {uploaded}"
             );
         }
-        cliente.pausar(id).await.unwrap();
-        let recebido = resumo(cliente, id).downloaded;
+        client.pause(id).await.unwrap();
+        let received = summary(client, id).downloaded;
         tokio::time::sleep(Duration::from_secs(1)).await;
-        semeador.pausar(id).await.unwrap();
-        let final_ = resumo(&semeador, id);
+        seeder.pause(id).await.unwrap();
+        let last = summary(&seeder, id);
         // O que sai entre a leitura e a pausa não conta: alguns blocos de 16 KiB por vez.
         assert!(
-            final_.uploaded + PAUSAS * 256 * 1024 >= recebido,
-            "enviado {} e o outro recebeu {recebido}",
-            final_.uploaded
+            last.uploaded + PAUSES * 256 * 1024 >= received,
+            "enviado {} e o outro recebeu {received}",
+            last.uploaded
         );
         println!(
-            "{PAUSAS} pausas em {:?}: enviado {}, recebido pelo outro {recebido}, ratio {}",
-            comeco.elapsed(),
-            final_.uploaded,
-            format::ratio(final_.uploaded, final_.size)
+            "{PAUSES} pausas em {:?}: enviado {}, recebido pelo outro {received}, ratio {}",
+            start.elapsed(),
+            last.uploaded,
+            format::ratio(last.uploaded, last.size)
         );
 
-        semeador.fechar().await.unwrap();
-        let network = Some(Network::local_only(PORTA_SEMEADOR));
-        let semeador = Engine::abrir(&state, network).await.unwrap();
-        let reaberto = resumo(&semeador, id);
+        seeder.close().await.unwrap();
+        let network = Some(Network::local_only(SEEDER_PORT));
+        let seeder = Engine::open(&state, network).await.unwrap();
+        let reopened = summary(&seeder, id);
         assert_eq!(
-            (reaberto.uploaded, reaberto.size),
-            (final_.uploaded, final_.size)
+            (reopened.uploaded, reopened.size),
+            (last.uploaded, last.size)
         );
-        semeador.fechar().await.unwrap();
+        seeder.close().await.unwrap();
     });
 }

@@ -7,47 +7,52 @@ use seedpace_core::{Error, State};
 use support::*;
 
 /// Um torrent completo, que semeou o que já estava no destino, com o motor ainda aberto.
-async fn completo() -> (Cenario, Vec<(std::path::PathBuf, String)>) {
-    let cena = cenario().await;
-    copiar(&cena.origem, &cena.destination.join("fotos-da-serra"));
-    let adicao = confirmando(&cena.destination);
-    cena.motor.adicionar(cena.previa.id, adicao).await.unwrap();
-    esperar_estado(&cena.motor, cena.previa.id, State::Seeding).await;
-    let antes = hashes(&cena.destination);
-    (cena, antes)
+async fn complete() -> (Scenario, Vec<(std::path::PathBuf, String)>) {
+    let scene = scenario().await;
+    copy_dir(&scene.origin, &scene.destination.join("fotos-da-serra"));
+    let add_options = confirming(&scene.destination);
+    scene
+        .engine
+        .add(scene.preview.id, add_options)
+        .await
+        .unwrap();
+    wait_for_state(&scene.engine, scene.preview.id, State::Seeding).await;
+    let before = hashes(&scene.destination);
+    (scene, before)
 }
 
 /// Cada lixo no lugar da lista: `[`, texto cortado, outro formato, JSON fundo e binário.
 #[test]
 fn lista_estragada_de_varios_jeitos_usa_a_reserva() {
-    com_rede(|| async {
-        let cena = cenario().await;
-        let id = cena.previa.id;
-        cena.motor
-            .adicionar(id, em(&cena.destination))
+    with_network(|| async {
+        let scene = scenario().await;
+        let id = scene.preview.id;
+        scene
+            .engine
+            .add(id, to_dir(&scene.destination))
             .await
             .unwrap();
-        cena.motor.fechar().await.unwrap();
-        let principal = cena.state.join("correnteza.json");
-        let bom = std::fs::read(&principal).unwrap();
-        let fundo = "[".repeat(1 << 20).into_bytes();
-        let lixos = [
+        scene.engine.close().await.unwrap();
+        let main_path = scene.state.join("correnteza.json");
+        let good = std::fs::read(&main_path).unwrap();
+        let deep = "[".repeat(1 << 20).into_bytes();
+        let junk_cases = [
             Vec::new(),
             b"null".to_vec(),
             b"{\"torrents\":[]}".to_vec(),
-            bom[..bom.len() / 2].to_vec(),
-            fundo,
-            conteudo(3, 4096),
+            good[..good.len() / 2].to_vec(),
+            deep,
+            content(3, 4096),
         ];
-        for lixo in lixos {
-            std::fs::write(&principal, &lixo).unwrap();
-            let motor = abrir(&cena.state).await;
-            esperar_estado(&motor, id, State::Downloading).await;
-            motor.fechar().await.unwrap();
-            let separado = cena.state.join("correnteza.json.corrompido");
+        for junk in junk_cases {
+            std::fs::write(&main_path, &junk).unwrap();
+            let engine = open(&scene.state).await;
+            wait_for_state(&engine, id, State::Downloading).await;
+            engine.close().await.unwrap();
+            let set_aside = scene.state.join("correnteza.json.corrompido");
             assert_eq!(
-                std::fs::read(separado).unwrap(),
-                lixo,
+                std::fs::read(set_aside).unwrap(),
+                junk,
                 "o estragado fica guardado"
             );
         }
@@ -57,20 +62,20 @@ fn lista_estragada_de_varios_jeitos_usa_a_reserva() {
 /// `session.json` é da librqbit: estragado, não muda o que o app sabe.
 #[test]
 fn session_json_estragado_nao_perde_torrent_nem_muda_arquivo() {
-    com_rede(|| async {
-        let (cena, antes) = completo().await;
-        let id = cena.previa.id;
-        cena.motor.fechar().await.unwrap();
-        let sessao = cena.state.join("librqbit/session.json");
-        for lixo in [&b"{"[..], b"{\"torrents\":{\"0\":{}}}", &[0xff; 3]] {
-            std::fs::write(&sessao, lixo).unwrap();
-            let motor = abrir(&cena.state).await;
-            esperar_estado(&motor, id, State::Seeding).await;
-            assert_eq!(motor.retrato().torrents.len(), 1);
-            assert_eq!(resumo(&motor, id).downloaded, cena.previa.total);
-            motor.fechar().await.unwrap();
+    with_network(|| async {
+        let (scene, before) = complete().await;
+        let id = scene.preview.id;
+        scene.engine.close().await.unwrap();
+        let session = scene.state.join("librqbit/session.json");
+        for junk in [&b"{"[..], b"{\"torrents\":{\"0\":{}}}", &[0xff; 3]] {
+            std::fs::write(&session, junk).unwrap();
+            let engine = open(&scene.state).await;
+            wait_for_state(&engine, id, State::Seeding).await;
+            assert_eq!(engine.snapshot().torrents.len(), 1);
+            assert_eq!(summary(&engine, id).downloaded, scene.preview.total);
+            engine.close().await.unwrap();
         }
-        assert_eq!(hashes(&cena.destination), antes);
+        assert_eq!(hashes(&scene.destination), before);
     });
 }
 
@@ -78,22 +83,22 @@ fn session_json_estragado_nao_perde_torrent_nem_muda_arquivo() {
 /// Nada se perde, e "Verificar de novo" diz a verdade.
 #[test]
 fn mapa_estragado_nao_muda_arquivo_e_verificar_de_novo_recupera() {
-    com_rede(|| async {
-        let (cena, antes) = completo().await;
-        let id = cena.previa.id;
-        cena.motor.fechar().await.unwrap();
-        let mapa = cena.state.join(format!("librqbit/{id}.bitv"));
-        assert!(mapa.exists(), "o cenário precisa do mapa");
-        for lixo in [&b""[..], b"{", &[0; 64], &[0xff; 3]] {
-            std::fs::write(&mapa, lixo).unwrap();
-            let motor = abrir(&cena.state).await;
-            assert_eq!(motor.retrato().torrents.len(), 1);
-            motor.verificar(id).await.unwrap();
-            esperar_estado(&motor, id, State::Seeding).await;
-            assert_eq!(resumo(&motor, id).downloaded, cena.previa.total);
-            motor.fechar().await.unwrap();
+    with_network(|| async {
+        let (scene, before) = complete().await;
+        let id = scene.preview.id;
+        scene.engine.close().await.unwrap();
+        let piece_map = scene.state.join(format!("librqbit/{id}.bitv"));
+        assert!(piece_map.exists(), "o cenário precisa do mapa");
+        for junk in [&b""[..], b"{", &[0; 64], &[0xff; 3]] {
+            std::fs::write(&piece_map, junk).unwrap();
+            let engine = open(&scene.state).await;
+            assert_eq!(engine.snapshot().torrents.len(), 1);
+            engine.verify(id).await.unwrap();
+            wait_for_state(&engine, id, State::Seeding).await;
+            assert_eq!(summary(&engine, id).downloaded, scene.preview.total);
+            engine.close().await.unwrap();
         }
-        assert_eq!(hashes(&cena.destination), antes);
+        assert_eq!(hashes(&scene.destination), before);
     });
 }
 
@@ -101,30 +106,31 @@ fn mapa_estragado_nao_muda_arquivo_e_verificar_de_novo_recupera() {
 /// 9.1.0 acredita (a amostra dela ignora o hash que não bate); quem desmente é "Verificar de novo".
 #[test]
 fn mapa_que_diz_tudo_pronto_e_desmentido_por_verificar_de_novo() {
-    com_rede(|| async {
-        let cena = cenario().await;
-        let root = cena.destination.parent().unwrap();
-        let id = cena.previa.id;
-        let (parte, tem) = semear_parte(root, &cena.torrent, &cena.origem).await;
-        cena.motor
-            .adicionar(id, em(&cena.destination))
+    with_network(|| async {
+        let scene = scenario().await;
+        let root = scene.destination.parent().unwrap();
+        let id = scene.preview.id;
+        let (part, has) = start_partial_seeder(root, &scene.torrent, &scene.origin).await;
+        scene
+            .engine
+            .add(id, to_dir(&scene.destination))
             .await
             .unwrap();
-        esperar(&cena.motor, id, "a parte", |r| {
-            r.torrents[0].state == State::Downloading && r.torrents[0].downloaded == tem
+        wait_for(&scene.engine, id, "a parte", |r| {
+            r.torrents[0].state == State::Downloading && r.torrents[0].downloaded == has
         })
         .await;
-        cena.motor.fechar().await.unwrap();
-        parte.fechar().await.unwrap();
-        let mapa = cena.state.join(format!("librqbit/{id}.bitv"));
-        let size = std::fs::metadata(&mapa).unwrap().len() as usize;
-        std::fs::write(&mapa, vec![0xff; size]).unwrap();
+        scene.engine.close().await.unwrap();
+        part.close().await.unwrap();
+        let piece_map = scene.state.join(format!("librqbit/{id}.bitv"));
+        let size = std::fs::metadata(&piece_map).unwrap().len() as usize;
+        std::fs::write(&piece_map, vec![0xff; size]).unwrap();
 
-        let motor = abrir(&cena.state).await;
-        motor.verificar(id).await.unwrap();
+        let engine = open(&scene.state).await;
+        engine.verify(id).await.unwrap();
 
-        esperar_estado(&motor, id, State::Downloading).await;
-        assert!(resumo(&motor, id).downloaded < cena.previa.total);
+        wait_for_state(&engine, id, State::Downloading).await;
+        assert!(summary(&engine, id).downloaded < scene.preview.total);
     });
 }
 
@@ -132,54 +138,49 @@ fn mapa_que_diz_tudo_pronto_e_desmentido_por_verificar_de_novo() {
 /// e os arquivos, a cópia do `.torrent` e os estragados continuam no disco.
 #[test]
 fn tudo_estragado_abre_vazio_sem_apagar_nada() {
-    com_rede(|| async {
-        let (cena, antes) = completo().await;
-        let id = cena.previa.id;
-        cena.motor.fechar().await.unwrap();
+    with_network(|| async {
+        let (scene, before) = complete().await;
+        let id = scene.preview.id;
+        scene.engine.close().await.unwrap();
         for name in [
             "correnteza.json",
             "correnteza.json.bak",
             "librqbit/session.json",
         ] {
-            std::fs::write(cena.state.join(name), "{").unwrap();
+            std::fs::write(scene.state.join(name), "{").unwrap();
         }
 
-        let motor = abrir(&cena.state).await;
+        let engine = open(&scene.state).await;
 
-        assert!(motor.retrato().torrents.is_empty());
-        assert_eq!(hashes(&cena.destination), antes);
-        assert!(cena.state.join(format!("torrents/{id}.torrent")).exists());
-        assert!(cena.state.join("correnteza.json.corrompido").exists());
+        assert!(engine.snapshot().torrents.is_empty());
+        assert_eq!(hashes(&scene.destination), before);
+        assert!(scene.state.join(format!("torrents/{id}.torrent")).exists());
+        assert!(scene.state.join("correnteza.json.corrompido").exists());
     });
 }
 
 #[test]
 fn copia_do_torrent_cortada_e_refeita_e_sem_nenhuma_o_erro_diz_o_que_fazer() {
-    com_rede(|| async {
-        let (cena, antes) = completo().await;
-        let id = cena.previa.id;
-        cena.motor.fechar().await.unwrap();
-        let nossa = cena.state.join(format!("torrents/{id}.torrent"));
-        let inteira = std::fs::read(&nossa).unwrap();
+    with_network(|| async {
+        let (scene, before) = complete().await;
+        let id = scene.preview.id;
+        scene.engine.close().await.unwrap();
+        let ours = scene.state.join(format!("torrents/{id}.torrent"));
+        let whole = std::fs::read(&ours).unwrap();
 
-        std::fs::write(&nossa, &inteira[..40]).unwrap();
-        let motor = abrir(&cena.state).await;
-        esperar_estado(&motor, id, State::Seeding).await;
-        assert_eq!(std::fs::read(&nossa).unwrap(), inteira);
-        motor.fechar().await.unwrap();
+        std::fs::write(&ours, &whole[..40]).unwrap();
+        let engine = open(&scene.state).await;
+        wait_for_state(&engine, id, State::Seeding).await;
+        assert_eq!(std::fs::read(&ours).unwrap(), whole);
+        engine.close().await.unwrap();
 
-        std::fs::write(&nossa, &inteira[..40]).unwrap();
-        std::fs::remove_file(cena.state.join(format!("librqbit/{id}.torrent"))).unwrap();
-        let motor = abrir(&cena.state).await;
-        let perdido = resumo(&motor, id);
-        assert_eq!(perdido.state, State::Failed);
-        assert!(
-            perdido
-                .error
-                .unwrap()
-                .contains("adicione o .torrent de novo")
-        );
-        assert_eq!(hashes(&cena.destination), antes);
+        std::fs::write(&ours, &whole[..40]).unwrap();
+        std::fs::remove_file(scene.state.join(format!("librqbit/{id}.torrent"))).unwrap();
+        let engine = open(&scene.state).await;
+        let lost = summary(&engine, id);
+        assert_eq!(lost.state, State::Failed);
+        assert!(lost.error.unwrap().contains("adicione o .torrent de novo"));
+        assert_eq!(hashes(&scene.destination), before);
     });
 }
 
@@ -187,40 +188,40 @@ fn copia_do_torrent_cortada_e_refeita_e_sem_nenhuma_o_erro_diz_o_que_fazer() {
 #[test]
 fn pasta_sem_leitura_fica_com_erro_sem_apagar_e_volta_com_tentar_de_novo() {
     use std::os::unix::fs::PermissionsExt;
-    com_rede(|| async {
-        let (cena, antes) = completo().await;
-        let id = cena.previa.id;
-        cena.motor.fechar().await.unwrap();
-        let dir = cena.destination.join("fotos-da-serra");
-        let permitir = |modo| {
-            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(modo)).unwrap();
+    with_network(|| async {
+        let (scene, before) = complete().await;
+        let id = scene.preview.id;
+        scene.engine.close().await.unwrap();
+        let dir = scene.destination.join("fotos-da-serra");
+        let set_mode = |mode| {
+            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(mode)).unwrap();
         };
-        permitir(0o000);
+        set_mode(0o000);
 
-        let motor = abrir(&cena.state).await;
-        let state = resumo(&motor, id).state;
-        let apagado = motor.verificar(id).await;
-        permitir(0o755);
+        let engine = open(&scene.state).await;
+        let state = summary(&engine, id).state;
+        let deleted = engine.verify(id).await;
+        set_mode(0o755);
 
         assert_eq!(state, State::Failed);
         assert!(
-            matches!(apagado, Err(Error::Disk(_) | Error::Engine(_))),
-            "{apagado:?}"
+            matches!(deleted, Err(Error::Disk(_) | Error::Engine(_))),
+            "{deleted:?}"
         );
-        assert_eq!(hashes(&cena.destination), antes);
-        motor.retomar(id).await.unwrap();
-        esperar_estado(&motor, id, State::Seeding).await;
+        assert_eq!(hashes(&scene.destination), before);
+        engine.resume(id).await.unwrap();
+        wait_for_state(&engine, id, State::Seeding).await;
     });
 }
 
 #[test]
 fn pasta_de_estado_que_nao_e_pasta_e_erro_claro() {
-    com_rede(|| async {
-        let temporaria = pasta_temporaria();
-        let arquivo = temporaria.path().join("estado");
-        std::fs::write(&arquivo, "da pessoa").unwrap();
-        let error = tentar_abrir(&arquivo).await.err();
+    with_network(|| async {
+        let temp = temp_dir();
+        let file = temp.path().join("estado");
+        std::fs::write(&file, "da pessoa").unwrap();
+        let error = try_open(&file).await.err();
         assert!(matches!(error, Some(Error::Disk(_))), "{error:?}");
-        assert_eq!(std::fs::read(&arquivo).unwrap(), b"da pessoa");
+        assert_eq!(std::fs::read(&file).unwrap(), b"da pessoa");
     });
 }

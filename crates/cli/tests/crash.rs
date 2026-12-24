@@ -6,7 +6,7 @@ mod common;
 #[path = "../../engine/tests/support/mod.rs"]
 mod support;
 
-use common::{Aberto, certo, texto};
+use common::{Running, succeed, text};
 use seedpace_core::{Config, Preview, State};
 use seedpace_engine::Engine;
 use support::*;
@@ -14,166 +14,165 @@ use support::*;
 const BYTES: usize = 3 << 20;
 
 /// Semeador a 2 MiB/s, para dar tempo de matar o cliente no meio.
-async fn semear_devagar(root: &std::path::Path, torrent: &std::path::Path) -> Engine {
-    let semeador = semear(&root.join("semeador"), torrent, &root.join("origem")).await;
-    let config = semeador.retrato().config.clone();
-    semeador
-        .configurar(Config {
+async fn start_slow_seeder(root: &std::path::Path, torrent: &std::path::Path) -> Engine {
+    let seeder = start_seeder(&root.join("semeador"), torrent, &root.join("origem")).await;
+    let config = seeder.snapshot().config.clone();
+    seeder
+        .configure(Config {
             up_limit: Some(2 << 20),
             ..config
         })
         .await
         .unwrap();
-    semeador
+    seeder
 }
 
 /// Mata no meio do download e, se pedido, zera um trecho já baixado antes de `run`.
-fn derrubar_e_retomar(zerar: bool) {
-    com_rede(|| async {
-        let temporaria = pasta_temporaria();
-        let root = temporaria.path();
-        let origem = gerar_arquivos(&root.join("origem"), "fotos-da-serra", BYTES);
+fn crash_and_resume(zero_out: bool) {
+    with_network(|| async {
+        let temp = temp_dir();
+        let root = temp.path();
+        let origin = generate_files(&root.join("origem"), "fotos-da-serra", BYTES);
         let torrent = root.join("fotos.torrent");
-        criar_torrent(&origem, &torrent).await;
+        make_torrent(&origin, &torrent).await;
         let (state, destination) = (root.join("estado"), root.join("destino"));
         std::fs::create_dir(&destination).unwrap();
-        let semeador = semear_devagar(root, &torrent).await;
+        let seeder = start_slow_seeder(root, &torrent).await;
 
-        let baixar = ["download", texto(&torrent), "--dir", texto(&destination)];
-        let rodando = Aberto::iniciar(&state, &baixar);
+        let download = ["download", text(&torrent), "--dir", text(&destination)];
+        let running = Running::start(&state, &download);
         // Na conferência, `downloaded` são os bytes conferidos: sem o estado, a espera aceita antes de baixar.
-        let meio = rodando.esperar("metade", |t| {
+        let middle = running.wait_for("metade", |t| {
             t.state == State::Downloading && t.downloaded * 2 >= t.size
         });
-        rodando.matar();
-        assert!(meio.downloaded < meio.size, "morreu no meio: {meio:?}");
+        running.kill();
+        assert!(
+            middle.downloaded < middle.size,
+            "morreu no meio: {middle:?}"
+        );
 
-        if zerar {
-            let arquivo = destination.join("fotos-da-serra/cachoeira.raw");
-            let mut bytes = std::fs::read(&arquivo).unwrap();
-            let original = std::fs::read(origem.join("cachoeira.raw")).unwrap();
-            let trecho = 100_000..400_000;
+        if zero_out {
+            let file = destination.join("fotos-da-serra/cachoeira.raw");
+            let mut bytes = std::fs::read(&file).unwrap();
+            let original = std::fs::read(origin.join("cachoeira.raw")).unwrap();
+            let section = 100_000..400_000;
             assert_eq!(
-                bytes[trecho.clone()],
-                original[trecho.clone()],
+                bytes[section.clone()],
+                original[section.clone()],
                 "já tinha chegado"
             );
-            bytes[trecho].fill(0);
-            std::fs::write(&arquivo, bytes).unwrap();
+            bytes[section].fill(0);
+            std::fs::write(&file, bytes).unwrap();
         }
 
-        let rodando = Aberto::iniciar(&state, &["run"]);
-        assert_eq!(rodando.proximo().torrents[0].state, State::Verifying);
-        rodando.esperar_estado(State::Seeding);
-        rodando.interromper();
-        assert_eq!(hashes(&destination.join("fotos-da-serra")), hashes(&origem));
-        semeador.fechar().await.unwrap();
+        let running = Running::start(&state, &["run"]);
+        assert_eq!(running.next_snapshot().torrents[0].state, State::Verifying);
+        running.wait_for_state(State::Seeding);
+        running.interrupt();
+        assert_eq!(hashes(&destination.join("fotos-da-serra")), hashes(&origin));
+        seeder.close().await.unwrap();
     });
 }
 
 #[test]
 fn morto_no_meio_verifica_e_conclui() {
-    derrubar_e_retomar(false);
+    crash_and_resume(false);
 }
 
 #[test]
 fn morto_no_meio_com_trecho_zerado_baixa_o_trecho_de_novo() {
-    derrubar_e_retomar(true);
+    crash_and_resume(true);
 }
 
 #[test]
 fn magnet_morto_antes_dos_metadados_guarda_a_pasta_e_os_arquivos() {
-    com_rede(|| async {
-        let temporaria = pasta_temporaria();
-        let root = temporaria.path();
-        let origem = gerar_arquivos(&root.join("origem"), "fotos-da-serra", 1 << 20);
+    with_network(|| async {
+        let temp = temp_dir();
+        let root = temp.path();
+        let origin = generate_files(&root.join("origem"), "fotos-da-serra", 1 << 20);
         let torrent = root.join("fotos.torrent");
-        criar_torrent(&origem, &torrent).await;
+        make_torrent(&origin, &torrent).await;
         let (state, destination) = (root.join("estado"), root.join("destino"));
         std::fs::create_dir(&destination).unwrap();
-        let previa: Preview =
-            serde_json::from_str(&certo(&state, &["files", texto(&torrent), "--json"])).unwrap();
-        let selected = &previa.files[1];
-        let magnet = format!("magnet:?xt=urn:btih:{}&tr={}", previa.id, Tracker::url());
+        let preview: Preview =
+            serde_json::from_str(&succeed(&state, &["files", text(&torrent), "--json"])).unwrap();
+        let selected = &preview.files[1];
+        let magnet = format!("magnet:?xt=urn:btih:{}&tr={}", preview.id, Tracker::url());
 
-        let so = selected.index.to_string();
-        let baixar = [
+        let only = selected.index.to_string();
+        let download = [
             "download",
             &magnet,
             "--dir",
-            texto(&destination),
+            text(&destination),
             "--only",
-            &so,
+            &only,
         ];
-        let rodando = Aberto::iniciar(&state, &baixar);
-        rodando.esperar_estado(State::FetchingMetadata);
-        rodando.matar();
+        let running = Running::start(&state, &download);
+        running.wait_for_state(State::FetchingMetadata);
+        running.kill();
         assert!(hashes(&destination).is_empty());
 
-        let semeador = semear(&root.join("semeador"), &torrent, &root.join("origem")).await;
-        let rodando = Aberto::iniciar(&state, &["run"]);
-        rodando.esperar_estado(State::Seeding);
-        rodando.interromper();
+        let seeder = start_seeder(&root.join("semeador"), &torrent, &root.join("origem")).await;
+        let running = Running::start(&state, &["run"]);
+        running.wait_for_state(State::Seeding);
+        running.interrupt();
 
-        let baixados = hashes(&destination.join("fotos-da-serra"));
-        for (path, hash) in hashes(&origem) {
+        let downloaded = hashes(&destination.join("fotos-da-serra"));
+        for (path, hash) in hashes(&origin) {
             assert_eq!(
-                baixados.contains(&(path.clone(), hash)),
+                downloaded.contains(&(path.clone(), hash)),
                 path == selected.path,
                 "{}",
                 path.display()
             );
         }
         // O `files` de um magnet que não estava na lista não o deixa lá.
-        certo(&state, &["remove", &previa.id.to_string()]);
-        let saida = certo(&state, &["files", &magnet]);
-        assert!(saida.contains("mirante.raw"), "{saida}");
-        assert!(certo(&state, &["list"]).contains("nenhum torrent"));
-        semeador.fechar().await.unwrap();
+        succeed(&state, &["remove", &preview.id.to_string()]);
+        let output = succeed(&state, &["files", &magnet]);
+        assert!(output.contains("mirante.raw"), "{output}");
+        assert!(succeed(&state, &["list"]).contains("nenhum torrent"));
+        seeder.close().await.unwrap();
     });
 }
 
 #[test]
 fn magnet_parado_sai_sem_esperar_os_metadados_e_continua_parado_quando_eles_chegam() {
-    com_rede(|| async {
-        let temporaria = pasta_temporaria();
-        let root = temporaria.path();
-        let origem = gerar_arquivos(&root.join("origem"), "fotos-da-serra", 1 << 20);
+    with_network(|| async {
+        let temp = temp_dir();
+        let root = temp.path();
+        let origin = generate_files(&root.join("origem"), "fotos-da-serra", 1 << 20);
         let torrent = root.join("fotos.torrent");
-        criar_torrent(&origem, &torrent).await;
+        make_torrent(&origin, &torrent).await;
         let (state, destination) = (root.join("estado"), root.join("destino"));
         std::fs::create_dir(&destination).unwrap();
-        let previa: Preview =
-            serde_json::from_str(&certo(&state, &["files", texto(&torrent), "--json"])).unwrap();
-        let magnet = format!("magnet:?xt=urn:btih:{}&tr={}", previa.id, Tracker::url());
+        let preview: Preview =
+            serde_json::from_str(&succeed(&state, &["files", text(&torrent), "--json"])).unwrap();
+        let magnet = format!("magnet:?xt=urn:btih:{}&tr={}", preview.id, Tracker::url());
 
-        // Sem semeador, os metadados não chegam: `certo` reprova se o comando ficar esperando.
-        let baixar = [
+        // Sem semeador, os metadados não chegam: `succeed` reprova se o comando ficar esperando.
+        let download = [
             "download",
             &magnet,
             "--stopped",
             "--dir",
-            texto(&destination),
+            text(&destination),
         ];
-        certo(&state, &baixar);
-        assert!(certo(&state, &["list"]).contains(&previa.id.to_string()[..8]));
+        succeed(&state, &download);
+        assert!(succeed(&state, &["list"]).contains(&preview.id.to_string()[..8]));
 
-        let semeador = semear(&root.join("semeador"), &torrent, &root.join("origem")).await;
-        let rodando = Aberto::iniciar(&state, &["run"]);
-        let stopped = rodando.esperar_estado(State::Stopped);
-        rodando.interromper();
+        let seeder = start_seeder(&root.join("semeador"), &torrent, &root.join("origem")).await;
+        let running = Running::start(&state, &["run"]);
+        let stopped = running.wait_for_state(State::Stopped);
+        running.interrupt();
         assert!(
             !stopped.awaiting_choice,
             "o pedido guardado vale: {stopped:?}"
         );
         // A librqbit cria os arquivos já no registro, ainda sem conteúdo.
         assert_eq!(stopped.downloaded, 0, "parado não baixa");
-        let no_disco = hashes(&destination.join("fotos-da-serra"));
-        assert!(
-            hashes(&origem)
-                .iter()
-                .all(|arquivo| !no_disco.contains(arquivo))
-        );
-        semeador.fechar().await.unwrap();
+        let on_disk = hashes(&destination.join("fotos-da-serra"));
+        assert!(hashes(&origin).iter().all(|file| !on_disk.contains(file)));
+        seeder.close().await.unwrap();
     });
 }

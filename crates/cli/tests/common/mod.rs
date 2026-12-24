@@ -12,12 +12,12 @@ use std::{
 
 use seedpace_core::{Snapshot, State, Summary};
 
-use crate::support::{PORTA_CLIENTE, PRAZO};
+use crate::support::{CLIENT_PORT, DEADLINE};
 
 /// Encerra o processo mesmo se o teste falhar no meio.
-struct Processo(Child);
+struct Process(Child);
 
-impl Drop for Processo {
+impl Drop for Process {
     fn drop(&mut self) {
         // `kill` é SIGKILL; num processo que já saiu, os dois só devolvem erro.
         self.0.kill().ok();
@@ -25,123 +25,123 @@ impl Drop for Processo {
     }
 }
 
-impl Processo {
-    fn esperar(&mut self, o_que: &str) -> ExitStatus {
-        let comeco = Instant::now();
+impl Process {
+    fn wait_for(&mut self, what: &str) -> ExitStatus {
+        let start = Instant::now();
         loop {
-            if let Some(saida) = self.0.try_wait().unwrap() {
-                return saida;
+            if let Some(output) = self.0.try_wait().unwrap() {
+                return output;
             }
-            assert!(comeco.elapsed() < PRAZO, "{o_que} não terminou");
+            assert!(start.elapsed() < DEADLINE, "{what} não terminou");
             std::thread::sleep(Duration::from_millis(20));
         }
     }
 }
 
-fn comando(state: &Path, argumentos: &[&str]) -> Command {
-    let mut comando = Command::new(env!("CARGO_BIN_EXE_seedpace"));
-    comando
+fn command(state: &Path, arguments: &[&str]) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_seedpace"));
+    command
         .arg("--state")
         .arg(state)
-        .args(["--local-only", &PORTA_CLIENTE.to_string()])
-        .args(argumentos)
+        .args(["--local-only", &CLIENT_PORT.to_string()])
+        .args(arguments)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    comando
+    command
 }
 
 /// Roda até o fim. A saída só é lida depois: serve para comando que escreve pouco.
-pub fn seedpace(state: &Path, argumentos: &[&str]) -> Output {
-    let mut processo = Processo(comando(state, argumentos).spawn().unwrap());
-    let status = processo.esperar(&format!("seedpace {argumentos:?}"));
-    let ler = |fluxo: Option<&mut dyn std::io::Read>| {
+pub fn seedpace(state: &Path, arguments: &[&str]) -> Output {
+    let mut process = Process(command(state, arguments).spawn().unwrap());
+    let status = process.wait_for(&format!("seedpace {arguments:?}"));
+    let read = |stream: Option<&mut dyn std::io::Read>| {
         let mut bytes = Vec::new();
-        fluxo.unwrap().read_to_end(&mut bytes).unwrap();
+        stream.unwrap().read_to_end(&mut bytes).unwrap();
         bytes
     };
     Output {
         status,
-        stdout: ler(processo.0.stdout.as_mut().map(|fluxo| fluxo as _)),
-        stderr: ler(processo.0.stderr.as_mut().map(|fluxo| fluxo as _)),
+        stdout: read(process.0.stdout.as_mut().map(|stream| stream as _)),
+        stderr: read(process.0.stderr.as_mut().map(|stream| stream as _)),
     }
 }
 
-pub fn certo(state: &Path, argumentos: &[&str]) -> String {
-    let saida = seedpace(state, argumentos);
-    assert!(saida.status.success(), "{argumentos:?}: {saida:?}");
-    String::from_utf8(saida.stdout).unwrap()
+pub fn succeed(state: &Path, arguments: &[&str]) -> String {
+    let output = seedpace(state, arguments);
+    assert!(output.status.success(), "{arguments:?}: {output:?}");
+    String::from_utf8(output.stdout).unwrap()
 }
 
 /// Sai com 1 e devolve o que foi dito no erro.
-pub fn recusado(state: &Path, argumentos: &[&str]) -> String {
-    let saida = seedpace(state, argumentos);
-    assert_eq!(saida.status.code(), Some(1), "{argumentos:?}: {saida:?}");
-    String::from_utf8(saida.stderr).unwrap()
+pub fn rejected(state: &Path, arguments: &[&str]) -> String {
+    let output = seedpace(state, arguments);
+    assert_eq!(output.status.code(), Some(1), "{arguments:?}: {output:?}");
+    String::from_utf8(output.stderr).unwrap()
 }
 
 /// Um `seedpace --json` que continua rodando.
-pub struct Aberto {
-    processo: Processo,
-    linhas: mpsc::Receiver<String>,
+pub struct Running {
+    process: Process,
+    lines: mpsc::Receiver<String>,
 }
 
-impl Aberto {
-    pub fn iniciar(state: &Path, argumentos: &[&str]) -> Self {
-        let mut comando = comando(state, argumentos);
-        comando.arg("--json").stderr(Stdio::inherit());
-        let mut processo = Processo(comando.spawn().unwrap());
-        let saida = processo.0.stdout.take().unwrap();
-        let (aviso, linhas) = mpsc::channel();
+impl Running {
+    pub fn start(state: &Path, arguments: &[&str]) -> Self {
+        let mut command = command(state, arguments);
+        command.arg("--json").stderr(Stdio::inherit());
+        let mut process = Process(command.spawn().unwrap());
+        let output = process.0.stdout.take().unwrap();
+        let (sender, lines) = mpsc::channel();
         std::thread::spawn(move || {
-            for linha in BufReader::new(saida).lines().map_while(Result::ok) {
-                if aviso.send(linha).is_err() {
+            for line in BufReader::new(output).lines().map_while(Result::ok) {
+                if sender.send(line).is_err() {
                     return;
                 }
             }
         });
-        Self { processo, linhas }
+        Self { process, lines }
     }
 
     pub fn pid(&self) -> u32 {
-        self.processo.0.id()
+        self.process.0.id()
     }
 
-    pub fn proximo(&self) -> Snapshot {
-        let linha = self.linhas.recv_timeout(PRAZO).unwrap();
-        serde_json::from_str(&linha).unwrap_or_else(|error| panic!("{error}: {linha}"))
+    pub fn next_snapshot(&self) -> Snapshot {
+        let line = self.lines.recv_timeout(DEADLINE).unwrap();
+        serde_json::from_str(&line).unwrap_or_else(|error| panic!("{error}: {line}"))
     }
 
     /// Lê retratos até o único torrent cumprir a condição.
-    pub fn esperar(&self, o_que: &str, condicao: impl Fn(&Summary) -> bool) -> Summary {
-        let comeco = Instant::now();
+    pub fn wait_for(&self, what: &str, condition: impl Fn(&Summary) -> bool) -> Summary {
+        let start = Instant::now();
         loop {
-            let retrato = self.proximo();
-            if let Some(torrent) = retrato.torrents.into_iter().find(|t| condicao(t)) {
+            let snapshot = self.next_snapshot();
+            if let Some(torrent) = snapshot.torrents.into_iter().find(|t| condition(t)) {
                 return torrent;
             }
-            assert!(comeco.elapsed() < PRAZO, "não chegou a {o_que}");
+            assert!(start.elapsed() < DEADLINE, "não chegou a {what}");
         }
     }
 
-    pub fn esperar_estado(&self, state: State) -> Summary {
-        self.esperar(&state.to_string(), |torrent| torrent.state == state)
+    pub fn wait_for_state(&self, state: State) -> Summary {
+        self.wait_for(&state.to_string(), |torrent| torrent.state == state)
     }
 
     /// `kill -9`: o processo não tem como gravar nada.
-    pub fn matar(mut self) {
-        self.processo.0.kill().unwrap();
-        self.processo.0.wait().unwrap();
+    pub fn kill(mut self) {
+        self.process.0.kill().unwrap();
+        self.process.0.wait().unwrap();
     }
 
     /// Ctrl-C: fecha direito e sai com 0.
-    pub fn interromper(mut self) {
-        let pid = self.processo.0.id().to_string();
-        let sinal = Command::new("kill").args(["-INT", &pid]).status().unwrap();
-        assert!(sinal.success());
-        assert!(self.processo.esperar("depois do Ctrl-C").success());
+    pub fn interrupt(mut self) {
+        let pid = self.process.0.id().to_string();
+        let signal = Command::new("kill").args(["-INT", &pid]).status().unwrap();
+        assert!(signal.success());
+        assert!(self.process.wait_for("depois do Ctrl-C").success());
     }
 }
 
-pub fn texto(path: &Path) -> &str {
+pub fn text(path: &Path) -> &str {
     path.to_str().unwrap()
 }

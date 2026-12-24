@@ -12,18 +12,18 @@ use serde::{Deserialize, Serialize};
 use crate::rqbit::{self, Torrent};
 
 const MAX_TORRENT: u64 = 32 << 20;
-const RETRATO: &str = "retrato.json";
+const SNAPSHOT: &str = "retrato.json";
 
 /// O último retrato gravado em `dir`, sem abrir o motor nem pegar a trava. `None` se nunca houve um.
 ///
 /// # Errors
 /// `Disk` se o arquivo existe e não pode ser lido.
-pub fn ultimo_retrato(dir: &Path) -> Result<Option<Snapshot>, Error> {
-    let path = dir.join(RETRATO);
+pub fn last_snapshot(dir: &Path) -> Result<Option<Snapshot>, Error> {
+    let path = dir.join(SNAPSHOT);
     let bytes = match std::fs::read(&path) {
         Ok(bytes) => bytes,
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(falha(&path, error)),
+        Err(error) => return Err(failure(&path, error)),
     };
     serde_json::from_slice(&bytes)
         .map(Some)
@@ -33,154 +33,151 @@ pub fn ultimo_retrato(dir: &Path) -> Result<Option<Snapshot>, Error> {
 #[derive(Clone, Serialize, Deserialize)]
 pub struct SavedState {
     /// Ligada enquanto o motor roda. Encontrada ligada ao abrir, a sessão anterior não fechou direito.
-    pub sessao_aberta: bool,
+    pub session_open: bool,
     pub config: Config,
     /// Na ordem da fila.
-    pub torrents: Vec<Registro>,
+    pub torrents: Vec<Record>,
 }
 
 /// O que não se perde de um torrent quando o app fecha ou cai.
 #[derive(Clone, Serialize, Deserialize)]
-pub struct Registro {
+pub struct Record {
     pub id: Id,
     pub name: String,
     pub magnet: Option<String>,
     /// Pedido que veio junto do magnet e vale quando os metadados chegarem.
-    pub adicao: Option<AddOptions>,
+    pub pending_add: Option<AddOptions>,
     /// Pasta escolhida, sem a subpasta do torrent. `None` até um destino ser aceito.
     pub dir: Option<PathBuf>,
     /// Índices de `PreviewFile`. `None` são todos.
     pub files: Option<Vec<usize>>,
     /// Índices dos arquivos que já estavam no destino antes de adicionar.
-    pub ja_existiam: Vec<usize>,
+    pub preexisting: Vec<usize>,
     /// A librqbit já criou a pasta do torrent. Se ela sumir, é erro, e não motivo para baixar tudo de novo.
-    pub colocado: bool,
+    pub placed: bool,
     pub intent: Intent,
     pub uploaded: u64,
     pub added_at: u64,
     pub completed_at: Option<u64>,
 }
 
-pub struct Guarda {
+pub struct Store {
     dir: PathBuf,
     /// O sistema solta a trava quando o arquivo fecha, inclusive se o processo morrer.
-    trava: File,
-    ultimo: Vec<u8>,
+    lock_file: File,
+    last: Vec<u8>,
 }
 
-impl Guarda {
+impl Store {
     /// Pega a trava e lê o estado. O estado volta `None` no primeiro uso ou se nada pôde ser lido.
-    /// Vindo do `.bak`, volta com `sessao_aberta`: não dá para confiar no que veio depois dele.
+    /// Vindo do `.bak`, volta com `session_open`: não dá para confiar no que veio depois dele.
     ///
     /// # Errors
     /// `StateInUse` se outro processo tem a trava; `Disk` se a pasta não serve.
-    pub fn abrir(dir: &Path) -> Result<(Self, Option<SavedState>), Error> {
-        criar_pasta(dir)?;
-        criar_pasta(&dir.join("torrents"))?;
-        let trava = dir.join("trava");
-        let arquivo = OpenOptions::new()
+    pub fn open(dir: &Path) -> Result<(Self, Option<SavedState>), Error> {
+        create_dir(dir)?;
+        create_dir(&dir.join("torrents"))?;
+        let lock_file = dir.join("trava");
+        let file = OpenOptions::new()
             .create(true)
             .truncate(false)
             .write(true)
-            .open(&trava)
-            .map_err(|error| falha(&trava, error))?;
-        match arquivo.try_lock() {
+            .open(&lock_file)
+            .map_err(|error| failure(&lock_file, error))?;
+        match file.try_lock() {
             Ok(()) => {}
             Err(TryLockError::WouldBlock) => return Err(Error::StateInUse),
-            Err(TryLockError::Error(error)) => return Err(falha(&trava, error)),
+            Err(TryLockError::Error(error)) => return Err(failure(&lock_file, error)),
         }
-        let guarda = Self {
+        let store = Self {
             dir: dir.to_owned(),
-            trava: arquivo,
-            ultimo: Vec::new(),
+            lock_file: file,
+            last: Vec::new(),
         };
-        let mut state = ler_ou_separar(&guarda.principal())?;
+        let mut state = read_or_set_aside(&store.main_path())?;
         if state.is_none() {
-            state = ler_ou_separar(&guarda.reserva())?;
+            state = read_or_set_aside(&store.backup_path())?;
             if let Some(state) = &mut state {
-                state.sessao_aberta = true;
+                state.session_open = true;
             }
         }
-        Ok((guarda, state))
+        Ok((store, state))
     }
 
-    pub fn soltar(&self) {
+    pub fn release(&self) {
         // Se falhar, o sistema solta quando o arquivo fechar.
-        self.trava.unlock().ok();
+        self.lock_file.unlock().ok();
     }
 
     /// Só volta depois que o disco confirmou. Se nada mudou desde a última vez, não grava.
-    pub fn gravar(&mut self, state: &SavedState) -> Result<(), Error> {
+    pub fn save(&mut self, state: &SavedState) -> Result<(), Error> {
         let bytes = serde_json::to_vec_pretty(state)
             .map_err(|error| Error::Disk(format!("o estado não pôde ser gravado: {error}")))?;
-        if bytes == self.ultimo {
+        if bytes == self.last {
             return Ok(());
         }
-        let principal = self.principal();
-        let novo = escrever_ao_lado(&principal, &bytes)?;
+        let main_path = self.main_path();
+        let new = write_beside(&main_path, &bytes)?;
         // Uma queda entre as duas trocas deixa só o `.bak`, que é o estado anterior inteiro.
-        match std::fs::rename(&principal, self.reserva()) {
+        match std::fs::rename(&main_path, self.backup_path()) {
             Err(error) if error.kind() != ErrorKind::NotFound => {
-                return Err(falha(&principal, error));
+                return Err(failure(&main_path, error));
             }
             _ => {}
         }
-        std::fs::rename(&novo, &principal).map_err(|error| falha(&principal, error))?;
-        sincronizar_pasta(&self.dir)?;
-        self.ultimo = bytes;
+        std::fs::rename(&new, &main_path).map_err(|error| failure(&main_path, error))?;
+        sync_dir(&self.dir)?;
+        self.last = bytes;
         Ok(())
     }
 
-    /// Cópia para `seedpace lista`. Não espera o disco: se estragar, o motor grava outra.
-    pub fn gravar_retrato(&self, retrato: &Snapshot) {
-        let path = self.dir.join(RETRATO);
-        let novo = path.with_added_extension("tmp");
-        let gravado = serde_json::to_vec(retrato)
+    /// Cópia para `seedpace list`. Não espera o disco: se estragar, o motor grava outra.
+    pub fn save_snapshot(&self, snapshot: &Snapshot) {
+        let path = self.dir.join(SNAPSHOT);
+        let new = path.with_added_extension("tmp");
+        let saved = serde_json::to_vec(snapshot)
             .map_err(std::io::Error::from)
-            .and_then(|bytes| std::fs::write(&novo, bytes))
-            .and_then(|()| std::fs::rename(&novo, &path));
-        if let Err(error) = gravado {
+            .and_then(|bytes| std::fs::write(&new, bytes))
+            .and_then(|()| std::fs::rename(&new, &path));
+        if let Err(error) = saved {
             tracing::warn!(%error, "o retrato não foi gravado");
         }
     }
 
-    pub fn guardar_torrent(&self, torrent: &Torrent) -> Result<(), Error> {
-        let path = self.caminho_do_torrent(torrent.previa.id);
-        let novo = escrever_ao_lado(&path, torrent.bytes())?;
-        std::fs::rename(&novo, &path).map_err(|error| falha(&path, error))?;
-        sincronizar_pasta(&self.dir.join("torrents"))
+    pub fn store_torrent(&self, torrent: &Torrent) -> Result<(), Error> {
+        let path = self.torrent_path(torrent.preview.id);
+        let new = write_beside(&path, torrent.bytes())?;
+        std::fs::rename(&new, &path).map_err(|error| failure(&path, error))?;
+        sync_dir(&self.dir.join("torrents"))
     }
 
     /// Lê a nossa cópia. Se ela sumiu ou estragou, refaz a partir da que a librqbit guarda.
     pub fn torrent(&self, id: Id) -> Result<Torrent, Error> {
-        let ler = |path: &Path| {
-            Torrent::ler(ler_com_teto(path)?, Rules::for_this_system()).and_then(|torrent| {
-                if torrent.previa.id == id {
+        let read = |path: &Path| {
+            Torrent::parse(read_capped(path)?, Rules::for_this_system()).and_then(|torrent| {
+                if torrent.preview.id == id {
                     return Ok(torrent);
                 }
                 Err(Error::InvalidTorrent("é de outro torrent".to_owned()))
             })
         };
-        if let Ok(torrent) = ler(&self.caminho_do_torrent(id)) {
+        if let Ok(torrent) = read(&self.torrent_path(id)) {
             return Ok(torrent);
         }
-        let torrent = ler(&rqbit::copia_do_torrent(&self.dir, id)).map_err(|_| {
+        let torrent = read(&rqbit::torrent_copy(&self.dir, id)).map_err(|_| {
             Error::Disk(
                 "a cópia do .torrent sumiu ou estragou; adicione o .torrent de novo na mesma pasta"
                     .to_owned(),
             )
         })?;
-        self.guardar_torrent(&torrent)?;
+        self.store_torrent(&torrent)?;
         Ok(torrent)
     }
 
     /// Apaga a nossa cópia e a da librqbit, que só apaga a dela se o torrent está na sessão.
     /// Uma cópia que sobra não atrapalha: só a lista diz quais torrents existem.
-    pub fn apagar_torrent(&self, id: Id) {
-        for path in [
-            self.caminho_do_torrent(id),
-            rqbit::copia_do_torrent(&self.dir, id),
-        ] {
+    pub fn delete_torrent(&self, id: Id) {
+        for path in [self.torrent_path(id), rqbit::torrent_copy(&self.dir, id)] {
             if let Err(error) = std::fs::remove_file(&path)
                 && error.kind() != ErrorKind::NotFound
             {
@@ -190,98 +187,98 @@ impl Guarda {
     }
 
     /// Obriga a librqbit a conferir cada pedaço na próxima vez que receber o torrent.
-    pub fn apagar_mapa(&self, id: Id) -> Result<(), Error> {
-        rqbit::apagar_mapa(&self.dir, id)
+    pub fn delete_piece_map(&self, id: Id) -> Result<(), Error> {
+        rqbit::delete_piece_map(&self.dir, id)
     }
 
-    fn principal(&self) -> PathBuf {
+    fn main_path(&self) -> PathBuf {
         self.dir.join("correnteza.json")
     }
 
-    fn reserva(&self) -> PathBuf {
+    fn backup_path(&self) -> PathBuf {
         self.dir.join("correnteza.json.bak")
     }
 
-    fn caminho_do_torrent(&self, id: Id) -> PathBuf {
+    fn torrent_path(&self, id: Id) -> PathBuf {
         self.dir.join("torrents").join(format!("{id}.torrent"))
     }
 }
 
 /// Estado ilegível não é apagado nem sobrescrito: fica ao lado, como `.corrompido`.
-fn ler_ou_separar(path: &Path) -> Result<Option<SavedState>, Error> {
+fn read_or_set_aside(path: &Path) -> Result<Option<SavedState>, Error> {
     let bytes = match std::fs::read(path) {
         Ok(bytes) => bytes,
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(falha(path, error)),
+        Err(error) => return Err(failure(path, error)),
     };
     let error = match serde_json::from_slice(&bytes) {
         Ok(state) => return Ok(Some(state)),
         Err(error) => error,
     };
-    let separado = path.with_added_extension("corrompido");
-    tracing::error!(%error, arquivo = %separado.display(), "estado ilegível guardado à parte");
-    std::fs::rename(path, &separado).map_err(|error| falha(path, error))?;
+    let set_aside = path.with_added_extension("corrompido");
+    tracing::error!(%error, file = %set_aside.display(), "estado ilegível guardado à parte");
+    std::fs::rename(path, &set_aside).map_err(|error| failure(path, error))?;
     Ok(None)
 }
 
-/// Grava em `<caminho>.tmp` e espera o disco. Quem chama troca pelo definitivo.
-fn escrever_ao_lado(path: &Path, bytes: &[u8]) -> Result<PathBuf, Error> {
-    let temporario = path.with_added_extension("tmp");
-    File::create(&temporario)
-        .and_then(|mut arquivo| {
-            arquivo.write_all(bytes)?;
-            arquivo.sync_all()
+/// Grava em `<path>.tmp` e espera o disco. Quem chama troca pelo definitivo.
+fn write_beside(path: &Path, bytes: &[u8]) -> Result<PathBuf, Error> {
+    let temp_path = path.with_added_extension("tmp");
+    File::create(&temp_path)
+        .and_then(|mut file| {
+            file.write_all(bytes)?;
+            file.sync_all()
         })
-        .map_err(|error| falha(&temporario, error))?;
-    Ok(temporario)
+        .map_err(|error| failure(&temp_path, error))?;
+    Ok(temp_path)
 }
 
 /// Sem isto, a troca de nome pode não sobreviver a uma queda de energia.
 #[cfg(unix)]
-fn sincronizar_pasta(dir: &Path) -> Result<(), Error> {
+fn sync_dir(dir: &Path) -> Result<(), Error> {
     File::open(dir)
         .and_then(|dir| dir.sync_all())
-        .map_err(|error| falha(dir, error))
+        .map_err(|error| failure(dir, error))
 }
 
 /// O Windows não abre pasta como arquivo.
 #[cfg(not(unix))]
-fn sincronizar_pasta(_pasta: &Path) -> Result<(), Error> {
+fn sync_dir(_dir: &Path) -> Result<(), Error> {
     Ok(())
 }
 
 /// Só a pessoa lê: URL de tracker pode trazer chave pessoal.
-fn criar_pasta(dir: &Path) -> Result<(), Error> {
-    std::fs::create_dir_all(dir).map_err(|error| falha(dir, error))?;
+fn create_dir(dir: &Path) -> Result<(), Error> {
+    std::fs::create_dir_all(dir).map_err(|error| failure(dir, error))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))
-            .map_err(|error| falha(dir, error))?;
+            .map_err(|error| failure(dir, error))?;
     }
     Ok(())
 }
 
-pub fn ler_com_teto(path: &Path) -> Result<Vec<u8>, Error> {
-    let grande = || Error::InvalidTorrent(format!("{} passa de 32 MiB", path.display()));
-    let dados = std::fs::metadata(path).map_err(|error| falha(path, error))?;
-    if !dados.is_file() {
+pub fn read_capped(path: &Path) -> Result<Vec<u8>, Error> {
+    let too_big = || Error::InvalidTorrent(format!("{} passa de 32 MiB", path.display()));
+    let file_metadata = std::fs::metadata(path).map_err(|error| failure(path, error))?;
+    if !file_metadata.is_file() {
         return Err(Error::Disk(format!("{} não é um arquivo", path.display())));
     }
-    if dados.len() > MAX_TORRENT {
-        return Err(grande());
+    if file_metadata.len() > MAX_TORRENT {
+        return Err(too_big());
     }
     // O arquivo pode crescer entre as duas chamadas: a leitura também tem teto.
     let mut bytes = Vec::new();
     File::open(path)
-        .and_then(|arquivo| arquivo.take(MAX_TORRENT + 1).read_to_end(&mut bytes))
-        .map_err(|error| falha(path, error))?;
+        .and_then(|file| file.take(MAX_TORRENT + 1).read_to_end(&mut bytes))
+        .map_err(|error| failure(path, error))?;
     if bytes.len() as u64 > MAX_TORRENT {
-        return Err(grande());
+        return Err(too_big());
     }
     Ok(bytes)
 }
 
-fn falha(path: &Path, error: std::io::Error) -> Error {
+fn failure(path: &Path, error: std::io::Error) -> Error {
     Error::Disk(format!("{}: {error}", path.display()))
 }

@@ -10,7 +10,7 @@ use std::{path::PathBuf, process::ExitCode};
 use clap::Parser;
 use eframe::egui::ViewportBuilder;
 use seedpace_core::{Error, Network};
-use seedpace_engine::{Engine, pasta_estado_padrao};
+use seedpace_engine::{Engine, default_state_dir};
 
 use crate::{
     janela::Janela,
@@ -61,11 +61,11 @@ fn rodar(opcoes: Opcoes) -> Result<(), Error> {
     let sozinha = prova.as_ref().is_some_and(Prova::sozinha);
     let state = match opcoes.state {
         Some(state) => state,
-        None => pasta_estado_padrao()?,
+        None => default_state_dir()?,
     };
     let runtime =
         tokio::runtime::Runtime::new().map_err(|error| Error::Engine(error.to_string()))?;
-    let motor = runtime.block_on(Engine::abrir(
+    let motor = runtime.block_on(Engine::open(
         &state,
         opcoes.local_only.map(Network::local_only),
     ));

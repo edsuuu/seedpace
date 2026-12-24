@@ -12,26 +12,26 @@ use support::*;
 /// App aberto pelo Finder começa com 256 arquivos abertos, e a librqbit segura um por arquivo do torrent.
 #[test]
 fn torrent_de_600_arquivos_conclui_com_limite_de_256_abertos() {
-    com_rede(|| async {
-        let temporaria = pasta_temporaria();
-        let root = temporaria.path();
-        let origem = root.join("origem/fotos-da-serra");
-        std::fs::create_dir_all(&origem).unwrap();
+    with_network(|| async {
+        let temp = temp_dir();
+        let root = temp.path();
+        let origin = root.join("origem/fotos-da-serra");
+        std::fs::create_dir_all(&origin).unwrap();
         for n in 0..600 {
-            std::fs::write(origem.join(format!("{n:03}.raw")), conteudo(n, 2000)).unwrap();
+            std::fs::write(origin.join(format!("{n:03}.raw")), content(n, 2000)).unwrap();
         }
         let torrent = root.join("muitos.torrent");
-        criar_torrent(&origem, &torrent).await;
+        make_torrent(&origin, &torrent).await;
         let destination = root.join("destino");
         std::fs::create_dir(&destination).unwrap();
-        let semeador = semear(&root.join("semeador"), &torrent, &root.join("origem")).await;
+        let seeder = start_seeder(&root.join("semeador"), &torrent, &root.join("origem")).await;
 
-        let mut processo = Command::new("sh")
+        let mut process = Command::new("sh")
             .args(["-c", "ulimit -S -n 256 && exec \"$0\" \"$@\""])
             .arg(env!("CARGO_BIN_EXE_seedpace"))
             .arg("--state")
             .arg(root.join("estado"))
-            .args(["--local-only", &PORTA_CLIENTE.to_string(), "download"])
+            .args(["--local-only", &CLIENT_PORT.to_string(), "download"])
             .arg(&torrent)
             .arg("--dir")
             .arg(&destination)
@@ -39,20 +39,20 @@ fn torrent_de_600_arquivos_conclui_com_limite_de_256_abertos() {
             .stdout(std::process::Stdio::null())
             .spawn()
             .unwrap();
-        let comeco = std::time::Instant::now();
-        let saida = loop {
-            if let Some(saida) = processo.try_wait().unwrap() {
-                break Some(saida);
+        let start = std::time::Instant::now();
+        let output = loop {
+            if let Some(output) = process.try_wait().unwrap() {
+                break Some(output);
             }
-            if comeco.elapsed() > PRAZO {
-                processo.kill().ok();
-                processo.wait().ok();
+            if start.elapsed() > DEADLINE {
+                process.kill().ok();
+                process.wait().ok();
                 break None;
             }
             tokio::time::sleep(Duration::from_millis(50)).await;
         };
-        assert!(saida.is_some_and(|saida| saida.success()), "{saida:?}");
-        assert_eq!(hashes(&destination.join("fotos-da-serra")), hashes(&origem));
-        semeador.fechar().await.unwrap();
+        assert!(output.is_some_and(|output| output.success()), "{output:?}");
+        assert_eq!(hashes(&destination.join("fotos-da-serra")), hashes(&origin));
+        seeder.close().await.unwrap();
     });
 }

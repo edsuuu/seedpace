@@ -13,9 +13,9 @@ use std::{
 
 use librqbit::{
     AddTorrent, AddTorrentOptions, AddTorrentResponse, Api, ByteBufOwned, CreateTorrentOptions,
-    DhtSessionConfig, ListenerOptions, Magnet, ManagedTorrent, Session, SessionOptions,
-    SessionPersistenceConfig, TorrentMetaV1Info, TorrentStatsState, dht::DhtPersistenceConfig,
-    limits::LimitsConfig, spawn_utils::BlockingSpawner,
+    DhtSessionConfig, ListenerOptions, Magnet as RawMagnet, ManagedTorrent, Session,
+    SessionOptions, SessionPersistenceConfig, TorrentMetaV1Info, TorrentStatsState,
+    dht::DhtPersistenceConfig, limits::LimitsConfig, spawn_utils::BlockingSpawner,
 };
 use librqbit_tracker_comms::ONLY_LOOPBACK;
 use seedpace_core::{
@@ -24,86 +24,82 @@ use seedpace_core::{
     state::Condition,
 };
 
-const BYTES_POR_HASH: usize = 20;
+const BYTES_PER_HASH: usize = 20;
 /// A librqbit tenta cada par uma vez só por busca. Recomeçar é o que acha quem estava fora do ar.
-const PRAZO_DA_BUSCA: Duration = Duration::from_secs(120);
-const MAX_NOME: usize = 200;
+const FETCH_TIMEOUT: Duration = Duration::from_secs(120);
+const MAX_NAME: usize = 200;
 /// A librqbit pede a cota de um bloco inteiro de 16 KiB por vez. Com um limite menor, ela derruba a conexão.
-pub const MENOR_LIMITE: u32 = 16 << 10;
+pub const MIN_LIMIT: u32 = 16 << 10;
 
 /// Um `.torrent` lido e com todos os nomes conferidos.
 pub struct Torrent {
-    pub previa: Preview,
-    pub ficha: Ficha,
+    pub preview: Preview,
+    pub metadata: Metadata,
     bytes: Vec<u8>,
 }
 
 impl Torrent {
     /// # Errors
     /// `PathRejected` se algum nome sai da pasta do torrent ou cai no mesmo arquivo de outro; `InvalidTorrent` para o resto.
-    pub fn ler(bytes: Vec<u8>, regras: Rules) -> Result<Self, Error> {
-        let invalido = |reason: &str| Error::InvalidTorrent(reason.to_owned());
+    pub fn parse(bytes: Vec<u8>, rules: Rules) -> Result<Self, Error> {
+        let invalid = |reason: &str| Error::InvalidTorrent(reason.to_owned());
         // O texto da biblioteca é em inglês e fala do formato, não do que a pessoa fez.
         let meta = librqbit::torrent_from_bytes(&bytes)
-            .map_err(|_| invalido("o arquivo não é um .torrent, ou está cortado ou estragado"))?;
+            .map_err(|_| invalid("o arquivo não é um .torrent, ou está cortado ou estragado"))?;
         let id = Id(meta.info_hash.0);
-        let mut vistos = HashSet::new();
+        let mut seen = HashSet::new();
         let trackers: Vec<_> = meta
             .iter_announce()
             .filter_map(|tracker| std::str::from_utf8(tracker.as_ref()).ok())
-            .filter(|tracker| !tracker.is_empty() && vistos.insert(tracker.to_owned()))
+            .filter(|tracker| !tracker.is_empty() && seen.insert(tracker.to_owned()))
             .map(ToOwned::to_owned)
             .collect();
         let info = meta.info.data;
-        let codificacao = info.detect_encoding();
-        let texto = |name: &[u8]| codificacao.decode(name).0.into_owned();
+        let encoding = info.detect_encoding();
+        let text = |name: &[u8]| encoding.decode(name).0.into_owned();
 
-        let solto = info.files.is_none();
-        if solto && info.name.is_none() {
+        let single = info.files.is_none();
+        if single && info.name.is_none() {
             // A librqbit gravaria em `torrent-content`, longe do que a conferência do destino olha.
-            return Err(invalido("o arquivo não tem nome"));
+            return Err(invalid("o arquivo não tem nome"));
         }
-        let name = info.name.as_ref().map(|name| texto(name.as_ref()));
+        let name = info.name.as_ref().map(|name| text(name.as_ref()));
         let name = name
             .filter(|name| !name.is_empty())
             .unwrap_or_else(|| id.to_string());
-        path::validate(&name, regras)?;
+        path::validate(&name, rules)?;
 
         let mut files = Vec::new();
-        let mut total_com_preenchimento: u64 = 0;
-        if solto {
-            total_com_preenchimento = info.length.unwrap_or(0);
+        let mut total_with_padding: u64 = 0;
+        if single {
+            total_with_padding = info.length.unwrap_or(0);
             files.push(PreviewFile {
                 index: 0,
                 path: PathBuf::from(&name),
-                size: total_com_preenchimento,
+                size: total_with_padding,
             });
         }
-        for (index, arquivo) in info.files.iter().flatten().enumerate() {
-            total_com_preenchimento = total_com_preenchimento
-                .checked_add(arquivo.length)
-                .ok_or_else(|| invalido("a soma dos arquivos não cabe em 64 bits"))?;
-            let preenchimento = arquivo
+        for (index, file) in info.files.iter().flatten().enumerate() {
+            total_with_padding = total_with_padding
+                .checked_add(file.length)
+                .ok_or_else(|| invalid("a soma dos arquivos não cabe em 64 bits"))?;
+            let padding = file
                 .attr
                 .as_ref()
                 .is_some_and(|attr| attr.as_ref().contains(&b'p'));
-            if preenchimento {
+            if padding {
                 continue;
             }
-            let componentes: Vec<_> = arquivo
-                .path
-                .iter()
-                .map(|parte| texto(parte.as_ref()))
-                .collect();
+            let components: Vec<_> = file.path.iter().map(|part| text(part.as_ref())).collect();
             files.push(PreviewFile {
                 index,
-                path: path::relative(&componentes, regras)?,
-                size: arquivo.length,
+                path: path::relative(&components, rules)?,
+                size: file.length,
             });
         }
 
-        let caminhos: Vec<_> = files.iter().map(|arquivo| arquivo.path.clone()).collect();
-        if let Some(path) = path::duplicate(&caminhos) {
+        let paths: Vec<_> = files.iter().map(|file| file.path.clone()).collect();
+        if let Some(path) = path::duplicate(&paths) {
             return Err(Error::PathRejected {
                 name: path.display().to_string(),
                 reason: "cairia no mesmo arquivo de outro do torrent".to_owned(),
@@ -112,33 +108,33 @@ impl Torrent {
 
         // A librqbit divide pelo tamanho do pedaço e indexa os hashes sem conferir: zero ou mapa curto derruba a sessão.
         let hashes = info.pieces.as_ref().len();
-        let confere = info.piece_length > 0
-            && hashes.is_multiple_of(BYTES_POR_HASH)
-            && total_com_preenchimento.div_ceil(u64::from(info.piece_length))
-                == (hashes / BYTES_POR_HASH) as u64;
-        if !confere {
-            return Err(invalido("o mapa de pedaços não bate com o tamanho"));
+        let consistent = info.piece_length > 0
+            && hashes.is_multiple_of(BYTES_PER_HASH)
+            && total_with_padding.div_ceil(u64::from(info.piece_length))
+                == (hashes / BYTES_PER_HASH) as u64;
+        if !consistent {
+            return Err(invalid("o mapa de pedaços não bate com o tamanho"));
         }
         let piece_size = info.piece_length;
         info.validate()
-            .map_err(|_| invalido("os nomes ou os tamanhos dentro dele não fazem sentido"))?;
+            .map_err(|_| invalid("os nomes ou os tamanhos dentro dele não fazem sentido"))?;
 
-        let ficha = Ficha {
-            piece_count: (hashes / BYTES_POR_HASH) as u32,
+        let metadata = Metadata {
+            piece_count: (hashes / BYTES_PER_HASH) as u32,
             piece_size,
             trackers: trackers.len() as u32,
-            magnet: montar_magnet(id, &name, &trackers),
+            magnet: build_magnet(id, &name, &trackers),
         };
-        let previa = Preview {
+        let preview = Preview {
             id,
-            total: files.iter().map(|arquivo| arquivo.size).sum(),
-            root: (!solto).then(|| name.clone()),
+            total: files.iter().map(|file| file.size).sum(),
+            root: (!single).then(|| name.clone()),
             name,
             files,
         };
         Ok(Self {
-            previa,
-            ficha,
+            preview,
+            metadata,
             bytes,
         })
     }
@@ -150,32 +146,32 @@ impl Torrent {
 
 /// O que o painel de detalhe mostra do torrent e não muda.
 #[derive(Clone)]
-pub struct Ficha {
+pub struct Metadata {
     pub piece_count: u32,
     pub piece_size: u32,
     pub trackers: u32,
     pub magnet: String,
 }
 
-impl Ficha {
+impl Metadata {
     /// De quem ainda não tem os metadados, ou perdeu a cópia do `.torrent`.
-    pub fn sem_metadados(id: Id, magnet: Option<String>) -> Self {
+    pub fn without_metadata(id: Id, magnet: Option<String>) -> Self {
         let magnet = magnet.unwrap_or_else(|| format!("magnet:?xt=urn:btih:{id}"));
         Self {
             piece_count: 0,
             piece_size: 0,
-            trackers: Ima::ler(&magnet).map_or(0, |ima| ima.trackers),
+            trackers: Magnet::parse(&magnet).map_or(0, |parsed| parsed.trackers),
             magnet,
         }
     }
 }
 
-fn montar_magnet(id: Id, name: &str, trackers: &[String]) -> String {
+fn build_magnet(id: Id, name: &str, trackers: &[String]) -> String {
     let mut magnet = format!("magnet:?xt=urn:btih:{id}");
-    let campos = trackers.iter().map(|tracker| ("tr", tracker.as_str()));
-    for (campo, valor) in std::iter::once(("dn", name)).chain(campos) {
-        magnet.extend(["&", campo, "="]);
-        for byte in valor.bytes() {
+    let fields = trackers.iter().map(|tracker| ("tr", tracker.as_str()));
+    for (field, value) in std::iter::once(("dn", name)).chain(fields) {
+        magnet.extend(["&", field, "="]);
+        for byte in value.bytes() {
             if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {
                 magnet.push(char::from(byte));
                 continue;
@@ -188,20 +184,20 @@ fn montar_magnet(id: Id, name: &str, trackers: &[String]) -> String {
 }
 
 /// Um magnet conferido.
-pub struct Ima {
+pub struct Magnet {
     pub id: Id,
     /// O que o magnet diz. Só vale até os metadados chegarem.
     pub name: String,
-    pub texto: String,
+    pub text: String,
     pub trackers: u32,
 }
 
-impl Ima {
+impl Magnet {
     /// # Errors
     /// `InvalidTorrent` se não é um magnet com info hash v1.
-    pub fn ler(texto: &str) -> Result<Self, Error> {
-        let texto = sem_escolha_de_arquivos(texto);
-        let magnet = Magnet::parse(&texto)
+    pub fn parse(text: &str) -> Result<Self, Error> {
+        let text = without_file_selection(text);
+        let magnet = RawMagnet::parse(&text)
             .map_err(|_| Error::InvalidTorrent("o magnet está incompleto ou errado".to_owned()))?;
         let id = magnet.as_id20().ok_or_else(|| {
             Error::InvalidTorrent("o magnet não traz info hash da versão 1".to_owned())
@@ -211,8 +207,8 @@ impl Ima {
             .name
             .unwrap_or_default()
             .chars()
-            .filter(|letra| !letra.is_control())
-            .take(MAX_NOME)
+            .filter(|letter| !letter.is_control())
+            .take(MAX_NAME)
             .collect();
         Ok(Self {
             id,
@@ -222,101 +218,101 @@ impl Ima {
                 name
             },
             trackers: magnet.trackers.len() as u32,
-            texto,
+            text,
         })
     }
 }
 
 /// Tira o `so=`: quem escolhe arquivos é a pessoa, e a librqbit monta na memória a faixa inteira
 /// antes de conferir (`so=0-9999999999` esgotaria a memória).
-fn sem_escolha_de_arquivos(magnet: &str) -> String {
+fn without_file_selection(magnet: &str) -> String {
     // A leitura de URL ignora quebra de linha e tabulação: "s\no=" também seria `so=`.
     let magnet: String = magnet
         .trim()
         .chars()
-        .filter(|letra| !letra.is_control())
+        .filter(|letter| !letter.is_control())
         .collect();
-    let Some((esquema, campos)) = magnet.split_once('?') else {
+    let Some((scheme, fields)) = magnet.split_once('?') else {
         return magnet;
     };
-    let campos: Vec<_> = campos
+    let fields: Vec<_> = fields
         .split('&')
-        .filter(|campo| {
-            let name = campo.split('=').next().unwrap_or_default();
+        .filter(|field| {
+            let name = field.split('=').next().unwrap_or_default();
             name != "so" && !name.contains('%')
         })
         .collect();
-    format!("{esquema}?{}", campos.join("&"))
+    format!("{scheme}?{}", fields.join("&"))
 }
 
 /// Lê a pasta ou o arquivo e devolve os bytes do `.torrent`.
 ///
 /// # Errors
 /// Caminho que não dá para ler, tracker que não é `http`, `https` ou `udp`, e nome que o próprio Seedpace recusaria.
-pub async fn criar(
+pub async fn create(
     path: &Path,
     trackers: Vec<String>,
     piece_size: Option<u32>,
 ) -> Result<Vec<u8>, Error> {
-    let conhecido = |tracker: &str| {
+    let known = |tracker: &str| {
         ["http://", "https://", "udp://"]
             .iter()
-            .any(|esquema| tracker.starts_with(esquema))
+            .any(|scheme| tracker.starts_with(scheme))
     };
-    if let Some(ruim) = trackers.iter().find(|tracker| !conhecido(tracker)) {
+    if let Some(bad) = trackers.iter().find(|tracker| !known(tracker)) {
         return Err(Error::InvalidTorrent(format!(
-            "o tracker \"{ruim}\" não começa com http://, https:// ou udp://"
+            "o tracker \"{bad}\" não começa com http://, https:// ou udp://"
         )));
     }
     // "." e "fotos/.." não têm nome de arquivo, e o nome do torrent sai dele.
     let path = std::fs::canonicalize(path)
         .map_err(|error| Error::Disk(format!("{}: {error}", path.display())))?;
-    let opcoes = CreateTorrentOptions {
+    let options = CreateTorrentOptions {
         name: None,
         trackers,
         piece_length: piece_size,
     };
-    let mut criado = librqbit::create_torrent(&path, opcoes, &BlockingSpawner::new(1))
+    let mut created = librqbit::create_torrent(&path, options, &BlockingSpawner::new(1))
         .await
-        .map_err(do_motor)?;
-    corrigir_hashes(&mut criado.meta.info.data)?;
-    let bytes = criado.as_bytes().map_err(do_motor)?.to_vec();
-    Ok(Torrent::ler(bytes, Rules::for_this_system())?.bytes)
+        .map_err(engine_error)?;
+    fix_hashes(&mut created.meta.info.data)?;
+    let bytes = created.as_bytes().map_err(engine_error)?.to_vec();
+    Ok(Torrent::parse(bytes, Rules::for_this_system())?.bytes)
 }
 
 /// A librqbit 9.1.0 acrescenta um hash quando o total é múltiplo exato do pedaço, e esquece o do último
 /// pedaço quando o último arquivo lido está vazio.
-fn corrigir_hashes(info: &mut TorrentMetaV1Info<ByteBufOwned>) -> Result<(), Error> {
+fn fix_hashes(info: &mut TorrentMetaV1Info<ByteBufOwned>) -> Result<(), Error> {
     let total = info.length.unwrap_or_else(|| {
         let files = info.files.iter().flatten();
-        files.map(|arquivo| arquivo.length).sum()
+        files.map(|file| file.length).sum()
     });
-    let certo = total.div_ceil(u64::from(info.piece_length.max(1))) as usize * BYTES_POR_HASH;
-    if info.pieces.0.len() < certo {
+    let expected = total.div_ceil(u64::from(info.piece_length.max(1))) as usize * BYTES_PER_HASH;
+    if info.pieces.0.len() < expected {
         return Err(Error::InvalidTorrent(
             "a pasta tem arquivo vazio, e a librqbit não soube fechar o último pedaço; tire o arquivo vazio e tente de novo"
                 .to_owned(),
         ));
     }
-    info.pieces.0.truncate(certo);
+    info.pieces.0.truncate(expected);
     Ok(())
 }
 
-fn pasta_da_librqbit(state: &Path) -> PathBuf {
+fn librqbit_dir(state: &Path) -> PathBuf {
     state.join("librqbit")
 }
 
 /// Onde a librqbit guarda o `.torrent` enquanto ele está na sessão dela.
-pub fn copia_do_torrent(state: &Path, id: Id) -> PathBuf {
-    pasta_da_librqbit(state).join(format!("{id}.torrent"))
+pub fn torrent_copy(state: &Path, id: Id) -> PathBuf {
+    librqbit_dir(state).join(format!("{id}.torrent"))
 }
 
-/// Apaga o mapa de pedaços de um torrent só. Ver `apagar_mapas`.
-pub fn apagar_mapa(state: &Path, id: Id) -> Result<(), Error> {
-    let mapa = pasta_da_librqbit(state).join(format!("{id}.bitv"));
-    match std::fs::remove_file(&mapa) {
+/// Apaga o mapa de pedaços de um torrent só. Ver `delete_piece_maps`.
+pub fn delete_piece_map(state: &Path, id: Id) -> Result<(), Error> {
+    let piece_map = librqbit_dir(state).join(format!("{id}.bitv"));
+    match std::fs::remove_file(&piece_map) {
         Err(error) if error.kind() != ErrorKind::NotFound => {
-            Err(Error::Disk(format!("{}: {error}", mapa.display())))
+            Err(Error::Disk(format!("{}: {error}", piece_map.display())))
         }
         _ => Ok(()),
     }
@@ -324,18 +320,21 @@ pub fn apagar_mapa(state: &Path, id: Id) -> Result<(), Error> {
 
 /// Sem os mapas de pedaços, a librqbit confere cada arquivo por inteiro. Com eles, só uma amostra:
 /// pouco depois de uma queda, porque ela espera o disco gravar o mapa, mas não os dados.
-pub fn apagar_mapas(state: &Path) -> Result<(), Error> {
-    let dir = pasta_da_librqbit(state);
-    let falha = |error: std::io::Error| Error::Disk(format!("{}: {error}", dir.display()));
-    let entradas = match std::fs::read_dir(&dir) {
-        Ok(entradas) => entradas,
+pub fn delete_piece_maps(state: &Path) -> Result<(), Error> {
+    let dir = librqbit_dir(state);
+    let failure = |error: std::io::Error| Error::Disk(format!("{}: {error}", dir.display()));
+    let entries = match std::fs::read_dir(&dir) {
+        Ok(entries) => entries,
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
-        Err(error) => return Err(falha(error)),
+        Err(error) => return Err(failure(error)),
     };
-    for entrada in entradas {
-        let path = entrada.map_err(falha)?.path();
-        if path.extension().is_some_and(|extensao| extensao == "bitv") {
-            std::fs::remove_file(&path).map_err(falha)?;
+    for entry in entries {
+        let path = entry.map_err(failure)?.path();
+        if path
+            .extension()
+            .is_some_and(|extension| extension == "bitv")
+        {
+            std::fs::remove_file(&path).map_err(failure)?;
         }
     }
     Ok(())
@@ -343,7 +342,7 @@ pub fn apagar_mapas(state: &Path) -> Result<(), Error> {
 
 /// Um torrent da lista que a librqbit gravou.
 #[derive(serde::Deserialize)]
-pub struct Gravado {
+pub struct Persisted {
     #[serde(rename = "info_hash")]
     pub id: Id,
     #[serde(rename = "output_folder")]
@@ -353,18 +352,18 @@ pub struct Gravado {
 }
 
 /// A lista da librqbit só serve para recuperar o que a nossa perdeu.
-pub fn lista_gravada(state: &Path) -> Vec<Gravado> {
+pub fn persisted_list(state: &Path) -> Vec<Persisted> {
     #[derive(serde::Deserialize)]
-    struct Lista {
-        torrents: HashMap<usize, Gravado>,
+    struct Listing {
+        torrents: HashMap<usize, Persisted>,
     }
-    let Ok(bytes) = std::fs::read(pasta_da_librqbit(state).join("session.json")) else {
+    let Ok(bytes) = std::fs::read(librqbit_dir(state).join("session.json")) else {
         return Vec::new();
     };
-    match serde_json::from_slice::<Lista>(&bytes) {
-        Ok(lista) => {
-            let mut torrents: Vec<_> = lista.torrents.into_iter().collect();
-            torrents.sort_by_key(|(numero, _)| *numero);
+    match serde_json::from_slice::<Listing>(&bytes) {
+        Ok(list) => {
+            let mut torrents: Vec<_> = list.torrents.into_iter().collect();
+            torrents.sort_by_key(|(number, _)| *number);
             torrents.into_iter().map(|(_, torrent)| torrent).collect()
         }
         Err(error) => {
@@ -376,43 +375,43 @@ pub fn lista_gravada(state: &Path) -> Vec<Gravado> {
 
 /// Tira a lista da librqbit do caminho. Se ela mesma restaurasse os torrents, recriaria a pasta que
 /// sumiu, cortaria arquivo que cresceu e ficaria presa buscando o `.torrent` que faltasse.
-pub fn guardar_lista_a_parte(state: &Path) -> Result<(), Error> {
-    let lista = pasta_da_librqbit(state).join("session.json");
-    match std::fs::rename(&lista, lista.with_added_extension("anterior")) {
+pub fn set_list_aside(state: &Path) -> Result<(), Error> {
+    let list = librqbit_dir(state).join("session.json");
+    match std::fs::rename(&list, list.with_added_extension("anterior")) {
         Err(error) if error.kind() != ErrorKind::NotFound => {
-            Err(Error::Disk(format!("{}: {error}", lista.display())))
+            Err(Error::Disk(format!("{}: {error}", list.display())))
         }
         _ => Ok(()),
     }
 }
 
-/// Nunca devolve menos que `MENOR_LIMITE`: o estado gravado pode ter sido editado à mão.
-fn cota(limite: Option<u32>) -> Option<NonZeroU32> {
-    NonZeroU32::new(limite?.max(MENOR_LIMITE))
+/// Nunca devolve menos que `MIN_LIMIT`: o estado gravado pode ter sido editado à mão.
+fn quota(limit: Option<u32>) -> Option<NonZeroU32> {
+    NonZeroU32::new(limit?.max(MIN_LIMIT))
 }
 
 /// Grava a lista de pares permitidos com a rede em 127.0.0.1 e devolve o endereço dela, que é como a
 /// librqbit a recebe. Um par daqui pode apresentar outros de fora (PEX), e só essa lista os barra.
-fn so_pares_daqui(dir: &Path) -> Result<String, Error> {
-    let lista = dir.join("so-local.txt");
-    let falha = |reason: String| Error::Disk(format!("{}: {reason}", lista.display()));
-    std::fs::create_dir_all(dir).map_err(|error| falha(error.to_string()))?;
-    std::fs::write(&lista, "local:127.0.0.0-127.255.255.255\n")
-        .map_err(|error| falha(error.to_string()))?;
-    let inteiro = std::path::absolute(&lista).map_err(|error| falha(error.to_string()))?;
-    url::Url::from_file_path(inteiro)
+fn local_peers_only(dir: &Path) -> Result<String, Error> {
+    let list = dir.join("so-local.txt");
+    let failure = |reason: String| Error::Disk(format!("{}: {reason}", list.display()));
+    std::fs::create_dir_all(dir).map_err(|error| failure(error.to_string()))?;
+    std::fs::write(&list, "local:127.0.0.0-127.255.255.255\n")
+        .map_err(|error| failure(error.to_string()))?;
+    let whole = std::path::absolute(&list).map_err(|error| failure(error.to_string()))?;
+    url::Url::from_file_path(whole)
         .map(String::from)
-        .map_err(|()| falha("o caminho não vira endereço".to_owned()))
+        .map_err(|()| failure("o caminho não vira endereço".to_owned()))
 }
 
-pub struct Sessao(Arc<Session>);
+pub struct RqbitSession(Arc<Session>);
 
-impl Sessao {
-    pub async fn abrir(state: &Path, config: &Config) -> Result<Self, Error> {
+impl RqbitSession {
+    pub async fn open(state: &Path, config: &Config) -> Result<Self, Error> {
         let network = config.network;
-        let state = pasta_da_librqbit(state);
+        let state = librqbit_dir(state);
         let local_only = network.listen.is_loopback();
-        let permitidos = local_only.then(|| so_pares_daqui(&state)).transpose()?;
+        let allowed = local_only.then(|| local_peers_only(&state)).transpose()?;
         let dht = network.dht.then(|| DhtSessionConfig {
             persistence: Some(DhtPersistenceConfig {
                 config_filename: Some(state.join("dht.json")),
@@ -420,11 +419,11 @@ impl Sessao {
             }),
             ..Default::default()
         });
-        let opcoes = SessionOptions {
+        let options = SessionOptions {
             dht,
             disable_local_service_discovery: !network.lsd,
             ipv4_only: network.listen.is_ipv4(),
-            allowlist_url: permitidos,
+            allowlist_url: allowed,
             fastresume: true,
             persistence: Some(SessionPersistenceConfig::Json {
                 folder: Some(state),
@@ -438,8 +437,8 @@ impl Sessao {
                 ..Default::default()
             }),
             ratelimits: LimitsConfig {
-                download_bps: cota(config.down_limit),
-                upload_bps: cota(config.up_limit),
+                download_bps: quota(config.down_limit),
+                upload_bps: quota(config.up_limit),
             },
             client_name_and_version: Some(format!("Seedpace {}", env!("CARGO_PKG_VERSION"))),
             ..Default::default()
@@ -448,34 +447,34 @@ impl Sessao {
         if let Err(error) = librqbit::try_increase_nofile_limit() {
             tracing::warn!("o limite de arquivos abertos não subiu: {error:#}");
         }
-        let abrir = Session::new_with_opts(config.default_dir.clone(), opcoes);
-        let sessao = ONLY_LOOPBACK
-            .scope(local_only, abrir)
+        let open = Session::new_with_opts(config.default_dir.clone(), options);
+        let session = ONLY_LOOPBACK
+            .scope(local_only, open)
             .await
-            .map_err(do_motor)?;
-        Ok(Self(sessao))
+            .map_err(engine_error)?;
+        Ok(Self(session))
     }
 
     /// Vale na hora, sem mexer nas conexões. Trocar pelo mesmo valor soltaria mais um segundo de cota.
-    pub fn limitar(&self, down_rate: Option<u32>, up_rate: Option<u32>) {
-        let (limites, down_rate, up_rate) = (&self.0.ratelimits, cota(down_rate), cota(up_rate));
-        if limites.get_download_bps() != down_rate {
-            limites.set_download_bps(down_rate);
+    pub fn set_limits(&self, down: Option<u32>, up: Option<u32>) {
+        let (limits, down, up) = (&self.0.ratelimits, quota(down), quota(up));
+        if limits.get_download_bps() != down {
+            limits.set_download_bps(down);
         }
-        if limites.get_upload_bps() != up_rate {
-            limites.set_upload_bps(up_rate);
+        if limits.get_upload_bps() != up {
+            limits.set_upload_bps(up);
         }
     }
 
-    /// `destination` já vem montado e conferido por `destination::conferir`: aqui a librqbit pode abrir o que existe.
+    /// `destination` já vem montado e conferido por `destination::check`: aqui a librqbit pode abrir o que existe.
     /// Entra sempre parado: confere os arquivos e espera quem manda iniciar.
-    pub async fn adicionar(
+    pub async fn add(
         &self,
         torrent: &Torrent,
         destination: &Path,
         files: Option<Vec<usize>>,
-    ) -> Result<Punho, Error> {
-        let opcoes = AddTorrentOptions {
+    ) -> Result<Handle, Error> {
+        let options = AddTorrentOptions {
             paused: true,
             only_files: files,
             overwrite: true,
@@ -483,29 +482,29 @@ impl Sessao {
             ..Default::default()
         };
         self.0
-            .add_torrent(AddTorrent::from_bytes(torrent.bytes.clone()), Some(opcoes))
+            .add_torrent(AddTorrent::from_bytes(torrent.bytes.clone()), Some(options))
             .await
-            .map_err(do_motor)?
+            .map_err(engine_error)?
             .into_handle()
-            .map(|torrent| Punho(torrent, Api::new(self.0.clone(), None)))
+            .map(|torrent| Handle(torrent, Api::new(self.0.clone(), None)))
             .ok_or_else(|| Error::Engine("a librqbit não devolveu o torrent".to_owned()))
     }
 
     /// Busca os metadados nos pares até achar. Soltar o futuro cancela.
-    pub async fn buscar(&self, magnet: &str) -> Result<Vec<u8>, Error> {
+    pub async fn fetch_metadata(&self, magnet: &str) -> Result<Vec<u8>, Error> {
         loop {
-            let opcoes = AddTorrentOptions {
+            let options = AddTorrentOptions {
                 list_only: true,
                 ..Default::default()
             };
-            let busca = self
+            let fetch = self
                 .0
-                .add_torrent(AddTorrent::from_url(magnet), Some(opcoes));
-            let Ok(resposta) = tokio::time::timeout(PRAZO_DA_BUSCA, busca).await else {
+                .add_torrent(AddTorrent::from_url(magnet), Some(options));
+            let Ok(response) = tokio::time::timeout(FETCH_TIMEOUT, fetch).await else {
                 continue;
             };
-            return match resposta.map_err(do_motor)? {
-                AddTorrentResponse::ListOnly(lista) => Ok(lista.torrent_bytes.to_vec()),
+            return match response.map_err(engine_error)? {
+                AddTorrentResponse::ListOnly(list) => Ok(list.torrent_bytes.to_vec()),
                 _ => Err(Error::Engine(
                     "a librqbit não devolveu os metadados".to_owned(),
                 )),
@@ -514,39 +513,39 @@ impl Sessao {
     }
 
     /// Tira da librqbit sem tocar nos arquivos baixados. Apaga o `.torrent` e o mapa de pedaços dela.
-    pub async fn esquecer(&self, punho: &Punho) {
+    pub async fn forget(&self, handle: &Handle) {
         // Sem apagar arquivos, ela só falha se o torrent já não está lá.
-        if let Err(error) = self.0.delete(punho.0.id().into(), false).await {
+        if let Err(error) = self.0.delete(handle.0.id().into(), false).await {
             tracing::warn!("a librqbit não esqueceu o torrent: {error:#}");
         }
     }
 
-    pub async fn pausar(&self, punho: &Punho) -> Result<(), Error> {
-        self.0.pause(&punho.0).await.map_err(do_motor)
+    pub async fn pause(&self, handle: &Handle) -> Result<(), Error> {
+        self.0.pause(&handle.0).await.map_err(engine_error)
     }
 
-    pub async fn iniciar(&self, punho: &Punho) -> Result<(), Error> {
-        self.0.unpause(&punho.0).await.map_err(do_motor)
+    pub async fn start(&self, handle: &Handle) -> Result<(), Error> {
+        self.0.unpause(&handle.0).await.map_err(engine_error)
     }
 
-    pub async fn escolher(&self, punho: &Punho, files: &[usize]) -> Result<(), Error> {
+    pub async fn select(&self, handle: &Handle, files: &[usize]) -> Result<(), Error> {
         self.0
-            .update_only_files(&punho.0, &files.iter().copied().collect())
+            .update_only_files(&handle.0, &files.iter().copied().collect())
             .await
-            .map_err(do_motor)
+            .map_err(engine_error)
     }
 
-    pub async fn fechar(&self) {
+    pub async fn close(&self) {
         self.0.stop().await;
     }
 }
 
 /// Um torrent dentro da librqbit. O mapa de pedaços só sai pela `Api` dela.
 #[derive(Clone)]
-pub struct Punho(Arc<ManagedTorrent>, Api);
+pub struct Handle(Arc<ManagedTorrent>, Api);
 
 /// O que a librqbit informa sobre um torrent agora.
-pub struct Leitura {
+pub struct Reading {
     pub condition: Condition,
     pub complete: bool,
     /// Durante a conferência, quanto já foi conferido.
@@ -557,12 +556,12 @@ pub struct Leitura {
     pub up_rate: u64,
     pub peers: u32,
     /// Bytes de cada arquivo, pelo índice no torrent. Vazio durante a conferência e com erro.
-    pub por_arquivo: Vec<u64>,
+    pub per_file: Vec<u64>,
 }
 
-impl Leitura {
+impl Reading {
     /// De quem não está na librqbit.
-    pub fn de_fora(condition: Condition) -> Self {
+    pub fn outside(condition: Condition) -> Self {
         Self {
             condition,
             complete: false,
@@ -571,61 +570,61 @@ impl Leitura {
             down_rate: 0,
             up_rate: 0,
             peers: 0,
-            por_arquivo: Vec::new(),
+            per_file: Vec::new(),
         }
     }
 }
 
-impl Punho {
-    pub fn ler(&self) -> Leitura {
-        let numeros = self.0.stats();
-        let condition = match numeros.state {
+impl Handle {
+    pub fn read(&self) -> Reading {
+        let stats = self.0.stats();
+        let condition = match stats.state {
             TorrentStatsState::Initializing { .. } => Condition::Checking,
             TorrentStatsState::Live => Condition::Active,
             TorrentStatsState::Paused => Condition::Paused,
-            TorrentStatsState::Error => Condition::Failed(numeros.error.unwrap_or_default()),
+            TorrentStatsState::Error => Condition::Failed(stats.error.unwrap_or_default()),
         };
-        let vivo = numeros.live.as_ref();
-        Leitura {
+        let live = stats.live.as_ref();
+        Reading {
             condition,
-            complete: numeros.finished,
-            downloaded: numeros.progress_bytes,
-            uploaded: vivo.map(|_| numeros.uploaded_bytes),
-            down_rate: vivo.map_or(0, |vivo| vivo.download_speed.as_bytes()),
-            up_rate: vivo.map_or(0, |vivo| vivo.upload_speed.as_bytes()),
-            peers: vivo.map_or(0, |vivo| vivo.snapshot.peer_stats.live),
-            por_arquivo: numeros.file_progress,
+            complete: stats.finished,
+            downloaded: stats.progress_bytes,
+            uploaded: live.map(|_| stats.uploaded_bytes),
+            down_rate: live.map_or(0, |live| live.download_speed.as_bytes()),
+            up_rate: live.map_or(0, |live| live.upload_speed.as_bytes()),
+            peers: live.map_or(0, |live| live.snapshot.peer_stats.live),
+            per_file: stats.file_progress,
         }
     }
 
     /// Mapa de pedaços reduzido. Vazio durante a conferência e com erro, quando a librqbit não tem o mapa.
-    pub fn mapa(&self, celulas: usize) -> Vec<u8> {
-        let Ok((tem, total)) = self.1.api_dump_haves(self.0.id().into()) else {
+    pub fn piece_map(&self, cells: usize) -> Vec<u8> {
+        let Ok((has, total)) = self.1.api_dump_haves(self.0.id().into()) else {
             return Vec::new();
         };
-        reduzir(total as usize, celulas, |pedaco| tem[pedaco])
+        reduce(total as usize, cells, |piece| has[piece])
     }
 }
 
 /// Quanto de cada célula já chegou: 255 só com tudo, 0 só sem nada. Com menos pedaços que células,
 /// cada pedaço cobre várias.
-fn reduzir(total: usize, celulas: usize, tem: impl Fn(usize) -> bool) -> Vec<u8> {
-    let nivel = |celula: usize| {
-        // Régua em que cada célula mede `total` e cada pedaço mede `celulas`: tudo fica inteiro.
-        let (inicio, fim) = (celula * total, (celula + 1) * total);
-        let cheio: usize = (inicio / celulas..fim.div_ceil(celulas))
-            .filter(|pedaco| tem(*pedaco))
-            .map(|pedaco| fim.min((pedaco + 1) * celulas) - inicio.max(pedaco * celulas))
+fn reduce(total: usize, cells: usize, has: impl Fn(usize) -> bool) -> Vec<u8> {
+    let level = |cell: usize| {
+        // Régua em que cada célula mede `total` e cada pedaço mede `cells`: tudo fica inteiro.
+        let (start, end) = (cell * total, (cell + 1) * total);
+        let filled: usize = (start / cells..end.div_ceil(cells))
+            .filter(|piece| has(*piece))
+            .map(|piece| end.min((piece + 1) * cells) - start.max(piece * cells))
             .sum();
-        if cheio == 0 {
+        if filled == 0 {
             return 0;
         }
-        (cheio * 255 / total).max(1) as u8
+        (filled * 255 / total).max(1) as u8
     };
-    (0..celulas).map(nivel).collect()
+    (0..cells).map(level).collect()
 }
 
-fn do_motor(error: impl std::fmt::Display) -> Error {
+fn engine_error(error: impl std::fmt::Display) -> Error {
     // `{:#}` mostra a cadeia inteira de causas do anyhow.
     Error::Engine(format!("{error:#}"))
 }
@@ -642,79 +641,79 @@ mod tests {
 
     #[test]
     fn so_local_descarta_par_de_fora_venha_do_tracker_ou_de_outro_par() {
-        support::com_rede(|| async {
-            let _vizinho = support::TrackerHostil::iniciar();
-            let temporaria = support::pasta_temporaria();
-            let root = temporaria.path();
-            let origem = support::gerar_arquivos(root, "fotos-da-serra", 1000);
-            let trackers = vec![support::TrackerHostil::url("vizinho")];
-            let bytes = criar(&origem, trackers, None).await.unwrap();
-            let torrent = Torrent::ler(bytes, Rules::for_this_system()).unwrap();
-            let config = Config::new(root.into(), Network::local_only(support::PORTA_CLIENTE));
-            let sessao = Sessao::abrir(&root.join("com espaço e #"), &config)
+        support::with_network(|| async {
+            let _neighbor = support::HostileTracker::start();
+            let temp = support::temp_dir();
+            let root = temp.path();
+            let origin = support::generate_files(root, "fotos-da-serra", 1000);
+            let trackers = vec![support::HostileTracker::url("vizinho")];
+            let bytes = create(&origin, trackers, None).await.unwrap();
+            let torrent = Torrent::parse(bytes, Rules::for_this_system()).unwrap();
+            let config = Config::new(root.into(), Network::local_only(support::CLIENT_PORT));
+            let session = RqbitSession::open(&root.join("com espaço e #"), &config)
                 .await
                 .unwrap();
-            let punho = sessao.adicionar(&torrent, root, None).await.unwrap();
+            let handle = session.add(&torrent, root, None).await.unwrap();
 
             // Do tracker, antes de qualquer conexão: o magnet conecta sem olhar a lista de permitidos.
-            let mut peers = sessao
+            let mut peers = session
                 .0
-                .make_peer_rx_managed_torrent(&punho.0, false)
+                .make_peer_rx_managed_torrent(&handle.0, false)
                 .unwrap();
             assert_eq!(peers.next().await.unwrap().to_string(), "127.0.0.1:9");
 
             // De outro par (PEX): quem barra é a lista de permitidos da sessão.
-            let permitidos = sessao.0.allowlist.as_ref().unwrap();
-            assert!(permitidos.has("127.0.0.1".parse().unwrap()));
-            for fora in ["192.0.2.1", "128.0.0.0", "::1", "2001:db8::1"] {
-                assert!(!permitidos.has(fora.parse().unwrap()), "{fora}");
+            let allowed = session.0.allowlist.as_ref().unwrap();
+            assert!(allowed.has("127.0.0.1".parse().unwrap()));
+            for outside in ["192.0.2.1", "128.0.0.0", "::1", "2001:db8::1"] {
+                assert!(!allowed.has(outside.parse().unwrap()), "{outside}");
             }
-            sessao.fechar().await;
+            session.close().await;
         });
     }
 
-    fn texto(valor: &str) -> String {
-        format!("{}:{valor}", valor.len())
+    fn text(value: &str) -> String {
+        format!("{}:{value}", value.len())
     }
 
     /// `.torrent` escrito à mão, com um hash por pedaço de 16 KiB.
     fn torrent(name: &str, files: &[(&[&str], u64, &str)]) -> Vec<u8> {
         let total: u64 = files.iter().map(|(_, size, _)| size).sum();
-        let lista: String = files
+        let list: String = files
             .iter()
-            .map(|(partes, size, extra)| {
-                let partes: String = partes.iter().map(|parte| texto(parte)).collect();
-                format!("d{extra}6:lengthi{size}e4:pathl{partes}ee")
+            .map(|(parts, size, extra)| {
+                let parts: String = parts.iter().map(|part| text(part)).collect();
+                format!("d{extra}6:lengthi{size}e4:pathl{parts}ee")
             })
             .collect();
         let pieces = "h".repeat(total.div_ceil(16384) as usize * 20);
         format!(
-            "d4:infod5:filesl{lista}e4:name{}12:piece lengthi16384e6:pieces{}ee",
-            texto(name),
-            texto(&pieces)
+            "d4:infod5:filesl{list}e4:name{}12:piece lengthi16384e6:pieces{}ee",
+            text(name),
+            text(&pieces)
         )
         .into_bytes()
     }
 
-    fn ler(bytes: Vec<u8>) -> Result<Preview, Error> {
-        Torrent::ler(bytes, Rules::unix()).map(|torrent| torrent.previa)
+    fn read(bytes: Vec<u8>) -> Result<Preview, Error> {
+        Torrent::parse(bytes, Rules::unix()).map(|torrent| torrent.preview)
     }
 
     #[test]
     fn previa_traz_raiz_arquivos_e_total() {
-        let previa = ler(torrent(
+        let preview = read(torrent(
             "fotos-da-serra",
             &[(&["dia 1", "a.jpg"], 20_000, ""), (&["leia-me.txt"], 5, "")],
         ))
         .unwrap();
-        assert_eq!(previa.root.as_deref(), Some("fotos-da-serra"));
-        assert_eq!(previa.total, 20_005);
-        assert_eq!(previa.files[0].path, Path::new("dia 1").join("a.jpg"));
+        assert_eq!(preview.root.as_deref(), Some("fotos-da-serra"));
+        assert_eq!(preview.total, 20_005);
+        assert_eq!(preview.files[0].path, Path::new("dia 1").join("a.jpg"));
     }
 
     #[test]
     fn preenchimento_some_da_lista_e_os_indices_continuam_os_do_torrent() {
-        let previa = ler(torrent(
+        let preview = read(torrent(
             "disco-ao-vivo-flac",
             &[
                 (&["1.flac"], 16_000, ""),
@@ -723,19 +722,19 @@ mod tests {
             ],
         ))
         .unwrap();
-        let indices: Vec<_> = previa.files.iter().map(|arquivo| arquivo.index).collect();
-        assert_eq!((indices, previa.total), (vec![0, 2], 16_100));
+        let indices: Vec<_> = preview.files.iter().map(|file| file.index).collect();
+        assert_eq!((indices, preview.total), (vec![0, 2], 16_100));
     }
 
     #[test]
     fn nome_vazio_vira_o_info_hash() {
-        let previa = ler(torrent("", &[(&["a.txt"], 1, "")])).unwrap();
-        assert_eq!(previa.root, Some(previa.id.to_string()));
+        let preview = read(torrent("", &[(&["a.txt"], 1, "")])).unwrap();
+        assert_eq!(preview.root, Some(preview.id.to_string()));
     }
 
     #[test]
     fn nome_perigoso_e_recusado_na_raiz_e_nos_arquivos() {
-        let casos = [
+        let cases = [
             torrent("..", &[(&["a"], 1, "")]),
             torrent("/etc", &[(&["a"], 1, "")]),
             torrent("x", &[(&["..", "a"], 1, "")]),
@@ -743,47 +742,47 @@ mod tests {
             torrent("x", &[(&["a\nb"], 1, "")]),
             torrent("x", &[(&["", "a"], 1, "")]),
         ];
-        for caso in casos {
-            let error = ler(caso).unwrap_err();
+        for case in cases {
+            let error = read(case).unwrap_err();
             assert!(matches!(error, Error::PathRejected { .. }), "{error}");
         }
     }
 
     #[test]
     fn nomes_que_viram_o_mesmo_arquivo_no_disco_sao_recusados() {
-        let casos = [
+        let cases = [
             [&["IMG.jpg"][..], &["img.jpg"][..]],
             [&["Dia 1", "a.jpg"], &["dia 1", "A.jpg"]],
             [&["caf\u{e9}.jpg"], &["cafe\u{301}.jpg"]],
         ];
-        for [um, outro] in casos {
-            let error = ler(torrent("fotos", &[(um, 1, ""), (outro, 1, "")])).unwrap_err();
+        for [one, other] in cases {
+            let error = read(torrent("fotos", &[(one, 1, ""), (other, 1, "")])).unwrap_err();
             assert!(matches!(error, Error::PathRejected { .. }), "{error}");
         }
     }
 
     #[test]
     fn torrent_malformado_e_recusado_sem_derrubar_o_processo() {
-        let pedaco_zero = b"d4:infod6:lengthi1e4:name1:x12:piece lengthi0e6:pieces0:ee".to_vec();
-        let hashes_de_menos = b"d4:infod6:lengthi99999999e4:name1:x12:piece lengthi1e6:pieces20:hhhhhhhhhhhhhhhhhhhhee".to_vec();
-        let sem_tamanho = b"d4:infod4:name1:x12:piece lengthi1e6:pieces0:ee".to_vec();
-        let solto_sem_nome =
+        let zero_piece = b"d4:infod6:lengthi1e4:name1:x12:piece lengthi0e6:pieces0:ee".to_vec();
+        let too_few_hashes = b"d4:infod6:lengthi99999999e4:name1:x12:piece lengthi1e6:pieces20:hhhhhhhhhhhhhhhhhhhhee".to_vec();
+        let no_size = b"d4:infod4:name1:x12:piece lengthi1e6:pieces0:ee".to_vec();
+        let unnamed_single =
             b"d4:infod6:lengthi1e12:piece lengthi1e6:pieces20:hhhhhhhhhhhhhhhhhhhhee".to_vec();
-        let gigante = torrent("x", &[(&["a"], 1, "")]);
-        let gigante = String::from_utf8(gigante).unwrap().replace(
+        let huge = torrent("x", &[(&["a"], 1, "")]);
+        let huge = String::from_utf8(huge).unwrap().replace(
             "6:lengthi1e4:pathl1:ae",
             "6:lengthi18446744073709551615e4:pathl1:aeed6:lengthi1e4:pathl1:be",
         );
-        for ruim in [
-            pedaco_zero,
-            hashes_de_menos,
-            sem_tamanho,
-            solto_sem_nome,
-            gigante.into_bytes(),
+        for bad in [
+            zero_piece,
+            too_few_hashes,
+            no_size,
+            unnamed_single,
+            huge.into_bytes(),
             b"d4:info".to_vec(),
             vec![],
         ] {
-            let error = ler(ruim).unwrap_err();
+            let error = read(bad).unwrap_err();
             assert!(matches!(error, Error::InvalidTorrent(_)), "{error}");
         }
     }
@@ -792,13 +791,13 @@ mod tests {
 
     #[test]
     fn magnet_traz_id_nome_e_trackers() {
-        let ima = Ima::ler(&format!(
+        let parsed = Magnet::parse(&format!(
             " magnet:?xt=urn:btih:{HASH}&dn=fotos+da%0Aserra&tr=http://127.0.0.1:4250/announce%3Fa%3D1\n"
         ))
         .unwrap();
-        assert_eq!(ima.id.to_string(), HASH);
-        assert_eq!(ima.name, "fotos daserra", "sem a quebra de linha");
-        assert_eq!(ima.trackers, 1);
+        assert_eq!(parsed.id.to_string(), HASH);
+        assert_eq!(parsed.name, "fotos daserra", "sem a quebra de linha");
+        assert_eq!(parsed.trackers, 1);
     }
 
     #[test]
@@ -806,53 +805,53 @@ mod tests {
         let name = "É 100% & meu=nome #1";
         let tracker = "http://127.0.0.1:4250/announce?chave=a&b=c".to_owned();
         let id = HASH.parse().unwrap();
-        let magnet = montar_magnet(id, name, std::slice::from_ref(&tracker));
-        let lido = Magnet::parse(&magnet).unwrap();
-        assert_eq!(lido.trackers, [tracker]);
-        assert_eq!(Ima::ler(&magnet).unwrap().name, name);
+        let magnet = build_magnet(id, name, std::slice::from_ref(&tracker));
+        let parsed = RawMagnet::parse(&magnet).unwrap();
+        assert_eq!(parsed.trackers, [tracker]);
+        assert_eq!(Magnet::parse(&magnet).unwrap().name, name);
     }
 
     #[test]
     fn limite_editado_a_mao_nao_fica_abaixo_de_um_bloco() {
-        assert_eq!(cota(None), None);
-        assert_eq!(cota(Some(0)), NonZeroU32::new(MENOR_LIMITE));
-        assert_eq!(cota(Some(1 << 20)), NonZeroU32::new(1 << 20));
+        assert_eq!(quota(None), None);
+        assert_eq!(quota(Some(0)), NonZeroU32::new(MIN_LIMIT));
+        assert_eq!(quota(Some(1 << 20)), NonZeroU32::new(1 << 20));
     }
 
     #[test]
     fn mapa_reduzido_so_enche_com_tudo_e_so_seca_sem_nada() {
-        assert_eq!(reduzir(2, 4, |pedaco| pedaco == 1), [0, 0, 255, 255]);
-        assert_eq!(reduzir(3, 2, |pedaco| pedaco == 0), [170, 0]);
-        assert_eq!(reduzir(3, 2, |_| true), [255, 255]);
-        assert_eq!(reduzir(10_000, 2, |pedaco| pedaco == 0), [1, 0]);
-        assert_eq!(reduzir(10_000, 2, |pedaco| pedaco != 0), [254, 255]);
-        assert_eq!(reduzir(0, 2, |_| true), [0, 0]);
+        assert_eq!(reduce(2, 4, |piece| piece == 1), [0, 0, 255, 255]);
+        assert_eq!(reduce(3, 2, |piece| piece == 0), [170, 0]);
+        assert_eq!(reduce(3, 2, |_| true), [255, 255]);
+        assert_eq!(reduce(10_000, 2, |piece| piece == 0), [1, 0]);
+        assert_eq!(reduce(10_000, 2, |piece| piece != 0), [254, 255]);
+        assert_eq!(reduce(0, 2, |_| true), [0, 0]);
     }
 
     #[test]
     fn magnet_sem_nome_mostra_o_info_hash() {
-        let ima = Ima::ler(&format!("magnet:?xt=urn:btih:{HASH}")).unwrap();
-        assert_eq!((ima.name.as_str(), ima.trackers), (HASH, 0));
+        let parsed = Magnet::parse(&format!("magnet:?xt=urn:btih:{HASH}")).unwrap();
+        assert_eq!((parsed.name.as_str(), parsed.trackers), (HASH, 0));
     }
 
     #[test]
     fn faixa_de_arquivos_gigante_no_magnet_nao_esgota_a_memoria() {
         for name in ["so", "s\no", "%73o", "s%6F"] {
-            let ima = Ima::ler(&format!(
+            let parsed = Magnet::parse(&format!(
                 "magnet:?{name}=0-18446744073709551614&xt=urn:btih:{HASH}"
             ))
             .unwrap();
-            assert_eq!(ima.texto, format!("magnet:?xt=urn:btih:{HASH}"));
+            assert_eq!(parsed.text, format!("magnet:?xt=urn:btih:{HASH}"));
         }
     }
 
     #[test]
     fn magnet_malformado_ou_so_da_versao_2_e_recusado() {
         let v2 = format!("magnet:?xt=urn:btmh:1220{}", "0f".repeat(32));
-        for ruim in ["", "magnet:", "magnet:?dn=x", "http://exemplo.test/a", &v2] {
+        for bad in ["", "magnet:", "magnet:?dn=x", "http://exemplo.test/a", &v2] {
             assert!(
-                matches!(Ima::ler(ruim), Err(Error::InvalidTorrent(_))),
-                "{ruim}"
+                matches!(Magnet::parse(bad), Err(Error::InvalidTorrent(_))),
+                "{bad}"
             );
         }
     }
