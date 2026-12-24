@@ -12,7 +12,7 @@ Cliente de torrent para desktop, todo em Rust. Cada torrent mostra o que está f
 - Mostra, antes de começar, os arquivos, o tamanho e a pasta final; você escolhe o que baixar.
 - Fila, limites globais de velocidade e meta de ratio.
 - Retoma de onde parou. Se o processo morrer, confere os arquivos antes de continuar.
-- Não sobrescreve arquivo que já existe sem você confirmar, e não corta arquivo maior que o do torrent.
+- Ao adicionar um torrent, não sobrescreve arquivo que já existe sem você confirmar, e não corta arquivo maior que o do torrent.
 
 ## Compilar
 
@@ -90,7 +90,7 @@ Todos os comandos, opções e códigos de saída estão em [docs/cli.md](docs/cl
 - **Depois de queda**, inclusive `kill` no processo, todos os torrents são conferidos por inteiro. Em torrents grandes leva minutos.
 - **Fila.** Torrent sem pares segura a vaga até você mover ou pausar.
 - **Muitos arquivos.** Cada arquivo de cada torrent fica aberto. O app pede ao sistema o limite máximo de arquivos abertos, então um torrent só falha com "Too many open files" se tiver mais arquivos do que esse máximo (testado com 600 arquivos partindo de um limite de 256; o máximo estourado não foi testado).
-- **Arquivo mexido por fora.** Com o app fechado, arquivo apagado ou encurtado é percebido ao abrir. Conteúdo trocado sem mudar o tamanho não é: o torrent continua "concluído" até "Verificar de novo".
+- **Arquivo mexido por fora.** Com o app fechado, arquivo apagado ou encurtado é percebido ao abrir. Conteúdo trocado sem mudar o tamanho não é: o torrent continua "concluído" até "Verificar de novo". Nos dois casos o arquivo editado conta como pedaço ruim e é baixado por cima, sem perguntar: para editar, copie o arquivo ou tire o torrent da lista antes.
 - **Estado estragado.** Se o mapa de pedaços guardado estragar, o app pode mostrar o torrent errado (concluído sem estar, ou o contrário) até "Verificar de novo". Se a lista, a reserva dela e o `session.json` estragarem juntos, o app abre vazio; os arquivos baixados ficam, e é preciso adicionar os `.torrent` de novo.
 - **Endereços de pares.** Cada tracker entrega no máximo 1.000 endereços novos a cada 10 minutos.
 - **Memória.** Esse teto vale por tracker: um `.torrent` com muitos trackers hostis soma. Pares vindos de outros pares (PEX) e da DHT não passam por ele, e o motor guarda todos. Nenhum dos dois casos foi medido.

@@ -35,7 +35,7 @@ mkdir -p target/demo/baixado
 - After a crash or `kill`, every torrent is fully rechecked.
 - A torrent with no peers keeps its queue slot.
 - Every file of every torrent stays open. The app asks for the system maximum, so only a torrent with more files than that fails with "Too many open files" (not tested at the maximum).
-- A file deleted or truncated while the app is closed is noticed on start. Content changed without changing the size is not, until "Verificar de novo" (recheck).
+- A file deleted or truncated while the app is closed is noticed on start. Content changed without changing the size is not, until "Verificar de novo" (recheck). Either way, an edited file counts as a bad piece and is downloaded over without asking: to edit it, copy the file or remove the torrent from the list first.
 - If the saved piece map gets corrupted, a torrent may show the wrong state until rechecked. If the list, its backup and `session.json` break together, the app opens empty; downloaded files stay.
 - Each tracker yields at most 1,000 new peer addresses per 10 minutes. The cap is per tracker, and peers from PEX or DHT are not capped; neither case was measured.
 - `--pasta` must point to an existing folder.
