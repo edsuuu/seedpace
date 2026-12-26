@@ -1,5 +1,5 @@
 //! Imagens da tela em `docs/evidencias/design`, comparadas a cada execução.
-//! `UPDATE_SNAPSHOTS=1 cargo test -p seedpace-ui --test imagens` regrava depois de uma mudança.
+//! `UPDATE_SNAPSHOTS=1 cargo test -p seedpace-ui --test snapshots` regrava depois de uma mudança.
 //! Só no macOS: cada sistema desenha a letra um pouco diferente.
 #![cfg(target_os = "macos")]
 
@@ -14,63 +14,56 @@ use seedpace_core::{Error, PreviewFile, Source, State, Summary, Theme};
 use seedpace_ui::Preexisting;
 use support::{Window, details, many, open, preview, session};
 
-const TAMANHOS: [[f32; 2]; 3] = [[960.0, 600.0], [1280.0, 800.0], [1600.0, 1000.0]];
+const SIZES: [[f32; 2]; 3] = [[960.0, 600.0], [1280.0, 800.0], [1600.0, 1000.0]];
 
-fn fotografar(
-    cena: &str,
-    torrents: &[Summary],
-    tamanhos: &[[f32; 2]],
-    preparar: impl Fn(&mut Window),
-) {
-    let mut resultados = SnapshotResults::new();
-    fotografar_em(&mut resultados, cena, torrents, tamanhos, preparar);
+fn shoot(scene: &str, torrents: &[Summary], sizes: &[[f32; 2]], prepare: impl Fn(&mut Window)) {
+    let mut results = SnapshotResults::new();
+    shoot_into(&mut results, scene, torrents, sizes, prepare);
 }
 
-fn fotografar_em(
-    resultados: &mut SnapshotResults,
-    cena: &str,
+fn shoot_into(
+    results: &mut SnapshotResults,
+    scene: &str,
     torrents: &[Summary],
-    tamanhos: &[[f32; 2]],
-    preparar: impl Fn(&mut Window),
+    sizes: &[[f32; 2]],
+    prepare: impl Fn(&mut Window),
 ) {
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/evidencias/design");
-    let opcoes = SnapshotOptions::new().output_path(dir);
+    let options = SnapshotOptions::new().output_path(dir);
     for theme in [Theme::Dark, Theme::Light] {
-        for size in tamanhos {
+        for size in sizes {
             let mut janela = open(torrents.to_vec(), theme, *size, 2.0);
             // Sem giro nem água andando: a imagem tem de ser a mesma a cada execução.
             janela.state_mut().snapshot.config.reduce_motion = true;
-            preparar(&mut janela);
+            prepare(&mut janela);
             janela.run();
             // Sem o ponteiro do último clique na imagem.
             janela.event(Event::PointerGone);
             janela.run();
-            let nome_do_tema = format!("{theme:?}").to_lowercase();
-            let [largura, altura] = size;
+            let theme_name = format!("{theme:?}").to_lowercase();
+            let [width, height] = size;
             janela.snapshot_options(
-                format!("list-{cena}-{nome_do_tema}-{largura}x{altura}"),
-                &opcoes,
+                format!("list-{scene}-{theme_name}-{width}x{height}"),
+                &options,
             );
-            resultados.extend_harness(&mut janela);
+            results.extend_harness(&mut janela);
         }
     }
 }
 
 #[test]
-fn sessao_com_todos_os_estados() {
-    fotografar("full", &session(), &TAMANHOS, |janela| {
-        selecionar(janela, 0)
-    });
+fn session_with_every_state() {
+    shoot("full", &session(), &SIZES, |janela| select(janela, 0));
 }
 
 #[test]
-fn vazia() {
-    fotografar("empty", &[], &TAMANHOS, |_| {});
+fn empty_list() {
+    shoot("empty", &[], &SIZES, |_| {});
 }
 
 #[test]
-fn dez_mil_itens_com_varios_selecionados() {
-    fotografar("ten-thousand", &many(10_000), &TAMANHOS[..1], |janela| {
+fn ten_thousand_items_with_several_selected() {
+    shoot("ten-thousand", &many(10_000), &SIZES[..1], |janela| {
         janela.key_press(Key::End);
         janela.key_press(Key::PageUp);
         janela.run();
@@ -81,7 +74,7 @@ fn dez_mil_itens_com_varios_selecionados() {
 }
 
 #[test]
-fn nome_longo_e_aviso() {
+fn long_name_and_notice() {
     let mut torrents = session();
     torrents.truncate(4);
     torrents[0].name = format!(
@@ -90,14 +83,14 @@ fn nome_longo_e_aviso() {
     );
     torrents[1].name = "Записи птиц — весна 2024".into();
     torrents[2].name = "coleção de fotos da região sul (revisão final) žluťoučký".into();
-    fotografar("long-name", &torrents, &TAMANHOS[..1], |janela| {
+    shoot("long-name", &torrents, &SIZES[..1], |janela| {
         janela.state_mut().notices = vec!["erro de disco: não foi possível gravar em Downloads/gravacoes-de-campo, porque a pasta está protegida contra gravação".into()];
     });
 }
 
 #[test]
-fn filtro_sem_resultado() {
-    fotografar("no-results", &session(), &TAMANHOS[1..2], |janela| {
+fn filter_without_results() {
+    shoot("no-results", &session(), &SIZES[1..2], |janela| {
         janela.key_press_modifiers(Modifiers::COMMAND, Key::F);
         janela.run();
         janela.event(Event::Text("orquestra".into()));
@@ -105,22 +98,22 @@ fn filtro_sem_resultado() {
 }
 
 #[test]
-fn confirmar_remocao() {
-    fotografar("remove", &session(), &TAMANHOS[1..2], |janela| {
-        selecionar(janela, 0);
+fn confirm_removal() {
+    shoot("remove", &session(), &SIZES[1..2], |janela| {
+        select(janela, 0);
         janela.key_press(Key::Delete);
     });
 }
 
 #[test]
-fn ajustes() {
-    fotografar("settings", &session(), &TAMANHOS[1..2], |janela| {
+fn settings_dialog() {
+    shoot("settings", &session(), &SIZES[1..2], |janela| {
         janela.key_press_modifiers(Modifiers::COMMAND, Key::Comma);
     });
 }
 
 /// Seleciona a linha e entrega o detalhe dela, como o app faz.
-fn selecionar(janela: &mut Window, row: usize) {
+fn select(janela: &mut Window, row: usize) {
     let torrent = janela.state().snapshot.torrents[row].clone();
     janela.state_mut().details = Some((torrent.id, details(&torrent)));
     for _ in 0..=row {
@@ -130,69 +123,65 @@ fn selecionar(janela: &mut Window, row: usize) {
 
 /// Os oito estados, mais "aguardando escolha" e "sem pares", no menor tamanho.
 #[test]
-fn detalhe_em_cada_estado() {
-    let todos = session();
-    let com_pares = |state: State| {
-        todos
-            .iter()
+fn details_in_each_state() {
+    let all = session();
+    let with_peers = |state: State| {
+        all.iter()
             .find(|torrent| torrent.state == state && !torrent.awaiting_choice && torrent.peers > 0)
             .unwrap()
             .clone()
     };
-    let mut casos = vec![
-        ("downloading", com_pares(State::Downloading)),
-        ("seeding", com_pares(State::Seeding)),
-        ("queued", com_pares(State::Queued)),
-        ("verifying", com_pares(State::Verifying)),
-        ("stopped", com_pares(State::Stopped)),
-        ("completed", com_pares(State::Completed)),
-        ("failed", com_pares(State::Failed)),
-        ("searching", com_pares(State::FetchingMetadata)),
+    let mut cases = vec![
+        ("downloading", with_peers(State::Downloading)),
+        ("seeding", with_peers(State::Seeding)),
+        ("queued", with_peers(State::Queued)),
+        ("verifying", with_peers(State::Verifying)),
+        ("stopped", with_peers(State::Stopped)),
+        ("completed", with_peers(State::Completed)),
+        ("failed", with_peers(State::Failed)),
+        ("searching", with_peers(State::FetchingMetadata)),
     ];
-    let aguardando = todos
-        .iter()
-        .find(|torrent| torrent.awaiting_choice)
-        .unwrap();
-    casos.push(("awaiting-choice", aguardando.clone()));
-    let preso = todos.iter().find(|torrent| torrent.peers == 0).unwrap();
-    casos.push(("no-peers", preso.clone()));
-    let mut resultados = SnapshotResults::new();
-    for (name, torrent) in casos {
-        fotografar_em(
-            &mut resultados,
+    let awaiting = all.iter().find(|torrent| torrent.awaiting_choice).unwrap();
+    cases.push(("awaiting-choice", awaiting.clone()));
+    let stuck = all.iter().find(|torrent| torrent.peers == 0).unwrap();
+    cases.push(("no-peers", stuck.clone()));
+    let mut results = SnapshotResults::new();
+    for (name, torrent) in cases {
+        shoot_into(
+            &mut results,
             &format!("details-{name}"),
             &[torrent],
-            &TAMANHOS[..1],
-            |janela| selecionar(janela, 0),
+            &SIZES[..1],
+            |janela| select(janela, 0),
         );
     }
 }
 
-fn abrir_o_dialogo(janela: &mut Window, fonte: Source) {
-    janela.state_mut().screen.open([fonte]);
+fn open_dialog(janela: &mut Window, source: Source) {
+    janela.state_mut().screen.open([source]);
     janela.run();
 }
 
-fn fonte() -> Source {
+fn source() -> Source {
     Source::File(PathBuf::from("fotos-da-serra.torrent"))
 }
 
 #[test]
-fn adicionar_com_a_previa() {
-    fotografar("add", &session(), &TAMANHOS[..2], |janela| {
-        abrir_o_dialogo(janela, fonte());
+fn add_with_the_preview() {
+    shoot("add", &session(), &SIZES[..2], |janela| {
+        open_dialog(janela, source());
         janela.state_mut().preview = Some(Ok(preview()));
     });
 }
 
 #[test]
-fn adicionar_com_muitos_arquivos_e_nomes_longos() {
-    fotografar("add-many", &[], &TAMANHOS[..1], |janela| {
-        abrir_o_dialogo(janela, fonte());
-        let mut grande = preview();
-        grande.name = "gravacoes-de-campo-mata-atlantica-e-cerrado-".repeat(4);
-        grande.root = Some(grande.name.clone());
-        grande.files = (0..5_000)
+fn add_with_many_files_and_long_names() {
+    shoot("add-many", &[], &SIZES[..1], |janela| {
+        open_dialog(janela, source());
+        let mut large = preview();
+        large.name = "gravacoes-de-campo-mata-atlantica-e-cerrado-".repeat(4);
+        large.root = Some(large.name.clone());
+        large.files = (0..5_000)
             .map(|index| PreviewFile {
                 index,
                 path: PathBuf::from(format!("fita {:02}", index / 100)).join(format!(
@@ -202,15 +191,15 @@ fn adicionar_com_muitos_arquivos_e_nomes_longos() {
                 size: 3 << 20,
             })
             .collect();
-        grande.total = 5_000 * (3 << 20);
-        janela.state_mut().preview = Some(Ok(grande));
+        large.total = 5_000 * (3 << 20);
+        janela.state_mut().preview = Some(Ok(large));
     });
 }
 
 #[test]
-fn adicionar_com_arquivos_que_ja_existem() {
-    fotografar("add-existing", &[], &TAMANHOS[..1], |janela| {
-        abrir_o_dialogo(janela, fonte());
+fn add_with_files_that_already_exist() {
+    shoot("add-existing", &[], &SIZES[..1], |janela| {
+        open_dialog(janela, source());
         janela.state_mut().preview = Some(Ok(preview()));
         janela.run();
         janela
@@ -226,9 +215,9 @@ fn adicionar_com_arquivos_que_ja_existem() {
 }
 
 #[test]
-fn adicionar_sem_saida() {
-    fotografar("add-no-way-out", &[], &TAMANHOS[..1], |janela| {
-        abrir_o_dialogo(janela, fonte());
+fn add_with_no_way_out() {
+    shoot("add-no-way-out", &[], &SIZES[..1], |janela| {
+        open_dialog(janela, source());
         janela.state_mut().preview = Some(Ok(preview()));
         janela.run();
         janela
@@ -242,17 +231,17 @@ fn adicionar_sem_saida() {
 }
 
 #[test]
-fn adicionar_buscando_a_lista() {
-    fotografar("add-searching", &[], &TAMANHOS[..1], |janela| {
+fn add_while_searching_for_the_list() {
+    shoot("add-searching", &[], &SIZES[..1], |janela| {
         let magnet = "magnet:?xt=urn:btih:9f2c4be01d7a5583e6b0a9c1f4d27e8830b1c6a5&dn=cartilha";
-        abrir_o_dialogo(janela, Source::Magnet(magnet.into()));
+        open_dialog(janela, Source::Magnet(magnet.into()));
     });
 }
 
 #[test]
-fn torrent_recusado() {
-    fotografar("add-rejected", &[], &TAMANHOS[..1], |janela| {
-        abrir_o_dialogo(janela, fonte());
+fn rejected_torrent() {
+    shoot("add-rejected", &[], &SIZES[..1], |janela| {
+        open_dialog(janela, source());
         janela.state_mut().preview = Some(Err(Error::InvalidTorrent(
             "o arquivo termina no meio de um número".into(),
         )));
@@ -260,13 +249,13 @@ fn torrent_recusado() {
 }
 
 #[test]
-fn remover_apagando() {
-    fotografar("remove-and-erase", &session(), &TAMANHOS[..1], |janela| {
-        selecionar(janela, 1);
+fn remove_and_erase() {
+    shoot("remove-and-erase", &session(), &SIZES[..1], |janela| {
+        select(janela, 1);
         janela.key_press(Key::Delete);
         janela.run();
         janela.get_by_label("Apagar também os arquivos").click();
-        let nove = |name: &str| {
+        let nine = |name: &str| {
             (1..=9)
                 .map(|number| {
                     PathBuf::from(format!("Downloads/fotos-da-serra/{name}-{number}.txt"))
@@ -274,15 +263,15 @@ fn remover_apagando() {
                 .collect()
         };
         janela.state_mut().preexisting = Some(Preexisting {
-            erased: nove("roteiro"),
-            kept: nove("notas"),
+            erased: nine("roteiro"),
+            kept: nine("notas"),
         });
     });
 }
 
 #[test]
-fn ajustes_no_menor_tamanho() {
-    fotografar("settings", &session(), &TAMANHOS[..1], |janela| {
+fn settings_at_the_smallest_size() {
+    shoot("settings", &session(), &SIZES[..1], |janela| {
         janela.key_press_modifiers(Modifiers::COMMAND, Key::Comma);
     });
 }
