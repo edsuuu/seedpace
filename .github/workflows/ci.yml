@@ -38,7 +38,8 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --workspace --locked -- -D warnings
       - run: cargo build --workspace --locked
-      - run: cargo test --workspace --locked
+      # Sem parar no primeiro erro: cada execução mostra tudo o que falta consertar.
+      - run: cargo test --workspace --locked --no-fail-fast
       - run: cargo build --workspace --release --locked
       - name: Juntar os binários e as licenças
         run: |
