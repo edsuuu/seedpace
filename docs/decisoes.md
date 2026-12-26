@@ -360,3 +360,25 @@ Segunda revisão, os dois achados reproduzidos antes de corrigir:
   - O Seedpace também não chega lá: a `librqbit` escuta em `ListenerMode::TcpOnly` por padrão, o motor não muda isso, e sem soquete uTP ela não conecta por uTP.
   - Rever quando a `librqbit` atualizar, ou antes de ligar uTP. Falta uma linha sobre isso nos limites do README.
 - **O aviso `override toolchain ... musl is not installed` no log do `cargo-deny` não é a falha.** A action consulta o toolchain, não acha o do `rust-toolchain.toml`, instala e segue; quem reprovou foi o aviso do ringbuf.
+- **`cargo test` no CI usa `--no-fail-fast`.** Sem isso ele para na primeira suíte que falha, e o Windows nunca tinha chegado às últimas.
+
+### O que o CI provou na branch
+
+| Execução | Commit | Job | Resultado |
+|---|---|---|---|
+| CI `51867806138` | `c08b041` | `code (ubuntu-latest)` | falhou: 1 teste esperava em inglês uma mensagem que continua em português |
+| | | `code (windows-latest)` | falhou: 1 teste da janela esperava o caminho com `\\?\` |
+| | | `dependencies` | passou |
+| Page `51867806201` | `c08b041` | `page` | passou: 87 casos nos três navegadores, com 87 fotos em `page-results` |
+| CI `51870366721` | `5c78144` | `code (ubuntu-latest)` | passou: 216 testes, 3 de carga ignorados, em 28 min |
+| | | `code (windows-latest)` | passou: 190 testes, 3 de carga ignorados, em 32 min |
+| | | `dependencies` | passou |
+
+- **As duas falhas do motor no Windows tinham duas causas.** O prefixo `\\?\` já estava corrigido no motor. Faltava o nome curto: no GitHub, o `TEMP` é `C:\Users\RUNNER~1\...`, e o motor devolve o nome inteiro. O `temp_dir` dos testes agora entrega o caminho já resolvido.
+- **O artefato `seedpace-Windows-X64` tem `seedpace.exe` e `seedpace-app.exe`**, com as licenças. Baixado e conferido.
+
+### Ainda sem prova
+
+- macOS no GitHub com o código em inglês: fica para a `main`. Aqui, no macOS, passaram os testes do motor e do aplicativo.
+- A janela aberta em Windows e Linux: o CI compila e roda os testes, mas não abre o programa.
+- O que só roda em Unix (links simbólicos, permissões, limite de arquivos abertos) não tem teste no Windows, e por isso lá são menos testes. As imagens da janela só são comparadas no macOS.
