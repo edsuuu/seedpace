@@ -11,7 +11,7 @@ use crate::{
     Entrada, JaExistiam, Pedido, Tela,
     arvore::{Arvore, LINHA},
     componentes::{self, Peso, botao, caixa, em_ordem, entrada, rolavel},
-    icones,
+    icons,
     paths::{expand, shorten},
     tema::{self, ALTURA, Tokens},
 };
@@ -347,7 +347,7 @@ impl Tela {
         };
         // Apagar só depois de a pessoa poder ver o que sai e o que fica.
         let pronto = !*apagar || ja_existiam.is_some();
-        let (remover, cancelar) = rodape_do_dialogo(ui, tokens, icones::REMOVER, confirmar, pronto);
+        let (remover, cancelar) = rodape_do_dialogo(ui, tokens, icons::REMOVE, confirmar, pronto);
         if remover {
             self.recado = None;
             pedidos.extend(ids.into_iter().map(|id| Pedido::Remover(id, *apagar)));
@@ -467,7 +467,7 @@ fn desenhar_adicionar(
             ui.add_space(24.0);
             let fechar = ui
                 .with_layout(Layout::right_to_left(Align::Min), |ui| {
-                    let fechar = botao(ui, tokens, Peso::Comum, icones::LIMPAR, "Fechar", false);
+                    let fechar = botao(ui, tokens, Peso::Comum, icons::CLEAR, "Fechar", false);
                     focar_ao_abrir(ui, &fechar);
                     fechar.clicked()
                 })
@@ -543,14 +543,14 @@ fn esperar_previa(
     let (mut cancelar, mut deixar) = (false, false);
     botoes_do_dialogo(ui, |ui| {
         let texto = if magnet { "Cancelar busca" } else { "Cancelar" };
-        let nao = botao(ui, tokens, Peso::Comum, icones::LIMPAR, texto, false);
+        let nao = botao(ui, tokens, Peso::Comum, icons::CLEAR, texto, false);
         cancelar = nao.clicked();
         if magnet {
             let buscando = botao(
                 ui,
                 tokens,
                 Peso::Comum,
-                icones::NA_FILA,
+                icons::QUEUED,
                 "Deixar buscando",
                 false,
             );
@@ -618,7 +618,7 @@ fn formulario(
                 ui,
                 tokens,
                 Peso::Comum,
-                icones::ABRIR_PASTA,
+                icons::OPEN_FOLDER,
                 "Escolher…",
                 false,
             );
@@ -735,12 +735,12 @@ fn formulario(
         };
         let nao = ui
             .add_enabled_ui(!stopped, |ui| {
-                botao(ui, tokens, Peso::Comum, icones::LIMPAR, "Cancelar", false)
+                botao(ui, tokens, Peso::Comum, icons::CLEAR, "Cancelar", false)
             })
             .inner;
         let sim = ui
             .add_enabled_ui(pronto, |ui| {
-                botao(ui, tokens, Peso::Principal, icones::ADICIONAR, texto, false)
+                botao(ui, tokens, Peso::Principal, icons::ADD, texto, false)
             })
             .inner;
         // Adicionar não sobrescreve nada sem confirmação: pode ser o que o Enter faz.
@@ -898,7 +898,7 @@ fn desenhar_ajustes(
             ui,
             tokens,
             Peso::Comum,
-            icones::ABRIR_PASTA,
+            icons::OPEN_FOLDER,
             "Escolher…",
             false,
         );
@@ -970,7 +970,7 @@ fn desenhar_ajustes(
     }
     ui.add_space(24.0);
     let (salvar, cancelar) =
-        rodape_do_dialogo(ui, tokens, icones::CONCLUIDO, "Salvar", !ajustes.esperando);
+        rodape_do_dialogo(ui, tokens, icons::COMPLETED, "Salvar", !ajustes.esperando);
     if salvar {
         match ajustes.ler(casa) {
             Ok(config) => {
@@ -1008,11 +1008,11 @@ fn lista_de_avisos(ui: &mut Ui, contexto: &Contexto, pedidos: &mut Vec<Pedido>) 
             ui,
             tokens,
             Peso::Discreto,
-            icones::REMOVER,
+            icons::REMOVE,
             "Limpar avisos",
             false,
         );
-        let fechar = botao(ui, tokens, Peso::Comum, icones::LIMPAR, "Fechar", false);
+        let fechar = botao(ui, tokens, Peso::Comum, icons::CLEAR, "Fechar", false);
         focar_ao_abrir(ui, &fechar);
         (limpar.clicked(), fechar.clicked())
     });
@@ -1072,7 +1072,7 @@ fn rodape_do_dialogo(
     pronto: bool,
 ) -> (bool, bool) {
     botoes_do_dialogo(ui, |ui| {
-        let nao = botao(ui, tokens, Peso::Comum, icones::LIMPAR, "Cancelar", false);
+        let nao = botao(ui, tokens, Peso::Comum, icons::CLEAR, "Cancelar", false);
         let sim = ui
             .add_enabled_ui(pronto, |ui| {
                 botao(ui, tokens, Peso::Principal, icone, confirmar, false)

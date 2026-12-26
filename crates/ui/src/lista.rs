@@ -15,7 +15,7 @@ use seedpace_core::{Id, State, Summary, format};
 
 use crate::{
     canal::{CELULAS, Canais, celulas},
-    componentes, icones,
+    componentes, icons,
     tema::{self, ALTURA, Tokens},
 };
 
@@ -148,9 +148,9 @@ pub fn cabecalho(ui: &mut Ui, tokens: &Tokens, ordem: Ordem, largura: f32) -> Op
         componentes::texto_centrado(ui, x, area, texto, cor);
         if let Some((_, decrescente)) = direcao {
             let seta = if decrescente {
-                icones::DECRESCENTE
+                icons::DESCENDING
             } else {
-                icones::CRESCENTE
+                icons::ASCENDING
             };
             let centro = pos2(x_da_seta, area.center().y);
             ui.painter().text(
@@ -306,14 +306,14 @@ pub fn estado_mostrado(torrent: &Summary) -> String {
 
 pub fn marca_do_estado(state: State, tokens: &Tokens) -> (char, Color32) {
     match state {
-        State::FetchingMetadata => (icones::BUSCANDO, tokens.texto_2),
-        State::Verifying => (icones::VERIFICANDO, tokens.verificando),
-        State::Downloading => (icones::BAIXANDO, tokens.turquesa_texto),
-        State::Seeding => (icones::SEMEANDO, tokens.semeando),
-        State::Queued => (icones::NA_FILA, tokens.texto_2),
-        State::Stopped => (icones::PARADO, tokens.texto_2),
-        State::Completed => (icones::CONCLUIDO, tokens.turquesa_texto),
-        State::Failed => (icones::ALERTA, tokens.error),
+        State::FetchingMetadata => (icons::SEARCHING, tokens.texto_2),
+        State::Verifying => (icons::VERIFYING, tokens.verificando),
+        State::Downloading => (icons::DOWNLOADING, tokens.turquesa_texto),
+        State::Seeding => (icons::SEEDING, tokens.semeando),
+        State::Queued => (icons::QUEUED, tokens.texto_2),
+        State::Stopped => (icons::STOPPED, tokens.texto_2),
+        State::Completed => (icons::COMPLETED, tokens.turquesa_texto),
+        State::Failed => (icons::ALERT, tokens.error),
     }
 }
 
@@ -396,7 +396,7 @@ pub fn linha(
     componentes::texto_centrado(ui, name.left(), name, texto, tokens.texto);
 
     let (icone, cor) = if sem_pares(torrent) {
-        (icones::SEM_PARES, tokens.verificando)
+        (icons::NO_PEERS, tokens.verificando)
     } else {
         marca_do_estado(torrent.state, tokens)
     };

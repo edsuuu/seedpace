@@ -13,7 +13,7 @@ use crate::{
     arvore::Arvore,
     canal::{Canais, celulas},
     componentes::{self, Peso, botao},
-    icones,
+    icons,
     lista::{estado_mostrado, marca_do_estado, sem_pares},
     paths::shorten,
     tema::{self, ALTURA, Tokens},
@@ -127,7 +127,7 @@ impl Tela {
                 ui,
                 tokens,
                 Peso::Comum,
-                icones::LIMPAR,
+                icons::CLEAR,
                 "Cancelar busca",
                 false,
             );
@@ -142,7 +142,7 @@ impl Tela {
                 ui,
                 tokens,
                 Peso::Principal,
-                icones::ADICIONAR,
+                icons::ADD,
                 "Escolher pasta e arquivos",
                 false,
             );
@@ -155,9 +155,9 @@ impl Tela {
         if matches!(torrent.state, State::Queued | State::Downloading) {
             let ordem = torrent.position;
             for (icone, texto, para) in [
-                (icones::TOPO, "Para o topo da fila", 0),
-                (icones::SUBIR, "Subir na fila", ordem.saturating_sub(1)),
-                (icones::DESCER, "Descer na fila", ordem.saturating_add(1)),
+                (icons::MOVE_TO_TOP, "Para o topo da fila", 0),
+                (icons::MOVE_UP, "Subir na fila", ordem.saturating_sub(1)),
+                (icons::MOVE_DOWN, "Descer na fila", ordem.saturating_add(1)),
             ] {
                 if botao(ui, tokens, Peso::Discreto, icone, texto, true).clicked() {
                     pedidos.push(Pedido::MoverNaFila(id, para));
@@ -169,7 +169,7 @@ impl Tela {
                 ui,
                 tokens,
                 Peso::Comum,
-                icones::VERIFICANDO,
+                icons::VERIFYING,
                 "Verificar de novo",
                 false,
             );
@@ -182,7 +182,7 @@ impl Tela {
                 ui,
                 tokens,
                 Peso::Comum,
-                icones::ABRIR_PASTA,
+                icons::OPEN_FOLDER,
                 "Abrir pasta",
                 false,
             );
@@ -195,7 +195,7 @@ impl Tela {
                 ui,
                 tokens,
                 Peso::Principal,
-                icones::VERIFICANDO,
+                icons::VERIFYING,
                 "Tentar de novo",
                 false,
             );
@@ -396,9 +396,9 @@ impl Tela {
                 ui.add_space(6.0);
                 let copiado = self.detalhe.copiado == Some(torrent.id);
                 let (icone, texto) = if copiado {
-                    (icones::CONCLUIDO, "Magnet copiado")
+                    (icons::COMPLETED, "Magnet copiado")
                 } else {
-                    (icones::COPIAR, "Copiar magnet")
+                    (icons::COPY, "Copiar magnet")
                 };
                 if botao(ui, tokens, Peso::Comum, icone, texto, false).clicked() {
                     ui.ctx().copy_text(detalhe.magnet.clone());
@@ -456,7 +456,7 @@ fn pedacos_no_disco(detalhe: &Details) -> u32 {
 /// Uma frase sobre o que está acontecendo e o que a pessoa pode fazer.
 fn frase(ui: &mut Ui, tokens: &Tokens, torrent: &Summary, retrato: &Snapshot) {
     let (icone, cor) = if sem_pares(torrent) {
-        (icones::SEM_PARES, tokens.verificando)
+        (icons::NO_PEERS, tokens.verificando)
     } else {
         marca_do_estado(torrent.state, tokens)
     };

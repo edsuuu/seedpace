@@ -5,7 +5,7 @@ pub mod canal;
 pub mod componentes;
 mod detalhe;
 mod dialogos;
-pub mod icones;
+pub mod icons;
 mod lista;
 mod paths;
 pub mod tema;
@@ -548,14 +548,14 @@ impl Tela {
                     .inner
                     .clicked()
                 };
-                if discreto(ui, retomaveis, icones::RETOMAR, "Retomar") {
+                if discreto(ui, retomaveis, icons::RESUME, "Retomar") {
                     self.retomar(retrato, pedidos);
                 }
-                if discreto(ui, pausaveis, icones::PAUSAR, "Pausar") {
+                if discreto(ui, pausaveis, icons::PAUSE, "Pausar") {
                     self.pausar(retrato, pedidos);
                 }
                 let tem_selecao = !self.selecao.ids.is_empty();
-                if discreto(ui, tem_selecao, icones::REMOVER, "Remover") {
+                if discreto(ui, tem_selecao, icons::REMOVE, "Remover") {
                     self.confirmar_remover();
                 }
             }
@@ -567,7 +567,7 @@ impl Tela {
                             ui,
                             tokens,
                             id_do_filtro(),
-                            icones::FILTRAR,
+                            icons::FILTER,
                             "Filtrar por nome",
                             &mut self.filtro,
                             largura,
@@ -578,7 +578,7 @@ impl Tela {
                             self.voltar_ao_cursor(ui.ctx());
                         }
                     }
-                    if botao(ui, tokens, Peso::Discreto, icones::AJUSTES, "Ajustes", true).clicked()
+                    if botao(ui, tokens, Peso::Discreto, icons::SETTINGS, "Ajustes", true).clicked()
                     {
                         self.abrir_ajustes(retrato);
                     }
@@ -592,7 +592,7 @@ impl Tela {
             ui,
             tokens,
             Peso::Principal,
-            icones::ABRIR,
+            icons::OPEN,
             "Abrir .torrent",
             false,
         );
@@ -604,7 +604,7 @@ impl Tela {
             ui,
             tokens,
             Peso::Comum,
-            icones::MAGNET,
+            icons::MAGNET,
             "Colar magnet",
             false,
         );
@@ -621,7 +621,7 @@ impl Tela {
         });
         ui.spacing_mut().item_spacing.y = 2.0;
         for ((texto, state), quantos) in ABAS.into_iter().zip(self.vista.contas) {
-            let marca = state.map_or((icones::TODOS, tokens.texto_2), |state| {
+            let marca = state.map_or((icons::ALL, tokens.texto_2), |state| {
                 lista::marca_do_estado(state, tokens)
             });
             let escolhida = self.state == state;
@@ -791,7 +791,7 @@ impl Tela {
                 ui,
                 tokens,
                 Peso::Comum,
-                icones::LIMPAR,
+                icons::CLEAR,
                 "Mostrar todos",
                 false,
             );
@@ -836,14 +836,14 @@ impl Tela {
                 ui.add_space(18.0);
             };
             fluxo(
-                icones::BAIXANDO,
+                icons::DOWNLOADING,
                 tokens.turquesa_texto,
                 "Descida",
                 retrato.down_rate,
                 config.down_limit,
             );
             fluxo(
-                icones::SEMEANDO,
+                icons::SEEDING,
                 tokens.semeando,
                 "Subida",
                 retrato.up_rate,

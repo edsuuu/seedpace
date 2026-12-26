@@ -7,7 +7,7 @@ use egui::{
 };
 
 use crate::{
-    icones,
+    icons,
     tema::{self, ALTURA, RAIO, Tokens},
 };
 
@@ -183,7 +183,7 @@ pub fn campo(
         } else {
             tokens.texto_2
         };
-        desenhar_icone(ui, limpar.center(), icones::LIMPAR, cor);
+        desenhar_icone(ui, limpar.center(), icons::CLEAR, cor);
         foco(ui, tokens, &resposta_limpar);
         if resposta_limpar.clicked() {
             texto.clear();
@@ -343,7 +343,7 @@ pub fn aviso(ui: &mut Ui, tokens: &Tokens, texto: &str) -> Response {
     desenhar_icone(
         ui,
         pos2(x - 6.0 - ICONE / 2.0, area.center().y),
-        icones::ALERTA,
+        icons::ALERT,
         tokens.error,
     );
     texto_centrado(ui, x, area, recorte, tokens.error);
