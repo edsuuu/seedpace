@@ -386,13 +386,9 @@ pub async fn start_seeder(state: &Path, torrent: &Path, dir: &Path) -> Engine {
         ..Default::default()
     };
     engine.add(id, add_options).await.unwrap();
-    wait_for(&engine, id, "seeding", |snapshot| {
-        snapshot
-            .torrents
-            .iter()
-            .any(|torrent| torrent.completed_at.is_some())
-    })
-    .await;
+    // Só "concluído" não basta: o torrent conferido ainda parado recusa a conexão, e a busca do magnet
+    // tenta cada par uma vez só a cada 2 minutos.
+    wait_for_state(&engine, id, State::Seeding).await;
     engine
 }
 
