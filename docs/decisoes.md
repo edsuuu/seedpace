@@ -358,7 +358,7 @@ Segunda revisão, os dois achados reproduzidos antes de corrigir:
 - **RUSTSEC-2026-0293 (ringbuf 0.4.8) ignorado em `deny.toml`.** A correção está na 0.5.2, e a `librqbit-utp` 0.7.0, usada pela `librqbit` 9.1.0, exige `^0.4.7`. uTP não é uma feature da `librqbit`: não dá para tirar a crate da compilação. Conferido no código das duas:
   - O erro libera a memória duas vezes quando o `Drop` de um elemento entra em pânico dentro de `skip` ou `clear`. A `librqbit-utp` chama `skip` em `stream_tx.rs`, mas o buffer é `SharedRb<Heap<u8>>`, os bytes a enviar. `u8` não tem `Drop`, então não há o que entrar em pânico.
   - O Seedpace também não chega lá: a `librqbit` escuta em `ListenerMode::TcpOnly` por padrão, o motor não muda isso, e sem soquete uTP ela não conecta por uTP.
-  - Rever quando a `librqbit` atualizar, ou antes de ligar uTP. Falta uma linha sobre isso nos limites do README.
+  - Rever quando a `librqbit` atualizar, ou antes de ligar uTP.
 - **O aviso `override toolchain ... musl is not installed` no log do `cargo-deny` não é a falha.** A action consulta o toolchain, não acha o do `rust-toolchain.toml`, instala e segue; quem reprovou foi o aviso do ringbuf.
 - **`cargo test` no CI usa `--no-fail-fast`.** Sem isso ele para na primeira suíte que falha, e o Windows nunca tinha chegado às últimas.
 
@@ -423,6 +423,54 @@ Segunda revisão, os dois achados reproduzidos antes de corrigir:
 
 Página `51887655483`, commit `538e9e2`: 114 casos passaram em Chromium, Firefox e WebKit. São 72 de largura, tema e movimento (320, 375, 768, 1024, 1440 e 1920 px), 18 de rolagem, 6 sem JavaScript, 6 de links, 6 do design system, 3 do vídeo e 3 de teclado. As fotos `site-*.png` de `docs/evidencias/design` são dessa execução, no Chromium.
 
-CI `51887655502`, no mesmo commit: Windows e dependências passaram de primeira. No Linux, `saved_request_rejected_by_the_destination_fails_and_accepts_another_dir` esperou 60 s pelos metadados do magnet e falhou; repetido sem mudar nada, passou. O motor e o teste são os mesmos da execução `51870366721`, que passou: é um teste intermitente, com causa ainda não investigada.
+CI `51887655502`, no mesmo commit: Windows e dependências passaram de primeira. No Linux, `saved_request_rejected_by_the_destination_fails_and_accepts_another_dir` esperou 60 s pelos metadados do magnet e falhou; repetido sem mudar nada, passou. O motor e o teste são os mesmos da execução `51870366721`, que passou: é um teste intermitente. A causa está na seção seguinte.
 
 Sem prova: leitor de tela ouvido, celular de verdade e a página publicada.
+
+## 26/12/2026, documentos e validação
+
+- **O teste intermitente do magnet era corrida no apoio dos testes.** `start_seeder` voltava com o torrent "concluído", ainda parado na librqbit, que recusa conexão de torrent parado. A busca do magnet tenta cada par uma vez a cada 2 minutos, e o teste espera 60 s. Agora `start_seeder` espera "semeando". Vale para os testes do motor e da linha de comando, que usam a mesma função.
+- **`docs/plano.md` e `docs/objetivo.md` não foram reescritos.** São o que foi aprovado em 23/12. O plano ganhou uma nota com a tabela de nomes antigos e novos, e o objetivo aponta para ela.
+- **`docs/arquitetura.md` descreve o código de hoje:** módulos, contrato, opções e dependências foram conferidos com o código, e a linha "Porta ocupada" dizia que o app sorteia outra, o que ele nunca fez.
+- **A validação de 24/12 foi para `docs/evidencias/`**, como registro. `docs/validacao.md` tem só o que rodou agora, e critério sem repetição não vira "passou" por herança.
+- **A abertura do README usa a imagem de `docs/evidencias/design`**, não a de `site/media`, que é a capa do vídeo da página.
+- **`converter.swift` passou para o inglês.** A conversão da Schibsted com o antigo e com o novo sai igual, byte a byte.
+- **O id da execução do CI fica escrito nos READMEs e na validação.** Gravar o id muda só `.md`, que o `ci.yml` ignora: o commit que o CI provou tem o mesmo código do último.
+
+## Pendências
+
+O que ficou de fora, em 26/12/2026.
+
+### Depende do dono
+
+- Juntar a branch na `main`: só lá o CI roda no macOS e o Pages publica.
+- Tornar o repositório público e ligar o Pages. Até lá o `git clone` do README e o relato privado de falha do `SECURITY.md` não servem para ninguém de fora. Antes de publicar, decidir sobre três commits antigos com linha de coautoria de IA (`8dce5f7`, `05327f4`, `d20e2f5`): tirar exige reescrever o histórico.
+- O primeiro download em rede pública, com DHT e tracker reais.
+- Ouvir a janela com o VoiceOver, que muda ajuste do Mac.
+- Abrir a janela em Windows e em Linux.
+- Assinatura e notarização para macOS e Windows.
+- Enviar ao projeto `rqbit` a correção do tracker. O diff está em `third_party/librqbit-tracker-comms/ALTERACOES.md`.
+- Vídeo na primeira dobra: o critério 24 pede, a ficha de design tirou. Vale a ficha.
+- Uma linguagem por projeto: `licenses.py` (Python), `converter.swift` e `qa/` (Node) continuam.
+
+### Parece errado e não foi mexido
+
+- **Magnet com um par só demora 2 minutos para tentar de novo.** Se a primeira conexão falhar, a librqbit não repete o par na mesma busca, e o motor recomeça a cada 120 s (`FETCH_TIMEOUT`, em `crates/engine/src/rqbit.rs`). Com vários pares quase não aparece. Diminuir o prazo muda o comportamento da busca.
+- **`--until-ratio` pode passar um pouco do alvo**, porque o ratio é conferido a cada volta do laço.
+- **`seedpace create` guarda os arquivos na ordem do disco**, sem ordenar, e os índices de `--only` seguem essa ordem.
+- **Dois torrents com o mesmo nome de pasta e arquivos diferentes dividem a pasta.** A conferência é por arquivo.
+- **Nos ajustes, Enter dentro de um campo não salva.**
+- **Porta ocupada impede de abrir**, `--dir` que não existe dá "No such file or directory" e `SIGTERM` conta como queda. Os três estão em `docs/primeiras-tarefas.md`.
+- **RUSTSEC-2026-0293 na `ringbuf`** está ignorado em `deny.toml`. Rever quando a `librqbit` atualizar, ou antes de ligar uTP.
+- **Em 1024 x 768 o mapa da página ocupa 42% da dobra**, não mais da metade.
+- **`docs/plano.md` cita `../programa`**, pasta que não existe para quem clona. Ficou porque o plano não é reescrito.
+
+### Sem teste
+
+- Diálogos do sistema, arrastar arquivos de verdade, área de transferência real e "Abrir pasta".
+- Os critérios marcados "não refeito" em `docs/validacao.md`: o tempo de atualização da lista, as ações e o teclado na janela real e o custo do quadro com 10.000 linhas em `--release`.
+- No Windows, o que só tem teste em Unix: links simbólicos, permissões e limite de arquivos abertos.
+- Disco cheio, falta de energia de verdade, torrent com mais arquivos que o máximo do sistema.
+- Memória com PEX ou DHT hostil e com muitos trackers hostis no mesmo `.torrent`.
+- A janela no `appassert`, com escala de 100, 125 e 150%.
+- A página em celular de verdade, com leitor de tela ouvido e publicada.

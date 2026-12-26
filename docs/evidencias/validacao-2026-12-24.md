@@ -1,4 +1,6 @@
-# Validação da v1
+# Validação da v1, passagem de 24/12/2026
+
+> Registro guardado como foi escrito, com os nomes da época (a tabela de nomes antigos e novos está no alto de [plano.md](../plano.md)). A passagem que vale hoje é [validacao.md](../validacao.md). O D5, aberto aqui, foi corrigido no mesmo dia.
 
 QA, 24/12/2026, terceira passagem. Máquina: Apple M2 (8 núcleos, 24 GB), macOS 27.2.1, rustc 1.97.1. Clone local limpo do commit `d35015c` em pasta temporária, seguindo o README. Tudo abaixo foi executado nesta passagem, salvo onde está dito. A rede foi só `127.0.0.1`, com conteúdo gerado na hora.
 
