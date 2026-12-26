@@ -3,87 +3,191 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Seedpace: design system</title>
-  <!-- O CSS é o da página; os tokens vêm de crates/ui/src/tema.rs e os tempos de crates/tela/src/canal.rs. -->
-  <link rel="stylesheet" href="../site/estilo.css">
+  <title>seedpace: design system da página</title>
+  <!-- O CSS e o JavaScript são os da página: aqui nada é desenhado de novo. -->
+  <link rel="stylesheet" href="../site/style.css">
   <style>
-    .amostras { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 0.75rem 1.5rem; }
-    .amostras i { display: block; width: 8rem; height: 3rem; border: 1px solid var(--borda-controle); border-radius: var(--raio); }
-    p .mini { display: inline-block; width: 12rem; vertical-align: middle; }
+    .swatches i { display: block; height: 4rem; border: 1px solid var(--text-soft); }
+    .buttons { display: flex; flex-wrap: wrap; gap: 0.5rem; }
   </style>
 </head>
 <body>
-  <main class="coluna">
-    <section>
-      <h2>Tokens</h2>
-      <p>
-        <button type="button" class="botao" onclick="document.documentElement.dataset.theme='light'">Claro</button>
-        <button type="button" class="botao" onclick="document.documentElement.dataset.theme='dark'">Escuro</button>
-        <button type="button" class="botao" onclick="delete document.documentElement.dataset.theme">Do sistema</button>
+  <!-- Phosphor Icons, MIT: icons/LICENSE-phosphor.txt -->
+  <svg hidden>
+    <symbol id="i-downloading" viewBox="0 0 256 256"><path d="M205.66,149.66l-72,72a8,8,0,0,1-11.32,0l-72-72a8,8,0,0,1,11.32-11.32L120,196.69V40a8,8,0,0,1,16,0V196.69l58.34-58.35a8,8,0,0,1,11.32,11.32Z"/></symbol>
+    <symbol id="i-seeding" viewBox="0 0 256 256"><path d="M205.66,117.66a8,8,0,0,1-11.32,0L136,59.31V216a8,8,0,0,1-16,0V59.31L61.66,117.66a8,8,0,0,1-11.32-11.32l72-72a8,8,0,0,1,11.32,0l72,72A8,8,0,0,1,205.66,117.66Z"/></symbol>
+    <symbol id="i-searching" viewBox="0 0 256 256"><path d="M237.2,151.87v0a47.1,47.1,0,0,0-2.35-5.45L193.26,51.8a7.82,7.82,0,0,0-1.66-2.44,32,32,0,0,0-45.26,0A8,8,0,0,0,144,55V80H112V55a8,8,0,0,0-2.34-5.66,32,32,0,0,0-45.26,0,7.82,7.82,0,0,0-1.66,2.44L21.15,146.4a47.1,47.1,0,0,0-2.35,5.45v0A48,48,0,1,0,112,168V96h32v72a48,48,0,1,0,93.2-16.13ZM76.71,59.75a16,16,0,0,1,19.29-1v73.51a47.9,47.9,0,0,0-46.79-9.92ZM64,200a32,32,0,1,1,32-32A32,32,0,0,1,64,200ZM160,58.74a16,16,0,0,1,19.29,1l27.5,62.58A47.9,47.9,0,0,0,160,132.25ZM192,200a32,32,0,1,1,32-32A32,32,0,0,1,192,200Z"/></symbol>
+    <symbol id="i-completed" viewBox="0 0 256 256"><path d="M173.66,98.34a8,8,0,0,1,0,11.32l-56,56a8,8,0,0,1-11.32,0l-24-24a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35A8,8,0,0,1,173.66,98.34ZM232,128A104,104,0,1,1,128,24,104.11,104.11,0,0,1,232,128Zm-16,0a88,88,0,1,0-88,88A88.1,88.1,0,0,0,216,128Z"/></symbol>
+    <symbol id="i-queued" viewBox="0 0 256 256"><path d="M200,75.64V40a16,16,0,0,0-16-16H72A16,16,0,0,0,56,40V76a16.07,16.07,0,0,0,6.4,12.8L114.67,128,62.4,167.2A16.07,16.07,0,0,0,56,180v36a16,16,0,0,0,16,16H184a16,16,0,0,0,16-16V180.36a16.09,16.09,0,0,0-6.35-12.77L141.27,128l52.38-39.6A16.05,16.05,0,0,0,200,75.64ZM72,40H184V75.64L178.23,80H77.33L72,76Zm56,78L98.67,96h58.4Zm56,98H72V180l48-36v24a8,8,0,0,0,16,0V144.08l48,36.28Z"/></symbol>
+    <symbol id="i-stopped" viewBox="0 0 256 256"><path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm0,192a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216ZM112,96v64a8,8,0,0,1-16,0V96a8,8,0,0,1,16,0Zm48,0v64a8,8,0,0,1-16,0V96a8,8,0,0,1,16,0Z"/></symbol>
+    <symbol id="i-no-peers" viewBox="0 0 256 256"><path d="M149.66,138.34a8,8,0,0,0-11.32,0L120,156.69,99.31,136l18.35-18.34a8,8,0,0,0-11.32-11.32L88,124.69,69.66,106.34a8,8,0,0,0-11.32,11.32L64.69,124,41.37,147.31a32,32,0,0,0,0,45.26l5.38,5.37-28.41,28.4a8,8,0,0,0,11.32,11.32l28.4-28.41,5.37,5.38a32,32,0,0,0,45.26,0L132,191.31l6.34,6.35a8,8,0,0,0,11.32-11.32L131.31,168l18.35-18.34A8,8,0,0,0,149.66,138.34Zm-52.29,65a16,16,0,0,1-22.62,0L52.69,181.25a16,16,0,0,1,0-22.62L76,135.31,120.69,180Zm140.29-185a8,8,0,0,0-11.32,0l-28.4,28.41-5.37-5.38a32.05,32.05,0,0,0-45.26,0L124,64.69l-6.34-6.35a8,8,0,0,0-11.32,11.32l80,80a8,8,0,0,0,11.32-11.32L191.31,132l23.32-23.31a32,32,0,0,0,0-45.26l-5.38-5.37,28.41-28.4A8,8,0,0,0,237.66,18.34Zm-34.35,79L180,120.69,135.31,76l23.32-23.31a16,16,0,0,1,22.62,0l22.06,22A16,16,0,0,1,203.31,97.37Z"/></symbol>
+    <symbol id="i-verifying" viewBox="0 0 256 256"><path d="M208,40H48A16,16,0,0,0,32,56v56c0,52.72,25.52,84.67,46.93,102.19,23.06,18.86,46,25.26,47,25.53a8,8,0,0,0,4.2,0c1-.27,23.91-6.67,47-25.53C198.48,196.67,224,164.72,224,112V56A16,16,0,0,0,208,40Zm0,72c0,37.07-13.66,67.16-40.6,89.42A129.3,129.3,0,0,1,128,223.62a128.25,128.25,0,0,1-38.92-21.81C61.82,179.51,48,149.3,48,112l0-56,160,0ZM82.34,141.66a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35a8,8,0,0,1,11.32,11.32l-56,56a8,8,0,0,1-11.32,0Z"/></symbol>
+    <symbol id="i-failed" viewBox="0 0 256 256"><path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm0,192a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216Zm-8-80V80a8,8,0,0,1,16,0v56a8,8,0,0,1-16,0Zm20,36a12,12,0,1,1-12-12A12,12,0,0,1,140,172Z"/></symbol>
+    <symbol id="i-caret" viewBox="0 0 256 256"><path d="M181.66,133.66l-80,80a8,8,0,0,1-11.32-11.32L164.69,128,90.34,53.66a8,8,0,0,1,11.32-11.32l80,80A8,8,0,0,1,181.66,133.66Z"/></symbol>
+  </svg>
+  <div class="page">
+    <header class="bar">
+      <h1>seedpace</h1>
+      <nav aria-label="Principal">
+        <a class="button primary" href="#compilar-e-usar">Compilar</a>
+        <a class="button" href="#limites">Limites</a>
+        <a class="button" href="https://github.com/edsuuu/seedpace">GitHub</a>
+      </nav>
+      <p class="counter">
+        <span class="state" data-state role="status"><svg aria-hidden="true"><use href="#i-seeding"/></svg><span>semeando</span></span>
+        <span><span data-count>768</span> de 768<span class="unit"> pedaços</span>, <span data-percent>100</span>%</span>
       </p>
-      <ul class="amostras">
-      <li><i style="background:var(--fundo)"></i><code>--fundo</code></li>
-      <li><i style="background:var(--superficie)"></i><code>--superficie</code></li>
-      <li><i style="background:var(--superficie-2)"></i><code>--superficie-2</code></li>
-      <li><i style="background:var(--borda)"></i><code>--borda</code></li>
-      <li><i style="background:var(--borda-controle)"></i><code>--borda-controle</code></li>
-      <li><i style="background:var(--texto)"></i><code>--texto</code></li>
-      <li><i style="background:var(--texto-2)"></i><code>--texto-2</code></li>
-      <li><i style="background:var(--turquesa)"></i><code>--turquesa</code></li>
-      <li><i style="background:var(--sobre-turquesa)"></i><code>--sobre-turquesa</code></li>
-      <li><i style="background:var(--turquesa-texto)"></i><code>--turquesa-texto</code></li>
-      <li><i style="background:var(--canal)"></i><code>--canal</code></li>
-      <li><i style="background:var(--semeando)"></i><code>--semeando</code></li>
-      <li><i style="background:var(--verificando)"></i><code>--verificando</code></li>
-      <li><i style="background:var(--erro)"></i><code>--erro</code></li>
-      </ul>
-    </section>
-    <section>
-      <h2>Tipografia</h2>
-      <h1>Seedpace</h1>
-      <p>Bricolage Grotesque nos títulos, Instrument Sans no texto, <code>mono do sistema 12,0 MiB</code> nos números.</p>
-    </section>
-    <section>
-      <h2>Botões e links</h2>
-      <p>
-        <button type="button" class="botao principal">Principal</button>
-        <button type="button" class="botao">Comum</button>
-        <button type="button" class="botao" disabled>Desligado</button>
-        <a href="#">Link</a>
-      </p>
-    </section>
-    <section>
-      <h2>Canal por estado</h2>
-      <p class="estado-metadados"><span class="mini" aria-hidden="true" style="--cheio:0%"></span> <b style="color:var(--agua)">metadados</b></p>
-      <p class="estado-fila"><span class="mini" aria-hidden="true" style="--cheio:18%"></span> <b style="color:var(--agua)">fila</b></p>
-      <p class="estado-baixando"><span class="mini" aria-hidden="true" style="--cheio:62%"></span> <b style="color:var(--agua)">baixando</b></p>
-      <p class="estado-verificando"><span class="mini" aria-hidden="true" style="--cheio:55%"></span> <b style="color:var(--agua)">verificando</b></p>
-      <p class="estado-parado"><span class="mini" aria-hidden="true" style="--cheio:40%"></span> <b style="color:var(--agua)">parado</b></p>
-      <p class="estado-semeando"><span class="mini" aria-hidden="true" style="--cheio:100%"></span> <b style="color:var(--agua)">semeando</b></p>
-      <p class="estado-concluido"><span class="mini" aria-hidden="true" style="--cheio:100%"></span> <b style="color:var(--agua)">concluido</b></p>
-      <p class="estado-erro"><span class="mini" aria-hidden="true" style="--cheio:27%"></span> <b style="color:var(--agua)">erro</b></p>
-    </section>
-    <section>
-      <h2>Canal vivo</h2>
-      <p>A água sobe em 250 ms; ao completar, uma crista passa em 700 ms. Com “reduzir movimento”, fica o último retrato.</p>
-    <figure class="fluxo estado-semeando" data-fluxo>
-      <dl>
-        <div><dt>Nome</dt><dd>fotos-da-serra</dd></div>
-        <div><dt>Estado</dt><dd class="estado" data-campo="estado">semeando</dd></div>
-        <div><dt>Baixado</dt><dd data-campo="baixado">12,0 de 12,0 MiB</dd></div>
-        <div><dt>Descida</dt><dd data-campo="descida">–</dd></div>
-        <div><dt>Resta</dt><dd data-campo="resta">–</dd></div>
-      </dl>
-      <div class="canal" role="progressbar" aria-label="Pedaços de fotos-da-serra" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
-      <figcaption>
-        <span>Um download de verdade, de um torrent de exemplo, refeito a partir do que <code>seedpace --json download</code> registrou.</span>
-        <button type="button" class="botao" hidden>Repetir</button>
-      </figcaption>
-    </figure>
+    </header>
 
-    </section>
-  </main>
-  <script src="../site/dados.js"></script>
-  <script src="../site/canal.js"></script>
+    <main>
+      <div class="pieces map" role="progressbar" aria-label="Pedaços do torrent de exemplo" aria-valuemin="0" aria-valuemax="768" aria-valuenow="768" aria-valuetext="768 de 768 pedaços">
+        <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+        <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+        <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+        <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+        <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+        <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+        <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+        <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+        <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+        <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+        <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+        <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+        <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+        <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+        <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+        <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+      </div>
+
+      <div class="content">
+        <section class="stack">
+          <h2>Movimento</h2>
+          <p>O mapa acima começa vazio, acende até 312 pedaços e segue a rolagem até 768. Cada pedaço acende em 80 ms, sem curva, na ordem sorteada com semente fixa. Ao passar da dobra, ficam presas as duas últimas fileiras. Com “reduzir movimento”, já vem completo.</p>
+          <p class="buttons">
+            <button type="button" class="button primary" onclick="scrollTo(0, 0); location.reload()">Repetir</button>
+            <button type="button" class="button" onclick="document.documentElement.dataset.theme = 'dark'">Escuro</button>
+            <button type="button" class="button" onclick="document.documentElement.dataset.theme = 'light'">Claro</button>
+            <button type="button" class="button" onclick="delete document.documentElement.dataset.theme">Do sistema</button>
+          </p>
+        </section>
+
+        <section class="stack">
+          <h2>Cores</h2>
+          <div class="columns swatches">
+            <div><i style="background: var(--background)"></i><p><code>--background</code><br>fundo</p></div>
+            <div><i style="background: var(--text)"></i><p><code>--text</code><br>texto</p></div>
+            <div><i style="background: var(--text-soft)"></i><p><code>--text-soft</code><br>texto suave</p></div>
+            <div><i style="background: var(--accent)"></i><p><code>--accent</code><br>destaque</p></div>
+            <div><i style="background: var(--on-accent)"></i><p><code>--on-accent</code><br>sobre o destaque</p></div>
+            <div><i style="background: var(--line)"></i><p><code>--line</code><br>linha e pedaço que falta</p></div>
+          </div>
+        </section>
+
+        <section class="stack">
+          <h2>Letra: Schibsted Grotesk, 22 px no título da linha aberta</h2>
+          <div class="columns">
+            <p>400, texto de 16 px: 0123456789</p>
+            <p><strong style="font-weight: 600">600, nomes, estados e comandos: 0123456789</strong></p>
+            <h3>800, nome do produto e títulos: 0123456789</h3>
+          </div>
+        </section>
+
+        <section class="stack">
+          <h2>Botões e links: raio de 4 px, alvo de 44 px</h2>
+          <p class="buttons">
+            <a class="button primary" href="#">Principal</a>
+            <a class="button" href="#">Comum</a>
+            <a class="link" href="#">Link solto</a>
+          </p>
+        </section>
+
+        <section class="stack">
+          <h2>Pedaço: cinco estados</h2>
+          <div class="legend">
+                <div><span class="pieces" aria-hidden="true"><i class="missing"></i></span><p><strong>falta</strong><br>Ainda não chegou.</p></div>
+                <div><span class="pieces" aria-hidden="true"><i class="arriving"></i></span><p><strong>chegando</strong><br>Está sendo baixado agora.</p></div>
+                <div><span class="pieces" aria-hidden="true"><i class="verifying"></i></span><p><strong>verificando</strong><br>Chegou, e o conteúdo está sendo conferido com o do torrent.</p></div>
+                <div><span class="pieces" aria-hidden="true"><i></i></span><p><strong>tem</strong><br>Conferido e gravado no disco.</p></div>
+                <div><span class="pieces" aria-hidden="true"><i class="failed"></i></span><p><strong>com erro</strong><br>Não bateu com o torrent. É baixado de novo.</p></div>
+          </div>
+        </section>
+
+        <section class="stack">
+          <h2>Linha de torrent: 28 px com mouse, 44 px com o dedo</h2>
+          <div>
+        <details class="torrent" id="linha-ativa">
+          <summary>
+            <svg class="caret" aria-hidden="true"><use href="#i-caret"/></svg>
+            <span class="name">linha-ativa</span>
+            <span class="state" data-state><svg aria-hidden="true"><use href="#i-seeding"/></svg><span>semeando</span></span>
+            <span class="traffic" data-traffic></span>
+          </summary>
+          <p class="content">O conteúdo abre embaixo, na largura toda.</p>
+        </details>
+        <details class="torrent" id="linha-aberta" open>
+          <summary>
+            <svg class="caret" aria-hidden="true"><use href="#i-caret"/></svg>
+            <span class="name">linha-aberta</span>
+            <span class="state"><svg aria-hidden="true"><use href="#i-stopped"/></svg><span>parado</span></span>
+          </summary>
+          <p class="content">O conteúdo abre embaixo, na largura toda.</p>
+        </details>
+          </div>
+        </section>
+
+        <section class="stack">
+          <h2>Estados da lista: nove, com ícone e palavra</h2>
+          <dl class="states">
+              <div>
+                <dt><span class="state"><svg aria-hidden="true"><use href="#i-searching"/></svg><span>buscando metadados</span></span></dt>
+                <dd class="pieces" aria-hidden="true"><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i></dd>
+                <dd>Você colou um magnet, e o seedpace está pedindo aos pares o nome e os arquivos.</dd>
+              </div>
+              <div>
+                <dt><span class="state"><svg aria-hidden="true"><use href="#i-queued"/></svg><span>na fila</span></span></dt>
+                <dd class="pieces" aria-hidden="true"><i></i><i></i><i class="missing"></i><i class="missing"></i><i></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i></dd>
+                <dd>Espera uma vaga. Quantos baixam ao mesmo tempo, e em que ordem, é você quem decide.</dd>
+              </div>
+              <div>
+                <dt><span class="state"><svg aria-hidden="true"><use href="#i-downloading"/></svg><span>baixando</span></span></dt>
+                <dd class="pieces" aria-hidden="true"><i></i><i></i><i></i><i class="missing"></i><i></i><i></i><i class="verifying"></i><i class="arriving"></i><i class="missing"></i><i></i><i class="missing"></i><i class="arriving"></i><i class="arriving"></i><i class="missing"></i><i class="missing"></i><i></i></dd>
+                <dd>Pedaços chegando, com velocidade e tempo restante.</dd>
+              </div>
+              <div>
+                <dt><span class="state"><svg aria-hidden="true"><use href="#i-no-peers"/></svg><span>sem pares</span></span></dt>
+                <dd class="pieces" aria-hidden="true"><i></i><i></i><i></i><i></i><i class="missing"></i><i></i><i class="missing"></i><i class="missing"></i><i></i><i></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i></dd>
+                <dd>Ninguém conectado. O torrent segura a vaga da fila até você mover ou pausar.</dd>
+              </div>
+              <div>
+                <dt><span class="state"><svg aria-hidden="true"><use href="#i-verifying"/></svg><span>verificando</span></span></dt>
+                <dd class="pieces" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i class="verifying"></i><i class="verifying"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i></dd>
+                <dd>Conferindo, pedaço por pedaço, o que já está no disco.</dd>
+              </div>
+              <div>
+                <dt><span class="state"><svg aria-hidden="true"><use href="#i-stopped"/></svg><span>parado</span></span></dt>
+                <dd class="pieces" aria-hidden="true"><i></i><i class="missing"></i><i></i><i></i><i></i><i class="missing"></i><i class="missing"></i><i></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i></dd>
+                <dd>Você pausou, ou adicionou parado. A fila não inicia sozinha.</dd>
+              </div>
+              <div>
+                <dt><span class="state"><svg aria-hidden="true"><use href="#i-seeding"/></svg><span>semeando</span></span></dt>
+                <dd class="pieces" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></dd>
+                <dd>Completo e enviando para outras pessoas, até você parar ou chegar ao ratio escolhido.</dd>
+              </div>
+              <div>
+                <dt><span class="state"><svg aria-hidden="true"><use href="#i-completed"/></svg><span>concluído</span></span></dt>
+                <dd class="pieces" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></dd>
+                <dd>Completo e sem semear.</dd>
+              </div>
+              <div>
+                <dt><span class="state"><svg aria-hidden="true"><use href="#i-failed"/></svg><span>com erro</span></span></dt>
+                <dd class="pieces" aria-hidden="true"><i></i><i></i><i class="missing"></i><i></i><i class="failed"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="failed"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i></dd>
+                <dd>A linha diz o motivo, como pasta que sumiu, e “Tentar de novo” repete.</dd>
+              </div>
+          </dl>
+        </section>
+      </div>
+    </main>
+  </div>
+  <script src="../site/pieces.js"></script>
 </body>
 </html>
