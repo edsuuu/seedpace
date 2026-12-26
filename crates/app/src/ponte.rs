@@ -271,7 +271,7 @@ async fn trabalhar(
 }
 
 async fn atender(motor: &Engine, pedido: Request, correio: &Correio) {
-    let (id, resultado) = match pedido {
+    let (id, result) = match pedido {
         Request::Add(id, adicao) => {
             let reply = motor.add(id, adicao).await;
             return correio.mandar(Evento::Resposta(reply));
@@ -289,12 +289,12 @@ async fn atender(motor: &Engine, pedido: Request, correio: &Correio) {
         Request::Verify(id) => (id, motor.verify(id).await),
         Request::MoveInQueue(id, para) => (id, motor.move_in_queue(id, para).await),
         Request::SelectFiles(id, files) => {
-            let resultado = motor.select_files(id, files).await;
+            let result = motor.select_files(id, files).await;
             // Sem esperar o ciclo, para a caixa marcada não voltar atrás por um instante.
             if let Ok(details) = motor.details(id).await {
                 correio.mandar(Evento::Details(Box::new((id, details))));
             }
-            (id, resultado)
+            (id, result)
         }
         Request::Remove(id, apagar) => {
             // O nome é lido antes: depois de remover ele não está mais na lista.
@@ -307,7 +307,7 @@ async fn atender(motor: &Engine, pedido: Request, correio: &Correio) {
         // `Ponte::pedir` já resolveu o resto.
         _ => return,
     };
-    if let Err(error) = resultado {
+    if let Err(error) = result {
         correio.mandar(Evento::Aviso(format!("{}: {error}", name(motor, id))));
     }
 }

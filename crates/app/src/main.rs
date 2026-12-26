@@ -1,9 +1,9 @@
 // No Windows, sem isto, a janela abre junto com um terminal.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod automation;
 mod janela;
 mod ponte;
-mod prova;
 
 use std::{path::PathBuf, process::ExitCode};
 
@@ -13,9 +13,9 @@ use seedpace_core::{Error, Network};
 use seedpace_engine::{Engine, default_state_dir};
 
 use crate::{
+    automation::{Automation, Recording, parse_script},
     janela::Window,
     ponte::Ponte,
-    prova::{Filme, Prova, ler_roteiro},
 };
 
 /// Janela do Correnteza.
@@ -57,8 +57,8 @@ fn main() -> ExitCode {
 }
 
 fn rodar(opcoes: Opcoes) -> Result<(), Error> {
-    let prova = montar_prova(&opcoes).map_err(Error::Engine)?;
-    let sozinha = prova.as_ref().is_some_and(Prova::sozinha);
+    let automation = montar_prova(&opcoes).map_err(Error::Engine)?;
+    let unattended = automation.as_ref().is_some_and(Automation::unattended);
     let state = match opcoes.state {
         Some(state) => state,
         None => default_state_dir()?,
@@ -69,7 +69,7 @@ fn rodar(opcoes: Opcoes) -> Result<(), Error> {
         &state,
         opcoes.local_only.map(Network::local_only),
     ));
-    if matches!(motor, Err(Error::StateInUse)) && !sozinha {
+    if matches!(motor, Err(Error::StateInUse)) && !unattended {
         // Quem abriu pelo ícone não vê o terminal.
         rfd::MessageDialog::new()
             .set_title("Correnteza")
@@ -77,13 +77,13 @@ fn rodar(opcoes: Opcoes) -> Result<(), Error> {
             .show();
     }
     let mut ponte = Ponte::new(motor?, runtime.handle());
-    let resultado_da_prova = prova.as_ref().map(Prova::resultado);
+    let resultado_da_prova = automation.as_ref().map(Automation::outcome);
 
     let janela = ViewportBuilder::default()
         .with_inner_size([1280.0, 800.0])
         .with_min_inner_size([960.0, 600.0])
         // Em prova, não tira o foco de quem está usando a máquina.
-        .with_active(!sozinha);
+        .with_active(!unattended);
     let nativas = eframe::NativeOptions {
         viewport: janela,
         ..Default::default()
@@ -97,17 +97,17 @@ fn rodar(opcoes: Opcoes) -> Result<(), Error> {
                 &criacao.egui_ctx,
                 da_janela,
                 fontes,
-                prova,
+                automation,
             )))
         }),
     );
     let fechado = runtime.block_on(ponte.fechar());
     janela.map_err(|error| Error::Engine(format!("a janela não abriu: {error}")))?;
     fechado?;
-    resultado_da_prova.map_or(Ok(()), |resultado| resultado.check())
+    resultado_da_prova.map_or(Ok(()), |outcome| outcome.check())
 }
 
-fn montar_prova(opcoes: &Opcoes) -> Result<Option<Prova>, String> {
+fn montar_prova(opcoes: &Opcoes) -> Result<Option<Automation>, String> {
     let fumaca = opcoes.fumaca.then(|| "quadros 60".to_owned());
     let foto = opcoes.print.as_ref().map(|arquivo| {
         // Dá tempo de a janela ter o tamanho final, as fontes prontas e o detalhe lido.
@@ -117,7 +117,7 @@ fn montar_prova(opcoes: &Opcoes) -> Result<Option<Prova>, String> {
     let passos: Vec<String> = [fumaca, foto].into_iter().flatten().collect();
     let prontos = (!passos.is_empty()).then(|| passos.join(";"));
     let roteiro = prontos.or_else(|| opcoes.roteiro.clone());
-    let roteiro = roteiro.as_deref().map(ler_roteiro).transpose()?;
-    let filme = opcoes.filme.as_deref().map(Filme::new).transpose()?;
-    Ok(Prova::new(roteiro, filme))
+    let roteiro = roteiro.as_deref().map(parse_script).transpose()?;
+    let filme = opcoes.filme.as_deref().map(Recording::new).transpose()?;
+    Ok(Automation::new(roteiro, filme))
 }

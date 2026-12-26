@@ -6,14 +6,14 @@ use eframe::egui;
 use seedpace_ui::{Request, Screen};
 
 use crate::{
+    automation::Automation,
     ponte::{Ponte, fonte},
-    prova::Prova,
 };
 
 pub struct Window<'a> {
     screen: Screen,
     ponte: &'a mut Ponte,
-    prova: Option<Prova>,
+    automation: Option<Automation>,
 }
 
 impl<'a> Window<'a> {
@@ -21,7 +21,7 @@ impl<'a> Window<'a> {
         contexto: &egui::Context,
         ponte: &'a mut Ponte,
         fontes: &[String],
-        prova: Option<Prova>,
+        automation: Option<Automation>,
     ) -> Self {
         ponte.ligar(contexto);
         let mut screen = Screen::default();
@@ -30,15 +30,15 @@ impl<'a> Window<'a> {
         Self {
             screen,
             ponte,
-            prova,
+            automation,
         }
     }
 
     fn atender(&mut self, pedido: Request) {
         // Com roteiro não há quem responda a um diálogo do sistema.
-        let sozinha = self.prova.as_ref().is_some_and(Prova::sozinha);
+        let unattended = self.automation.as_ref().is_some_and(Automation::unattended);
         match pedido {
-            Request::PickTorrents if !sozinha => {
+            Request::PickTorrents if !unattended => {
                 let escolhidos = rfd::FileDialog::new()
                     .add_filter("Torrent", &["torrent"])
                     .pick_files()
@@ -46,12 +46,12 @@ impl<'a> Window<'a> {
                 self.screen
                     .open(escolhidos.into_iter().map(seedpace_core::Source::File));
             }
-            Request::PickFolder if !sozinha => {
+            Request::PickFolder if !unattended => {
                 if let Some(dir) = rfd::FileDialog::new().pick_folder() {
                     self.screen.folder_picked(dir);
                 }
             }
-            Request::OpenFolder(dir) if !sozinha => {
+            Request::OpenFolder(dir) if !unattended => {
                 if let Err(error) = abrir_pasta(&dir) {
                     self.ponte.avisar(error);
                 }
@@ -89,15 +89,19 @@ fn abrir_pasta(dir: &Path) -> Result<(), String> {
 
 impl eframe::App for Window<'_> {
     fn raw_input_hook(&mut self, _: &egui::Context, input: &mut egui::RawInput) {
-        if let Some(prova) = &mut self.prova {
-            prova.input(input);
+        if let Some(automation) = &mut self.automation {
+            automation.input(input);
         }
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
         self.ponte.receber();
         let mut snapshot = self.ponte.snapshot();
-        if let Some(theme) = self.prova.as_ref().and_then(|prova| prova.theme) {
+        if let Some(theme) = self
+            .automation
+            .as_ref()
+            .and_then(|automation| automation.theme)
+        {
             Arc::make_mut(&mut snapshot).config.theme = theme;
         }
         let requests = self.screen.draw(ui, &self.ponte.frame_data(&snapshot));
@@ -108,14 +112,14 @@ impl eframe::App for Window<'_> {
         for pedido in requests {
             self.atender(pedido);
         }
-        if let Some(prova) = &mut self.prova {
-            prova.quadro(ui.ctx());
+        if let Some(automation) = &mut self.automation {
+            automation.frame(ui.ctx());
         }
     }
 
     fn on_exit(&mut self) {
-        if let Some(prova) = &mut self.prova {
-            prova.terminar();
+        if let Some(automation) = &mut self.automation {
+            automation.finish();
         }
     }
 }
