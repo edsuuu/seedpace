@@ -6,6 +6,10 @@ all-features = false
 # Aviso de "sem manutenção" só reprova em dependência direta.
 unmaintained = "workspace"
 yanked = "warn"
+ignore = [
+    # Sai quando a librqbit-utp aceitar ringbuf 0.5.2 ou mais nova; a 0.7.0 exige ^0.4.7.
+    { id = "RUSTSEC-2026-0293", reason = "O erro pede um elemento cujo Drop entra em pânico, e a librqbit-utp só guarda u8, que não tem Drop. O Seedpace também não abre soquete uTP: a librqbit fica em TcpOnly, o padrão dela." },
+]
 
 [licenses]
 allow = [
