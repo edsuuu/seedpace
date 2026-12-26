@@ -5,6 +5,7 @@ on:
     branches: [main, "work/**"]
     paths-ignore: ["site/**", "qa/**", "docs/**", "*.md"]
   pull_request:
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -23,8 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # O macOS conta dez vezes nos minutos do repositório privado: só roda na main.
-        os: ${{ fromJSON(github.ref == 'refs/heads/main' && '["macos-latest", "ubuntu-latest", "windows-latest"]' || '["ubuntu-latest", "windows-latest"]') }}
+        os: [macos-latest, ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     defaults:
       run:
