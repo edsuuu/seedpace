@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Correnteza, cliente de torrent para desktop em Rust</title>
+  <title>Seedpace, cliente de torrent para desktop em Rust</title>
   <meta name="description" content="Baixa e semeia torrents com uma janela que mostra quais pedaços já chegaram. Todo em Rust, com linha de comando sobre o mesmo motor.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%230f1317'/%3E%3Cpath fill='%232dd4bf' d='M2 3h3v10H2zM6.5 7h3v6h-3zM11 10h3v3h-3z'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="estilo.css">
@@ -13,14 +13,14 @@
   <header class="coluna">
     <nav aria-label="Principal">
       <a href="#usar">Compilar</a>
-      <a href="https://github.com/edsuuu/correnteza#limites-conhecidos">Limites</a>
-      <a href="https://github.com/edsuuu/correnteza">GitHub</a>
+      <a href="https://github.com/edsuuu/seedpace#limites-conhecidos">Limites</a>
+      <a href="https://github.com/edsuuu/seedpace">GitHub</a>
     </nav>
   </header>
 
   <main id="conteudo" class="coluna">
     <div class="topo">
-      <h1>Correnteza</h1>
+      <h1>Seedpace</h1>
       <p>Cliente de torrent para desktop, todo em Rust. Cada torrent mostra o que está fazendo e quais pedaços já chegaram.</p>
     </div>
 
@@ -34,14 +34,14 @@
       </dl>
       <div class="canal" role="progressbar" aria-label="Pedaços de fotos-da-serra" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
       <figcaption>
-        <span>Um download de verdade, de um torrent de exemplo, refeito a partir do que <code>correnteza --json baixar</code> registrou.</span>
+        <span>Um download de verdade, de um torrent de exemplo, refeito a partir do que <code>seedpace --json download</code> registrou.</span>
         <button type="button" class="botao" hidden>Repetir</button>
       </figcaption>
     </figure>
 
     <figure class="janela">
-      <video src="midia/demo.mp4" poster="midia/janela-lista-escuro-1440x900.png" width="1280" height="800" controls muted playsinline preload="none" aria-label="A janela do Correnteza baixando três torrents de exemplo" aria-describedby="sobre-o-video"></video>
-      <figcaption id="sobre-o-video">Vídeo de 54 segundos, sem som, gravado do app. Três torrents são adicionados e o primeiro vai só com dois dos três arquivos. Um baixa por vez: o segundo é pausado no meio, o terceiro ocupa a vaga, e ao retomar ele volta a baixar. No fim os três semeiam. <a href="midia/janela-lista-escuro-1440x900.png">Ver a janela em tamanho real</a></figcaption>
+      <video src="midia/demo.mp4" poster="midia/window-list-dark-1440x900.png" width="1280" height="800" controls muted playsinline preload="none" aria-label="A janela do Seedpace baixando três torrents de exemplo" aria-describedby="sobre-o-video"></video>
+      <figcaption id="sobre-o-video">Vídeo de 52 segundos, sem som, gravado do app. Três torrents são adicionados e o primeiro vai só com dois dos três arquivos. Um baixa por vez: o segundo é pausado no meio, o terceiro ocupa a vaga, e ao retomar ele volta a baixar. No fim os três semeiam. <a href="midia/window-list-dark-1440x900.png">Ver a janela em tamanho real</a></figcaption>
     </figure>
 
     <section aria-labelledby="t-estados">
@@ -50,7 +50,7 @@
           <li class="estado-metadados">
             <span class="mini" aria-hidden="true" style="--cheio: 0%"></span>
             <b>Buscando metadados</b>
-            <p>Você colou um magnet e o Correnteza está pedindo aos pares o nome e os arquivos.</p>
+            <p>Você colou um magnet e o Seedpace está pedindo aos pares o nome e os arquivos.</p>
           </li>
           <li class="estado-fila">
             <span class="mini" aria-hidden="true" style="--cheio: 18%"></span>
@@ -90,8 +90,8 @@
       </ul>
       <figure class="janela">
         <picture>
-          <source media="(max-width: 40rem)" srcset="midia/janela-lista-claro-960x600.png" width="960" height="600">
-          <img src="midia/janela-lista-claro-1440x900.png" width="1440" height="900" loading="lazy" alt="Janela do Correnteza no tema claro com cinco torrents: um semeando, dois baixando, um concluído e um magnet buscando metadados. Embaixo, o detalhe do selecionado, com o mapa de pedaços.">
+          <source media="(max-width: 40rem)" srcset="midia/window-list-light-960x600.png" width="960" height="600">
+          <img src="midia/window-list-light-1440x900.png" width="1440" height="900" loading="lazy" alt="Janela do Seedpace no tema claro com cinco torrents: um semeando, dois baixando, um concluído e um magnet buscando metadados. Embaixo, o detalhe do selecionado, com o mapa de pedaços.">
         </picture>
         <figcaption>Quatro desses estados na lista, no tema claro.</figcaption>
       </figure>
@@ -109,32 +109,32 @@
       </div>
       <figure>
         <picture>
-          <source media="(prefers-color-scheme: light)" srcset="midia/janela-existentes-claro-960x600.png">
-          <img src="midia/janela-existentes-escuro-960x600.png" width="960" height="600" alt="Diálogo de adicionar avisando que já existem três arquivos com esses nomes no destino, com a caixa “Usar os arquivos que já estão aqui” desmarcada e o botão Adicionar desligado.">
+          <source media="(prefers-color-scheme: light)" srcset="midia/window-add-existing-light-960x600.png">
+          <img src="midia/window-add-existing-dark-960x600.png" width="960" height="600" alt="Diálogo de adicionar avisando que já existem três arquivos com esses nomes no destino, com a caixa “Usar os arquivos que já estão aqui” desmarcada e o botão Adicionar desligado.">
         </picture>
       </figure>
     </section>
 
     <section id="usar" class="usar" aria-labelledby="t-usar">
       <h2 id="t-usar">Compilar e usar</h2>
-      <p>Com o Rust 1.97.1 ou mais novo, saem a janela, <code>correnteza-app</code>, e a linha de comando, <code>correnteza</code>. As duas usam o mesmo motor e a mesma lista.</p>
-      <pre><code>git clone https://github.com/edsuuu/correnteza
-cd correnteza
+      <p>Com o Rust 1.97.1 ou mais novo, saem a janela, <code>seedpace-app</code>, e a linha de comando, <code>seedpace</code>. As duas usam o mesmo motor e a mesma lista.</p>
+      <pre><code>git clone https://github.com/edsuuu/seedpace
+cd seedpace
 cargo build --release --locked
 cd target/release
 
 <span># a janela</span>
-./correnteza-app
+./seedpace-app
 
 <span># a linha de comando</span>
-./correnteza baixar arquivo.torrent
-./correnteza lista
-./correnteza limite --descida 2M</code></pre>
+./seedpace download arquivo.torrent
+./seedpace list
+./seedpace limit --down 2M</code></pre>
     </section>
   </main>
 
   <footer class="coluna">
-    <p>Licença Apache-2.0. <a href="https://github.com/edsuuu/correnteza#limites-conhecidos">O que ele ainda não faz</a>. Fontes <a href="fontes/OFL-bricolage-grotesque.txt">Bricolage Grotesque</a> e <a href="fontes/OFL-instrument-sans.txt">Instrument Sans</a>, sob a OFL.</p>
+    <p>Licença Apache-2.0. <a href="https://github.com/edsuuu/seedpace#limites-conhecidos">O que ele ainda não faz</a>. Fontes <a href="fontes/OFL-bricolage-grotesque.txt">Bricolage Grotesque</a> e <a href="fontes/OFL-instrument-sans.txt">Instrument Sans</a>, sob a OFL.</p>
   </footer>
 
   <script src="dados.js"></script>
