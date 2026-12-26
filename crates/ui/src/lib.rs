@@ -8,7 +8,7 @@ mod dialogos;
 pub mod icons;
 mod lista;
 mod paths;
-pub mod tema;
+pub mod theme;
 
 use std::{collections::VecDeque, path::PathBuf};
 
@@ -27,7 +27,7 @@ use componentes::{Peso, aba, aviso, botao, campo, em_ordem};
 use detalhe::Painel;
 use dialogos::{Ajustes, Dialogo};
 use lista::{Linha, Ordem, Selecao};
-use tema::{ALTURA, Tokens};
+use theme::{CONTROL_HEIGHT, Tokens};
 
 /// Tudo que a tela mostra num quadro.
 pub struct Entrada<'a> {
@@ -190,19 +190,19 @@ impl Tela {
         };
         let vestida = (config.theme, config.reduce_motion);
         if self.vestida != Some(vestida) {
-            tema::aplicar(ui.ctx(), vestida.0, vestida.1);
+            theme::apply(ui.ctx(), vestida.0, vestida.1);
             self.vestida = Some(vestida);
             ui.ctx().request_discard("tema novo");
         }
         if !self.fontes_prontas {
             // As famílias só existem no próximo passo; texto com elas agora seria pânico.
-            tema::instalar_fontes(ui.ctx());
+            theme::install_fonts(ui.ctx());
             self.fontes_prontas = true;
             ui.ctx().request_discard("fontes novas");
             return Vec::new();
         }
 
-        let tokens = tema::tokens(config.theme);
+        let tokens = theme::tokens(config.theme);
         let mut pedidos = Vec::new();
         self.receber_soltos(ui);
         self.atualizar_vista(entrada.retrato);
@@ -218,15 +218,15 @@ impl Tela {
             self.teclado(ui, entrada.retrato, &mut pedidos);
         }
         let area = ui.max_rect();
-        ui.painter().rect_filled(area, 0.0, tokens.fundo);
+        ui.painter().rect_filled(area, 0.0, tokens.background);
         ui.spacing_mut().item_spacing = Vec2::ZERO;
 
         let faixa = |altura: f32, vertical: i8| {
             (
                 altura,
                 Frame::new()
-                    .fill(tokens.fundo)
-                    .inner_margin(tema::margem(12, vertical)),
+                    .fill(tokens.background)
+                    .inner_margin(theme::margin(12, vertical)),
             )
         };
         let (altura, moldura) = faixa(48.0, 10);
@@ -245,7 +245,7 @@ impl Tela {
         Panel::left("estados")
             .exact_size(if larga { 188.0 } else { 72.0 })
             .resizable(false)
-            .frame(Frame::new().fill(tokens.fundo).inner_margin(8))
+            .frame(Frame::new().fill(tokens.background).inner_margin(8))
             .show(ui, |ui| self.lateral(ui, tokens, !larga));
         // Sempre presente com a lista cheia, para ela não pular de tamanho a cada seleção.
         if !entrada.retrato.torrents.is_empty() && area.height() >= JANELA_BAIXA {
@@ -255,13 +255,13 @@ impl Tela {
                 .show_separator_line(false)
                 .frame(
                     Frame::new()
-                        .fill(tokens.fundo)
-                        .inner_margin(tema::margem(12, 8)),
+                        .fill(tokens.background)
+                        .inner_margin(theme::margin(12, 8)),
                 )
                 .show(ui, |ui| self.painel(ui, tokens, entrada, &mut pedidos));
         }
         egui::CentralPanel::default()
-            .frame(Frame::new().fill(tokens.superficie))
+            .frame(Frame::new().fill(tokens.surface))
             .show(ui, |ui| self.centro(ui, tokens, entrada, &mut pedidos));
 
         self.dialogos(ui, tokens, entrada, &mut pedidos);
@@ -351,12 +351,12 @@ impl Tela {
         }
         let colado = contexto.input(|i| {
             i.events.iter().find_map(|evento| match evento {
-                Event::Paste(texto) => Some(texto.clone()),
+                Event::Paste(text) => Some(text.clone()),
                 _ => None,
             })
         });
-        if let Some(texto) = colado {
-            self.colar(&texto);
+        if let Some(text) = colado {
+            self.colar(&text);
         }
         if comando(Key::A) {
             self.selecao.tudo(&self.vista.ids);
@@ -389,7 +389,7 @@ impl Tela {
         let Some(ultima) = self.vista.ids.len().checked_sub(1) else {
             return;
         };
-        let pagina = ((self.rolagem.altura / ALTURA) as usize)
+        let pagina = ((self.rolagem.altura / CONTROL_HEIGHT) as usize)
             .saturating_sub(1)
             .max(1);
         let atual = self
@@ -449,8 +449,8 @@ impl Tela {
         });
     }
 
-    fn colar(&mut self, texto: &str) {
-        let magnets: Vec<Source> = texto
+    fn colar(&mut self, text: &str) {
+        let magnets: Vec<Source> = text
             .lines()
             .map(str::trim)
             .filter(|linha| {
@@ -535,15 +535,16 @@ impl Tela {
             // Lista vazia já traz os dois botões no meio da tela.
             if !retrato.torrents.is_empty() {
                 self.botoes_de_entrada(ui, tokens, pedidos);
-                let (divisa, _) = ui.allocate_exact_size(Vec2::new(1.0, ALTURA), Sense::hover());
+                let (divisa, _) =
+                    ui.allocate_exact_size(Vec2::new(1.0, CONTROL_HEIGHT), Sense::hover());
                 ui.painter().vline(
                     divisa.center().x,
                     divisa.y_range().shrink(4.0),
-                    (1.0, tokens.borda),
+                    (1.0, tokens.border),
                 );
-                let discreto = |ui: &mut Ui, ativo, icone, texto| {
+                let discreto = |ui: &mut Ui, ativo, icon, text| {
                     ui.add_enabled_ui(ativo, |ui| {
-                        botao(ui, tokens, Peso::Discreto, icone, texto, false)
+                        botao(ui, tokens, Peso::Discreto, icon, text, false)
                     })
                     .inner
                     .clicked()
@@ -560,7 +561,7 @@ impl Tela {
                 }
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let largura = (ui.available_width() - ALTURA - 8.0).clamp(0.0, 260.0);
+                let largura = (ui.available_width() - CONTROL_HEIGHT - 8.0).clamp(0.0, 260.0);
                 em_ordem(ui, |ui| {
                     if !retrato.torrents.is_empty() {
                         let filtro = campo(
@@ -620,12 +621,12 @@ impl Tela {
             no.set_label("Estados");
         });
         ui.spacing_mut().item_spacing.y = 2.0;
-        for ((texto, state), quantos) in ABAS.into_iter().zip(self.vista.contas) {
-            let marca = state.map_or((icons::ALL, tokens.texto_2), |state| {
+        for ((text, state), quantos) in ABAS.into_iter().zip(self.vista.contas) {
+            let marca = state.map_or((icons::ALL, tokens.text_2), |state| {
                 lista::marca_do_estado(state, tokens)
             });
             let escolhida = self.state == state;
-            if aba(ui, tokens, marca, texto, quantos, escolhida, so_icone).clicked() {
+            if aba(ui, tokens, marca, text, quantos, escolhida, so_icone).clicked() {
                 self.state = state;
             }
         }
@@ -662,9 +663,9 @@ impl Tela {
             .scroll_bar_visibility(scroll_area::ScrollBarVisibility::AlwaysVisible);
         let altura = ui.available_height();
         if let Some(index) = self.rolagem.mostrar.take() {
-            let topo = index as f32 * ALTURA;
+            let topo = index as f32 * CONTROL_HEIGHT;
             let atual = self.rolagem.atual;
-            let novo = atual.clamp((topo + ALTURA - altura).max(0.0), topo);
+            let novo = atual.clamp((topo + CONTROL_HEIGHT - altura).max(0.0), topo);
             if novo != atual {
                 rolavel = rolavel.vertical_scroll_offset(novo);
             }
@@ -683,7 +684,7 @@ impl Tela {
                     no.set_row_count(total);
                     no.set_multiselectable();
                 });
-                rolavel.show_rows(ui, ALTURA, total, |ui, visiveis| {
+                rolavel.show_rows(ui, CONTROL_HEIGHT, total, |ui, visiveis| {
                     // O Tab entra pela linha do cursor ou, se ela não está à vista, pela primeira,
                     // que devolve o foco ao cursor: as teclas agem nele.
                     let primeira = visiveis.start;
@@ -740,17 +741,17 @@ impl Tela {
         meio(ui, 176.0, |ui| {
             canal_seco(ui, tokens);
             ui.add_space(24.0);
-            titulo(ui, tokens, "Nenhum torrent na lista");
+            heading(ui, tokens, "Nenhum torrent na lista");
             ui.add_space(6.0);
             ui.label(
                 RichText::new("Abra um arquivo .torrent ou cole um magnet para começar a baixar.")
-                    .color(tokens.texto_2),
+                    .color(tokens.text_2),
             );
             ui.add_space(20.0);
             // Centra os dois botões juntos: a largura deles só se conhece depois de desenhar.
             let id = ui.unique_id().with("botoes");
             let largura = ui.data(|dados| dados.get_temp::<f32>(id)).unwrap_or(272.0);
-            ui.allocate_ui(Vec2::new(largura, ALTURA), |ui| {
+            ui.allocate_ui(Vec2::new(largura, CONTROL_HEIGHT), |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
                     self.botoes_de_entrada(ui, tokens, pedidos);
@@ -768,7 +769,7 @@ impl Tela {
         let aba = ABAS
             .iter()
             .find(|(_, state)| *state == self.state)
-            .map_or("Todos", |(texto, _)| texto);
+            .map_or("Todos", |(text, _)| text);
         let filtro = self.filtro.trim().to_owned();
         let explicacao = match (filtro.is_empty(), self.state) {
             (true, _) => format!("Nenhum torrent está em “{aba}” agora."),
@@ -776,13 +777,13 @@ impl Tela {
             (false, Some(_)) => format!("Nenhum nome em “{aba}” contém “{filtro}”."),
         };
         meio(ui, 112.0, |ui| {
-            titulo(ui, tokens, "Nada por aqui");
+            heading(ui, tokens, "Nada por aqui");
             ui.add_space(6.0);
             let corte = componentes::texto_cortado(
                 ui,
                 &explicacao,
-                tema::corpo(),
-                tokens.texto_2,
+                theme::body(),
+                tokens.text_2,
                 ui.available_width() - 48.0,
             );
             ui.label(corte);
@@ -807,44 +808,44 @@ impl Tela {
         let config = &retrato.config;
         ui.horizontal_centered(|ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
-            let mut fluxo = |icone, cor, name: &str, valor: u64, limite: Option<u32>| {
+            let mut fluxo = |icon, cor, name: &str, valor: u64, limite: Option<u32>| {
                 let limite = limite.map_or_else(
                     || "sem limite".to_owned(),
                     |limite| format!("limite {}", format::rate(limite.into())),
                 );
                 // Largura fixa: o número muda a cada meio segundo e o resto não pode andar.
                 let (area, resposta) =
-                    ui.allocate_exact_size(Vec2::new(104.0, ALTURA), Sense::hover());
-                let texto = format::rate(valor);
+                    ui.allocate_exact_size(Vec2::new(104.0, CONTROL_HEIGHT), Sense::hover());
+                let text = format::rate(valor);
                 resposta.widget_info(|| {
-                    WidgetInfo::labeled(Role::Status, true, format!("{name}: {texto}, {limite}"))
+                    WidgetInfo::labeled(Role::Status, true, format!("{name}: {text}, {limite}"))
                 });
                 let centro = egui::pos2(area.left() + 8.0, area.center().y);
-                componentes::desenhar_icone(ui, centro, icone, cor);
+                componentes::desenhar_icone(ui, centro, icon, cor);
                 ui.painter().text(
                     egui::pos2(area.left() + 22.0, area.center().y),
                     egui::Align2::LEFT_CENTER,
-                    texto,
-                    tema::numero_forte(),
-                    tokens.texto,
+                    text,
+                    theme::strong_number(),
+                    tokens.text,
                 );
                 ui.label(
                     RichText::new(limite)
-                        .font(tema::legenda())
-                        .color(tokens.texto_2),
+                        .font(theme::caption())
+                        .color(tokens.text_2),
                 );
                 ui.add_space(18.0);
             };
             fluxo(
                 icons::DOWNLOADING,
-                tokens.turquesa_texto,
+                tokens.turquoise_text,
                 "Descida",
                 retrato.down_rate,
                 config.down_limit,
             );
             fluxo(
                 icons::SEEDING,
-                tokens.semeando,
+                tokens.seeding,
                 "Subida",
                 retrato.up_rate,
                 config.up_limit,
@@ -852,8 +853,8 @@ impl Tela {
             if config.network.port != 0 {
                 ui.label(
                     RichText::new(format!("Porta {}", config.network.port))
-                        .font(tema::legenda())
-                        .color(tokens.texto_2),
+                        .font(theme::caption())
+                        .color(tokens.text_2),
                 );
                 ui.add_space(18.0);
             }
@@ -869,8 +870,8 @@ impl Tela {
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             ui.label(
                                 RichText::new(format!("{escolhidos} selecionados"))
-                                    .font(tema::legenda())
-                                    .color(tokens.texto),
+                                    .font(theme::caption())
+                                    .color(tokens.text),
                             );
                         });
                     }
@@ -881,8 +882,8 @@ impl Tela {
                     }
                 }
                 [ultimo, ref outros @ ..] => {
-                    let texto = format!("{ultimo} (e mais {})", outros.len());
-                    if aviso(ui, tokens, &texto).clicked() {
+                    let text = format!("{ultimo} (e mais {})", outros.len());
+                    if aviso(ui, tokens, &text).clicked() {
                         self.abrir_avisos(entrada);
                     }
                 }
@@ -898,11 +899,11 @@ impl Tela {
     }
 }
 
-pub(crate) fn titulo(ui: &mut Ui, tokens: &Tokens, texto: &str) {
+pub(crate) fn heading(ui: &mut Ui, tokens: &Tokens, text: &str) {
     ui.label(
-        RichText::new(texto)
-            .font(tema::titulo())
-            .color(tokens.texto),
+        RichText::new(text)
+            .font(theme::heading())
+            .color(tokens.text),
     );
 }
 
@@ -914,21 +915,21 @@ fn mostrar_onde_soltar(ui: &Ui, tokens: &Tokens) {
     let camada = LayerId::new(Order::Foreground, egui::Id::unique("soltar"));
     let pintor = ui.ctx().layer_painter(camada);
     let area = ui.ctx().content_rect();
-    pintor.rect_filled(area, 0.0, tema::CORTINA);
+    pintor.rect_filled(area, 0.0, theme::BACKDROP);
     let galley = pintor.layout_no_wrap(
         "Solte o .torrent para adicionar".to_owned(),
-        tema::titulo(),
-        tokens.texto,
+        theme::heading(),
+        tokens.text,
     );
     let caixa = egui::Rect::from_center_size(area.center(), galley.size() + Vec2::new(48.0, 32.0));
     pintor.rect(
         caixa,
-        tema::RAIO,
-        tokens.superficie,
-        (2.0, tokens.turquesa_texto),
+        theme::RADIUS,
+        tokens.surface,
+        (2.0, tokens.turquoise_text),
         egui::StrokeKind::Inside,
     );
-    pintor.galley(caixa.min + Vec2::new(24.0, 16.0), galley, tokens.texto);
+    pintor.galley(caixa.min + Vec2::new(24.0, 16.0), galley, tokens.text);
 }
 
 /// Coluna centrada na área que sobra. `altura` é a do conteúdo.

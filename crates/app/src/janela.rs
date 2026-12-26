@@ -26,7 +26,7 @@ impl<'a> Janela<'a> {
         ponte.ligar(contexto);
         let mut tela = Tela::default();
         tela.casa = std::env::home_dir().and_then(|casa| seedpace_engine::real_path(&casa).ok());
-        tela.abrir(fontes.iter().map(|texto| fonte(texto)));
+        tela.abrir(fontes.iter().map(|text| fonte(text)));
         Self { tela, ponte, prova }
     }
 

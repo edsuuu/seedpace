@@ -16,7 +16,7 @@ use seedpace_core::{Id, State, Summary, format};
 use crate::{
     canal::{CELULAS, Canais, celulas},
     componentes, icons,
-    tema::{self, ALTURA, Tokens},
+    theme::{self, CONTROL_HEIGHT, Tokens},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -43,7 +43,7 @@ const COLUNAS: [Coluna; 8] = [
 ];
 
 impl Coluna {
-    fn titulo(self) -> &'static str {
+    fn title(self) -> &'static str {
         match self {
             Self::Nome => "Nome",
             Self::State => "Estado",
@@ -81,20 +81,20 @@ fn trilhos(area: Rect) -> [Rect; 8] {
         ..1250.0 => (16.0, 146.0, 3.0),
         _ => (24.0, 146.0, 4.0),
     };
-    let canal = CELULAS as f32 * pontos_por_celula + 2.0;
+    let bar = CELULAS as f32 * pontos_por_celula + 2.0;
     let fixas = [
         0.0,
         state,
-        canal + LARGURA_DO_NUMERO,
+        bar + LARGURA_DO_NUMERO,
         88.0,
         88.0,
         82.0,
         46.0,
         74.0,
     ];
-    let margem = 12.0;
-    let ocupado = fixas.iter().sum::<f32>() + espaco * 7.0 + margem * 2.0;
-    let mut x = area.left() + margem;
+    let margin = 12.0;
+    let ocupado = fixas.iter().sum::<f32>() + espaco * 7.0 + margin * 2.0;
+    let mut x = area.left() + margin;
     let mut trilhos = [area; 8];
     for (trilho, fixa) in trilhos.iter_mut().zip(fixas) {
         let largura = if fixa == 0.0 {
@@ -110,18 +110,21 @@ fn trilhos(area: Rect) -> [Rect; 8] {
 
 /// Desenha o cabeçalho e devolve a ordem depois do clique, se houve.
 pub fn cabecalho(ui: &mut Ui, tokens: &Tokens, ordem: Ordem, largura: f32) -> Option<Ordem> {
-    let (area, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), ALTURA), Sense::hover());
-    ui.painter().rect_filled(area, 0.0, tokens.superficie_2);
-    let area_das_linhas = Rect::from_min_size(area.min, Vec2::new(largura, ALTURA));
+    let (area, _) = ui.allocate_exact_size(
+        Vec2::new(ui.available_width(), CONTROL_HEIGHT),
+        Sense::hover(),
+    );
+    ui.painter().rect_filled(area, 0.0, tokens.surface_2);
+    let area_das_linhas = Rect::from_min_size(area.min, Vec2::new(largura, CONTROL_HEIGHT));
     let mut new = None;
     for (coluna, trilho) in COLUNAS.into_iter().zip(trilhos(area_das_linhas)) {
         let resposta = ui.interact(
             trilho.expand2(Vec2::new(6.0, 0.0)),
-            ui.scope_id().with(coluna.titulo()),
+            ui.scope_id().with(coluna.title()),
             Sense::click(),
         );
         let direcao = ordem.filter(|(atual, _)| *atual == coluna);
-        resposta.widget_info(|| WidgetInfo::labeled(Role::ColumnHeader, true, coluna.titulo()));
+        resposta.widget_info(|| WidgetInfo::labeled(Role::ColumnHeader, true, coluna.title()));
         ui.ctx().accesskit_node_builder(resposta.id, |no| {
             if let Some((_, decrescente)) = direcao {
                 no.set_sort_direction(if decrescente {
@@ -132,20 +135,20 @@ pub fn cabecalho(ui: &mut Ui, tokens: &Tokens, ordem: Ordem, largura: f32) -> Op
             }
         });
         let cor = if direcao.is_some() || resposta.hovered() {
-            tokens.texto
+            tokens.text
         } else {
-            tokens.texto_2
+            tokens.text_2
         };
-        let texto = ui
+        let text = ui
             .painter()
-            .layout_no_wrap(coluna.titulo().to_owned(), tema::legenda(), cor);
+            .layout_no_wrap(coluna.title().to_owned(), theme::caption(), cor);
         let (x, x_da_seta) = if coluna.e_numero() {
-            let x = trilho.right() - texto.size().x;
+            let x = trilho.right() - text.size().x;
             (x, x - 9.0)
         } else {
-            (trilho.left(), trilho.left() + texto.size().x + 10.0)
+            (trilho.left(), trilho.left() + text.size().x + 10.0)
         };
-        componentes::texto_centrado(ui, x, area, texto, cor);
+        componentes::texto_centrado(ui, x, area, text, cor);
         if let Some((_, decrescente)) = direcao {
             let seta = if decrescente {
                 icons::DESCENDING
@@ -157,8 +160,8 @@ pub fn cabecalho(ui: &mut Ui, tokens: &Tokens, ordem: Ordem, largura: f32) -> Op
                 centro,
                 egui::Align2::CENTER_CENTER,
                 seta,
-                tema::icone(10.0),
-                tokens.turquesa_texto,
+                theme::icon(10.0),
+                tokens.turquoise_text,
             );
         }
         componentes::foco(ui, tokens, &resposta);
@@ -177,7 +180,7 @@ pub fn cabecalho(ui: &mut Ui, tokens: &Tokens, ordem: Ordem, largura: f32) -> Op
         });
     }
     ui.painter()
-        .hline(area.x_range(), area.bottom() - 0.5, (1.0, tokens.borda));
+        .hline(area.x_range(), area.bottom() - 0.5, (1.0, tokens.border));
     new
 }
 
@@ -306,13 +309,13 @@ pub fn estado_mostrado(torrent: &Summary) -> String {
 
 pub fn marca_do_estado(state: State, tokens: &Tokens) -> (char, Color32) {
     match state {
-        State::FetchingMetadata => (icons::SEARCHING, tokens.texto_2),
-        State::Verifying => (icons::VERIFYING, tokens.verificando),
-        State::Downloading => (icons::DOWNLOADING, tokens.turquesa_texto),
-        State::Seeding => (icons::SEEDING, tokens.semeando),
-        State::Queued => (icons::QUEUED, tokens.texto_2),
-        State::Stopped => (icons::STOPPED, tokens.texto_2),
-        State::Completed => (icons::COMPLETED, tokens.turquesa_texto),
+        State::FetchingMetadata => (icons::SEARCHING, tokens.text_2),
+        State::Verifying => (icons::VERIFYING, tokens.verifying),
+        State::Downloading => (icons::DOWNLOADING, tokens.turquoise_text),
+        State::Seeding => (icons::SEEDING, tokens.seeding),
+        State::Queued => (icons::QUEUED, tokens.text_2),
+        State::Stopped => (icons::STOPPED, tokens.text_2),
+        State::Completed => (icons::COMPLETED, tokens.turquoise_text),
         State::Failed => (icons::ALERT, tokens.error),
     }
 }
@@ -362,7 +365,7 @@ pub fn linha(
     reduce_motion: bool,
 ) -> Response {
     let torrent = dados.torrent;
-    let (_, area) = ui.allocate_space(Vec2::new(ui.available_width(), ALTURA));
+    let (_, area) = ui.allocate_space(Vec2::new(ui.available_width(), CONTROL_HEIGHT));
     let sentido = if dados.focavel {
         Sense::click()
     } else {
@@ -381,31 +384,31 @@ pub fn linha(
     });
 
     if dados.selecionada {
-        ui.painter().rect_filled(area, 0.0, tokens.superficie_2);
-        let marca = Rect::from_min_size(area.min, Vec2::new(3.0, ALTURA));
-        ui.painter().rect_filled(marca, 0.0, tokens.turquesa);
+        ui.painter().rect_filled(area, 0.0, tokens.surface_2);
+        let marca = Rect::from_min_size(area.min, Vec2::new(3.0, CONTROL_HEIGHT));
+        ui.painter().rect_filled(marca, 0.0, tokens.turquoise);
     } else if resposta.hovered() {
-        let fundo = tokens.superficie.lerp_to_gamma(tokens.superficie_2, 0.6);
-        ui.painter().rect_filled(area, 0.0, fundo);
+        let background = tokens.surface.lerp_to_gamma(tokens.surface_2, 0.6);
+        ui.painter().rect_filled(area, 0.0, background);
     }
     let [name, state, pieces, down_rate, up_rate, eta, ratio, size] = trilhos(area);
 
-    let texto =
-        componentes::texto_cortado(ui, &torrent.name, tema::corpo(), tokens.texto, name.width());
-    let cortado = texto.job.text != torrent.name;
-    componentes::texto_centrado(ui, name.left(), name, texto, tokens.texto);
+    let text =
+        componentes::texto_cortado(ui, &torrent.name, theme::body(), tokens.text, name.width());
+    let cortado = text.job.text != torrent.name;
+    componentes::texto_centrado(ui, name.left(), name, text, tokens.text);
 
-    let (icone, cor) = if sem_pares(torrent) {
-        (icons::NO_PEERS, tokens.verificando)
+    let (icon, cor) = if sem_pares(torrent) {
+        (icons::NO_PEERS, tokens.verifying)
     } else {
         marca_do_estado(torrent.state, tokens)
     };
-    componentes::desenhar_icone(ui, pos2(state.left() + 8.0, state.center().y), icone, cor);
+    componentes::desenhar_icone(ui, pos2(state.left() + 8.0, state.center().y), icon, cor);
     let cor_do_texto = match torrent.state {
         State::Failed => tokens.error,
-        _ if sem_pares(torrent) => tokens.verificando,
-        State::Downloading | State::Seeding | State::Verifying => tokens.texto,
-        _ => tokens.texto_2,
+        _ if sem_pares(torrent) => tokens.verifying,
+        State::Downloading | State::Seeding | State::Verifying => tokens.text,
+        _ => tokens.text_2,
     };
     let mostrado = match estado_mostrado(torrent) {
         longo if !apertada(area) => longo,
@@ -413,49 +416,49 @@ pub fn linha(
         _ if torrent.state == State::FetchingMetadata => "metadados".to_owned(),
         short => short,
     };
-    let texto = ui
+    let text = ui
         .painter()
-        .layout_no_wrap(mostrado, tema::corpo(), cor_do_texto);
-    componentes::texto_centrado(ui, state.left() + 22.0, state, texto, cor_do_texto);
+        .layout_no_wrap(mostrado, theme::body(), cor_do_texto);
+    componentes::texto_centrado(ui, state.left() + 22.0, state, text, cor_do_texto);
 
-    let canal = Rect::from_min_max(
+    let bar = Rect::from_min_max(
         pos2(pieces.left(), pieces.center().y - 7.0),
         pos2(pieces.right() - LARGURA_DO_NUMERO, pieces.center().y + 7.0),
     );
     let agua = celulas(torrent);
-    canais.desenhar(ui.painter(), canal, torrent, &agua, tokens, reduce_motion);
+    canais.desenhar(ui.painter(), bar, torrent, &agua, tokens, reduce_motion);
 
     let conhecido = torrent.state != State::FetchingMetadata;
-    let numero = |trilho: Rect, texto: Option<String>| {
-        let cor = if texto.is_some() {
-            tokens.texto
+    let number = |trilho: Rect, text: Option<String>| {
+        let cor = if text.is_some() {
+            tokens.text
         } else {
-            tokens.texto_2
+            tokens.text_2
         };
         ui.painter().text(
             pos2(trilho.right(), trilho.center().y),
             egui::Align2::RIGHT_CENTER,
-            texto.unwrap_or_else(|| "–".to_owned()),
-            tema::numero(),
+            text.unwrap_or_else(|| "–".to_owned()),
+            theme::number(),
             cor,
         );
     };
     let rate = |valor: u64| (valor > 0).then(|| format::rate(valor));
-    numero(
+    number(
         pieces,
         conhecido.then(|| format::percent(torrent.downloaded, torrent.size)),
     );
-    numero(down_rate, rate(torrent.down_rate));
-    numero(up_rate, rate(torrent.up_rate));
-    numero(
+    number(down_rate, rate(torrent.down_rate));
+    number(up_rate, rate(torrent.up_rate));
+    number(
         eta,
         (torrent.state == State::Downloading).then(|| format::time_left(torrent.eta)),
     );
-    numero(
+    number(
         ratio,
         conhecido.then(|| format::ratio(torrent.uploaded, torrent.size)),
     );
-    numero(size, conhecido.then(|| format::bytes(torrent.size)));
+    number(size, conhecido.then(|| format::bytes(torrent.size)));
 
     componentes::foco(ui, tokens, &resposta);
     match (&torrent.error, cortado) {
@@ -471,9 +474,9 @@ mod tests {
 
     use super::*;
 
-    fn torrent(numero: u8, name: &str, state: State, size: u64) -> Summary {
+    fn torrent(number: u8, name: &str, state: State, size: u64) -> Summary {
         Summary {
-            id: Id([numero; 20]),
+            id: Id([number; 20]),
             name: name.into(),
             dir: PathBuf::new(),
             state,
@@ -486,7 +489,7 @@ mod tests {
             up_rate: 0,
             eta: None,
             peers: 0,
-            position: u32::from(10 - numero),
+            position: u32::from(10 - number),
             piece_bar: vec![],
             added_at: 0,
             completed_at: None,
@@ -515,7 +518,7 @@ mod tests {
 
     #[test]
     fn selecao_estende_da_ancora_e_solta_quem_o_filtro_escondeu() {
-        let ids: Vec<Id> = (0..5).map(|numero| Id([numero; 20])).collect();
+        let ids: Vec<Id> = (0..5).map(|number| Id([number; 20])).collect();
         let mut selecao = Selecao::default();
         selecao.so(ids[2]);
         selecao.estender(ids[4], &ids);
@@ -533,7 +536,7 @@ mod tests {
 
     #[test]
     fn quem_sai_leva_o_cursor_para_o_vizinho_sem_selecionar() {
-        let ids: Vec<Id> = (0..3).map(|numero| Id([numero; 20])).collect();
+        let ids: Vec<Id> = (0..3).map(|number| Id([number; 20])).collect();
         let mut selecao = Selecao::default();
         selecao.so(ids[1]);
         selecao.conferir(&ids, &[ids[0], ids[2]]);

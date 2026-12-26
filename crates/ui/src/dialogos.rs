@@ -13,7 +13,7 @@ use crate::{
     componentes::{self, Peso, botao, caixa, em_ordem, entrada, rolavel},
     icons,
     paths::{expand, shorten},
-    tema::{self, ALTURA, Tokens},
+    theme::{self, CONTROL_HEIGHT, Tokens},
 };
 
 #[derive(Debug)]
@@ -142,12 +142,12 @@ impl Ajustes {
 
     /// O que a pessoa digitou, já como configuração. Quem recusa valor fora da faixa é o motor.
     fn ler(&self, casa: Option<&Path>) -> Result<Config, String> {
-        let limite = |name: &str, texto: &str| -> Result<Option<u32>, String> {
-            let texto = texto.trim();
-            if texto.is_empty() || texto == "0" {
+        let limite = |name: &str, text: &str| -> Result<Option<u32>, String> {
+            let text = text.trim();
+            if text.is_empty() || text == "0" {
                 return Ok(None);
             }
-            let bytes = format::parse_bytes(texto).map_err(|error| format!("{name}: {error}"))?;
+            let bytes = format::parse_bytes(text).map_err(|error| format!("{name}: {error}"))?;
             u32::try_from(bytes)
                 .map(Some)
                 .map_err(|_| format!("{name}: passa de 4 GiB/s"))
@@ -217,12 +217,12 @@ impl Tela {
             casa: casa.as_deref(),
         };
         let moldura = Frame::new()
-            .fill(tokens.superficie)
-            .stroke((1.0, tokens.borda_controle))
-            .corner_radius(tema::RAIO)
+            .fill(tokens.surface)
+            .stroke((1.0, tokens.control_border))
+            .corner_radius(theme::RADIUS)
             .inner_margin(24);
         let janela = Modal::new(egui::Id::unique("dialogo"))
-            .backdrop_color(tema::CORTINA)
+            .backdrop_color(theme::BACKDROP)
             .frame(moldura)
             .show(ui.ctx(), |ui| {
                 ui.set_width(largura.min(ui.ctx().content_rect().width() - 64.0));
@@ -308,11 +308,11 @@ impl Tela {
         titulo_do_dialogo(ui, tokens, &pergunta);
         ui.add_space(12.0);
         if escolhidos.len() == 1 {
-            linha_cortada(ui, &primeiro.name, tema::enfase(), tokens.texto);
+            linha_cortada(ui, &primeiro.name, theme::emphasis(), tokens.text);
             ui.add_space(2.0);
             if !primeiro.dir.as_os_str().is_empty() {
                 let dir = shorten(casa, &primeiro.dir);
-                linha_cortada(ui, &dir, tema::numero(), tokens.texto_2);
+                linha_cortada(ui, &dir, theme::number(), tokens.text_2);
             }
             ui.add_space(8.0);
         }
@@ -326,7 +326,7 @@ impl Tela {
         } else {
             ". Os arquivos já baixados ficam na pasta."
         };
-        ui.label(RichText::new(format!("{sai} da lista{ficam_no_disco}")).color(tokens.texto_2));
+        ui.label(RichText::new(format!("{sai} da lista{ficam_no_disco}")).color(tokens.text_2));
         ui.add_space(12.0);
         let ids: Vec<Id> = escolhidos.iter().map(|torrent| torrent.id).collect();
         let marcou = caixa(ui, tokens, apagar, "Apagar também os arquivos").changed();
@@ -363,11 +363,11 @@ fn avisar_do_apagar(
     ja_existiam: Option<&JaExistiam>,
 ) {
     let Some(JaExistiam { saem, ficam }) = ja_existiam else {
-        ui.label(RichText::new("Conferindo os arquivos da pasta…").color(tokens.texto_2));
+        ui.label(RichText::new("Conferindo os arquivos da pasta…").color(tokens.text_2));
         return;
     };
     let aviso = "Os arquivos deste torrent serão apagados do disco. Não dá para desfazer.";
-    ui.label(RichText::new(aviso).color(tokens.verificando));
+    ui.label(RichText::new(aviso).color(tokens.verifying));
     let frases = [
         "arquivo que já estava na pasta também será apagado",
         "arquivos que já estavam na pasta também serão apagados",
@@ -377,7 +377,7 @@ fn avisar_do_apagar(
         "arquivo que já estava na pasta não foi escolhido e fica",
         "arquivos que já estavam na pasta não foram escolhidos e ficam",
     ];
-    listar(ui, tokens, casa, ficam, frases, tokens.texto_2);
+    listar(ui, tokens, casa, ficam, frases, tokens.text_2);
 }
 
 /// A contagem com a frase e os caminhos. Nada se a lista for vazia.
@@ -402,7 +402,7 @@ fn listar(
             for arquivo in &files[visiveis] {
                 ui.allocate_ui(Vec2::new(ui.available_width(), 18.0), |ui| {
                     ui.set_height(18.0);
-                    linha_cortada(ui, &shorten(casa, arquivo), tema::numero(), tokens.texto);
+                    linha_cortada(ui, &shorten(casa, arquivo), theme::number(), tokens.text);
                 });
             }
         })
@@ -438,17 +438,17 @@ fn desenhar_adicionar(
         }
     }
 
-    let titulo = match &dialogo.previa {
+    let title = match &dialogo.previa {
         Some(Err(_)) => "Não deu para abrir",
         _ => "Adicionar torrent",
     };
-    titulo_do_dialogo(ui, tokens, titulo);
+    titulo_do_dialogo(ui, tokens, title);
     if total > 1 {
         ui.add_space(4.0);
         ui.label(
             RichText::new(format!("{atual} de {total}"))
-                .font(tema::legenda())
-                .color(tokens.texto_2),
+                .font(theme::caption())
+                .color(tokens.text_2),
         );
     }
     ui.add_space(12.0);
@@ -458,8 +458,8 @@ fn desenhar_adicionar(
             linha_cortada(
                 ui,
                 &nome_da_fonte(&dialogo.fonte),
-                tema::enfase(),
-                tokens.texto,
+                theme::emphasis(),
+                tokens.text,
             );
             ui.add_space(8.0);
             texto_de_erro(ui, tokens, &error.to_string());
@@ -523,27 +523,27 @@ fn esperar_previa(
     linha_cortada(
         ui,
         &nome_da_fonte(&dialogo.fonte),
-        tema::enfase(),
-        tokens.texto,
+        theme::emphasis(),
+        tokens.text,
     );
     ui.add_space(12.0);
     ui.horizontal(|ui| {
         // Girar é o sinal de que ainda há trabalho na rede; ler um arquivo é na hora.
         if magnet && !entrada.retrato.config.reduce_motion {
-            ui.add(Spinner::new().size(16.0).color(tokens.turquesa_texto));
+            ui.add(Spinner::new().size(16.0).color(tokens.turquoise_text));
         }
         let espera = if magnet {
             "Buscando a lista de arquivos com os pares. Pode demorar."
         } else {
             "Lendo o torrent…"
         };
-        ui.label(RichText::new(espera).color(tokens.texto_2));
+        ui.label(RichText::new(espera).color(tokens.text_2));
     });
     ui.add_space(24.0);
     let (mut cancelar, mut deixar) = (false, false);
     botoes_do_dialogo(ui, |ui| {
-        let texto = if magnet { "Cancelar busca" } else { "Cancelar" };
-        let nao = botao(ui, tokens, Peso::Comum, icons::CLEAR, texto, false);
+        let text = if magnet { "Cancelar busca" } else { "Cancelar" };
+        let nao = botao(ui, tokens, Peso::Comum, icons::CLEAR, text, false);
         cancelar = nao.clicked();
         if magnet {
             let buscando = botao(
@@ -580,7 +580,7 @@ fn formulario(
     } = *contexto;
     let stopped = dialogo.esperando.is_some();
     let largura = ui.available_width();
-    linha_cortada(ui, &lida.previa.name, tema::enfase(), tokens.texto);
+    linha_cortada(ui, &lida.previa.name, theme::emphasis(), tokens.text);
     ui.add_space(2.0);
     let quantos = lida.previa.files.len();
     ui.label(
@@ -589,22 +589,22 @@ fn formulario(
             format::bytes(lida.previa.total),
             if quantos == 1 { "arquivo" } else { "arquivos" }
         ))
-        .font(tema::legenda())
-        .color(tokens.texto_2),
+        .font(theme::caption())
+        .color(tokens.text_2),
     );
     if ja_na_lista(dados.retrato, lida.previa.id) {
         ui.add_space(2.0);
         ui.label(
             RichText::new("Este torrent já está na lista: adicionar de novo não o duplica.")
-                .font(tema::legenda())
-                .color(tokens.verificando),
+                .font(theme::caption())
+                .color(tokens.verifying),
         );
     }
     ui.add_space(12.0);
 
     ui.add_enabled_ui(!stopped, |ui| {
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Salvar em").color(tokens.texto));
+            ui.label(RichText::new("Salvar em").color(tokens.text));
             let campo = (ui.available_width() - 112.0).max(80.0);
             entrada(
                 ui,
@@ -640,7 +640,7 @@ fn formulario(
     } else {
         format!("Vai para {}", shorten(casa, &destination))
     };
-    linha_cortada(ui, &vai_para, tema::numero(), tokens.texto_2);
+    linha_cortada(ui, &vai_para, theme::number(), tokens.text_2);
     ui.add_space(12.0);
 
     let recusa = dialogo
@@ -660,8 +660,8 @@ fn formulario(
     let altura = (ui.ctx().content_rect().height() - ocupado).clamp(2.0 * LINHA, 9.0 * LINHA);
     ui.add_enabled_ui(!stopped, |ui| {
         let mudou = Frame::new()
-            .stroke((1.0, tokens.borda))
-            .corner_radius(tema::RAIO)
+            .stroke((1.0, tokens.border))
+            .corner_radius(theme::RADIUS)
             .inner_margin(4)
             .show(ui, |ui| {
                 ui.set_width(largura - 10.0);
@@ -698,10 +698,10 @@ fn formulario(
         format::bytes(lida.previa.total)
     );
     let nenhum = escolhidos().count() == 0;
-    ui.label(RichText::new(soma).font(tema::legenda()).color(if nenhum {
+    ui.label(RichText::new(soma).font(theme::caption()).color(if nenhum {
         tokens.error
     } else {
-        tokens.texto
+        tokens.text
     }));
     ui.add_space(10.0);
     ui.add_enabled_ui(!stopped, |ui| {
@@ -728,7 +728,7 @@ fn formulario(
         !stopped && !nenhum && !dialogo.dir.trim().is_empty() && !sem_saida && !falta_confirmar;
     let (mut adicionar, mut cancelar) = (false, false);
     botoes_do_dialogo(ui, |ui| {
-        let texto = if stopped {
+        let text = if stopped {
             "Adicionando…"
         } else {
             "Adicionar"
@@ -740,7 +740,7 @@ fn formulario(
             .inner;
         let sim = ui
             .add_enabled_ui(pronto, |ui| {
-                botao(ui, tokens, Peso::Principal, icons::ADD, texto, false)
+                botao(ui, tokens, Peso::Principal, icons::ADD, text, false)
             })
             .inner;
         // Adicionar não sobrescreve nada sem confirmação: pode ser o que o Enter faz.
@@ -819,8 +819,8 @@ fn mostrar_recusa(
         }
     };
     Frame::new()
-        .stroke((1.0, tokens.verificando))
-        .corner_radius(tema::RAIO)
+        .stroke((1.0, tokens.verifying))
+        .corner_radius(theme::RADIUS)
         .inner_margin(10)
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -830,7 +830,7 @@ fn mostrar_recusa(
             } else {
                 format!("Já existem {quantos} arquivos com esses nomes no destino:")
             };
-            ui.label(RichText::new(explicacao).color(tokens.verificando));
+            ui.label(RichText::new(explicacao).color(tokens.verifying));
             ui.add_space(4.0);
             // O motor devolve o caminho sem links; o mostrado pode ter vindo digitado com eles.
             let name = "Arquivos que já existem no destino";
@@ -838,7 +838,7 @@ fn mostrar_recusa(
                 area.show_rows(ui, 16.0, quantos, |ui, visiveis| {
                     for arquivo in &existing[visiveis] {
                         let relative = arquivo.strip_prefix(destination).unwrap_or(arquivo);
-                        linha_cortada(ui, &shorten(casa, relative), tema::numero(), tokens.texto);
+                        linha_cortada(ui, &shorten(casa, relative), theme::number(), tokens.text);
                     }
                 })
             });
@@ -852,8 +852,8 @@ fn mostrar_recusa(
             ui.add_space(4.0);
             ui.label(
                 RichText::new("Cada pedaço é conferido; o que não bater é baixado por cima.")
-                    .font(tema::legenda())
-                    .color(tokens.texto_2),
+                    .font(theme::caption())
+                    .color(tokens.text_2),
             );
         });
 }
@@ -881,14 +881,15 @@ fn desenhar_ajustes(
     }
     titulo_do_dialogo(ui, tokens, "Ajustes");
     ui.add_space(16.0);
-    let rotulo = |ui: &mut Ui, texto: &str| {
-        let (area, _) = ui.allocate_exact_size(Vec2::new(192.0, ALTURA), egui::Sense::hover());
+    let rotulo = |ui: &mut Ui, text: &str| {
+        let (area, _) =
+            ui.allocate_exact_size(Vec2::new(192.0, CONTROL_HEIGHT), egui::Sense::hover());
         let galley = ui
             .painter()
-            .layout_no_wrap(texto.to_owned(), tema::corpo(), tokens.texto);
-        componentes::texto_centrado(ui, area.left(), area, galley, tokens.texto);
+            .layout_no_wrap(text.to_owned(), theme::body(), tokens.text);
+        componentes::texto_centrado(ui, area.left(), area, galley, tokens.text);
     };
-    ui.spacing_mut().interact_size.y = ALTURA;
+    ui.spacing_mut().interact_size.y = CONTROL_HEIGHT;
     ui.horizontal(|ui| {
         rotulo(ui, "Pasta padrão");
         let largura = (ui.available_width() - 112.0).max(80.0);
@@ -906,7 +907,7 @@ fn desenhar_ajustes(
             pedidos.push(Pedido::EscolherPasta);
         }
     });
-    for (name, dica, texto) in [
+    for (name, dica, text) in [
         ("Downloads ao mesmo tempo", "3", &mut ajustes.maximo),
         (
             "Limite de descida por segundo",
@@ -928,7 +929,7 @@ fn desenhar_ajustes(
         ui.add_space(6.0);
         ui.horizontal(|ui| {
             rotulo(ui, name);
-            entrada(ui, tokens, name, dica, texto, 168.0);
+            entrada(ui, tokens, name, dica, text, 168.0);
         });
     }
     ui.add_space(6.0);
@@ -946,8 +947,8 @@ fn desenhar_ajustes(
         ui.add_space(192.0 + 8.0);
         ui.label(
             RichText::new("Porta e descoberta valem ao reabrir o Correnteza.")
-                .font(tema::legenda())
-                .color(tokens.texto_2),
+                .font(theme::caption())
+                .color(tokens.text_2),
         );
     });
     ui.add_space(10.0);
@@ -991,13 +992,13 @@ fn lista_de_avisos(ui: &mut Ui, contexto: &Contexto, pedidos: &mut Vec<Pedido>) 
     titulo_do_dialogo(ui, tokens, "Avisos");
     ui.add_space(12.0);
     if entrada.avisos.is_empty() {
-        ui.label(RichText::new("Nenhum aviso.").color(tokens.texto_2));
+        ui.label(RichText::new("Nenhum aviso.").color(tokens.text_2));
     }
     let altura = (ui.ctx().content_rect().height() - 220.0).max(80.0);
     rolavel(ui, tokens, "Lista de avisos", (altura, 18.0), |ui, area| {
         area.show(ui, |ui| {
             for aviso in entrada.avisos.iter().rev() {
-                ui.add(egui::Label::new(RichText::new(aviso).color(tokens.texto)).wrap());
+                ui.add(egui::Label::new(RichText::new(aviso).color(tokens.text)).wrap());
                 ui.add_space(10.0);
             }
         })
@@ -1022,26 +1023,26 @@ fn lista_de_avisos(ui: &mut Ui, contexto: &Contexto, pedidos: &mut Vec<Pedido>) 
     limpar || fechar
 }
 
-fn texto_de_erro(ui: &mut Ui, tokens: &Tokens, texto: &str) {
+fn texto_de_erro(ui: &mut Ui, tokens: &Tokens, text: &str) {
     rolavel(ui, tokens, "Mensagem de erro", (96.0, 18.0), |ui, area| {
         area.show(ui, |ui| {
-            ui.add(egui::Label::new(RichText::new(texto).color(tokens.error)).wrap());
+            ui.add(egui::Label::new(RichText::new(text).color(tokens.error)).wrap());
         })
     });
 }
 
 /// Uma linha, cortada no meio se não couber, inteira na dica.
-fn linha_cortada(ui: &mut Ui, texto: &str, fonte: egui::FontId, cor: egui::Color32) {
+fn linha_cortada(ui: &mut Ui, text: &str, fonte: egui::FontId, cor: egui::Color32) {
     let largura = ui.available_width();
-    let corte = componentes::texto_cortado(ui, texto, fonte, cor, largura);
-    let cortado = corte.job.text != texto;
+    let corte = componentes::texto_cortado(ui, text, fonte, cor, largura);
+    let cortado = corte.job.text != text;
     let resposta = ui.label(corte);
     if cortado {
-        resposta.on_hover_text(texto);
+        resposta.on_hover_text(text);
     }
 }
 
-fn titulo_do_dialogo(ui: &mut Ui, tokens: &Tokens, texto: &str) {
+fn titulo_do_dialogo(ui: &mut Ui, tokens: &Tokens, text: &str) {
     // O papel de diálogo é do egui, no nó de fora; faltam o nome e o aviso de que o resto espera.
     let janela = ui
         .stack()
@@ -1050,11 +1051,11 @@ fn titulo_do_dialogo(ui: &mut Ui, tokens: &Tokens, texto: &str) {
         .map(|camada| camada.unique_id);
     if let Some(janela) = janela {
         ui.ctx().accesskit_node_builder(janela, |no| {
-            no.set_label(texto);
+            no.set_label(text);
             no.set_modal();
         });
     }
-    crate::titulo(ui, tokens, texto);
+    crate::heading(ui, tokens, text);
 }
 
 /// Os botões do fim do diálogo, encostados à direita.
@@ -1067,7 +1068,7 @@ fn botoes_do_dialogo<R>(ui: &mut Ui, botoes: impl FnOnce(&mut Ui) -> R) -> R {
 fn rodape_do_dialogo(
     ui: &mut Ui,
     tokens: &Tokens,
-    icone: char,
+    icon: char,
     confirmar: &str,
     pronto: bool,
 ) -> (bool, bool) {
@@ -1075,7 +1076,7 @@ fn rodape_do_dialogo(
         let nao = botao(ui, tokens, Peso::Comum, icons::CLEAR, "Cancelar", false);
         let sim = ui
             .add_enabled_ui(pronto, |ui| {
-                botao(ui, tokens, Peso::Principal, icone, confirmar, false)
+                botao(ui, tokens, Peso::Principal, icon, confirmar, false)
             })
             .inner;
         focar_ao_abrir(ui, &nao);

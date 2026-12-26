@@ -5,7 +5,7 @@ use std::{borrow::Cow, collections::HashMap};
 use egui::{Color32, Painter, Rect, Stroke, StrokeKind, pos2};
 use seedpace_core::{Id, State, Summary};
 
-use crate::tema::Tokens;
+use crate::theme::Tokens;
 
 pub const CELULAS: usize = 48;
 const SEGUNDOS_DA_CHEGADA: f64 = 0.25;
@@ -23,11 +23,11 @@ pub fn celulas(torrent: &Summary) -> Cow<'_, [u8]> {
 
 pub fn cor_da_agua(state: State, tokens: &Tokens) -> Color32 {
     match state {
-        State::Downloading | State::Completed => tokens.turquesa,
-        State::Seeding => tokens.semeando,
-        State::Verifying => tokens.verificando,
+        State::Downloading | State::Completed => tokens.turquoise,
+        State::Seeding => tokens.seeding,
+        State::Verifying => tokens.verifying,
         State::Failed => tokens.error,
-        State::Stopped | State::Queued | State::FetchingMetadata => tokens.texto_2,
+        State::Stopped | State::Queued | State::FetchingMetadata => tokens.text_2,
     }
 }
 
@@ -100,12 +100,12 @@ impl Canais {
 
 /// Canal sem torrent: as células aparecem uma a uma, à espera.
 pub fn desenhar_seco(pintor: &Painter, area: Rect, tokens: &Tokens) {
-    let traco = Stroke::new(1.0, tokens.borda_controle);
-    pintor.rect(area, 2, tokens.canal, traco, StrokeKind::Inside);
+    let traco = Stroke::new(1.0, tokens.control_border);
+    pintor.rect(area, 2, tokens.track, traco, StrokeKind::Inside);
     let leito = area.shrink(1.0);
     for index in 1..CELULAS {
         let x = leito.left() + leito.width() * index as f32 / CELULAS as f32;
-        pintor.vline(x, leito.y_range(), (1.0, tokens.superficie));
+        pintor.vline(x, leito.y_range(), (1.0, tokens.surface));
     }
 }
 
@@ -120,8 +120,8 @@ fn pintar(
     pintor.rect(
         area,
         2,
-        tokens.canal,
-        Stroke::new(1.0, tokens.borda_controle),
+        tokens.track,
+        Stroke::new(1.0, tokens.control_border),
         StrokeKind::Inside,
     );
     let leito = area.shrink(1.0);
@@ -153,7 +153,7 @@ fn pintar(
                 pos2(x(inicio), leito.bottom() - altura),
                 pos2(x(fim), leito.bottom()),
             );
-            pintor.rect_filled(coluna, 0.0, cor.lerp_to_gamma(tokens.texto, brilho * 0.6));
+            pintor.rect_filled(coluna, 0.0, cor.lerp_to_gamma(tokens.text, brilho * 0.6));
         }
         inicio = fim;
     }

@@ -1,7 +1,7 @@
 //! A janela se confere, se opera e se fotografa sozinha, sem gravar a tela da pessoa.
 //!
 //! O roteiro são passos separados por `;` ou quebra de linha: `espera 1.5`, `quadros 60`,
-//! `tecla cmd+Comma`, `texto orquestra`, `colar magnet:?...`, `tema claro`, `tamanho 1280x800`,
+//! `tecla cmd+Comma`, `text orquestra`, `colar magnet:?...`, `theme claro`, `tamanho 1280x800`,
 //! `foto janela.png` e `sair`. O fim do roteiro fecha a janela.
 
 use std::{
@@ -40,9 +40,8 @@ pub enum Passo {
 
 /// # Errors
 /// O passo que não foi entendido.
-pub fn ler_roteiro(texto: &str) -> Result<VecDeque<Passo>, String> {
-    texto
-        .split([';', '\n'])
+pub fn ler_roteiro(text: &str) -> Result<VecDeque<Passo>, String> {
+    text.split([';', '\n'])
         .map(str::trim)
         .filter(|linha| !linha.is_empty() && !linha.starts_with('#'))
         .map(ler_passo)
@@ -207,8 +206,8 @@ impl Prova {
                     Event::ModifiersChanged(Modifiers::NONE),
                 ]);
             }
-            Passo::Texto(texto) => self.entrada.push(Event::Text(texto)),
-            Passo::Colar(texto) => self.entrada.push(Event::Paste(texto)),
+            Passo::Texto(text) => self.entrada.push(Event::Text(text)),
+            Passo::Colar(text) => self.entrada.push(Event::Paste(text)),
             Passo::Theme(theme) => self.theme = Some(theme),
             Passo::Tamanho(size) => self.redimensionar(contexto, size),
             Passo::Foto(arquivo) => self.fotografar(contexto, arquivo),

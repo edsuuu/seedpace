@@ -194,11 +194,11 @@ impl Ponte {
                 .filter(|id| !self.retrato().torrents.iter().any(|t| t.id == *id)),
             _ => None,
         };
-        let (motor, correio, numero) = (self.motor.clone(), self.correio.clone(), self.buscas);
+        let (motor, correio, number) = (self.motor.clone(), self.correio.clone(), self.buscas);
         let pedida = fonte.clone();
         let tarefa = self.runtime.spawn(async move {
             let previa = motor.preview(pedida).await;
-            correio.mandar(Evento::Preview(numero, previa));
+            correio.mandar(Evento::Preview(number, previa));
         });
         self.busca = Some(Busca {
             fonte,
@@ -365,14 +365,14 @@ async fn acompanhar(motor: Arc<Engine>, mut alvo: watch::Receiver<Option<Id>>, c
 }
 
 /// Argumento ou texto colado: magnet ou caminho de `.torrent`.
-pub fn fonte(texto: &str) -> Source {
-    let magnet = texto
+pub fn fonte(text: &str) -> Source {
+    let magnet = text
         .get(..7)
         .is_some_and(|inicio| inicio.eq_ignore_ascii_case("magnet:"));
     if magnet {
-        return Source::Magnet(texto.to_owned());
+        return Source::Magnet(text.to_owned());
     }
-    Source::File(Path::new(texto).to_owned())
+    Source::File(Path::new(text).to_owned())
 }
 
 #[cfg(test)]

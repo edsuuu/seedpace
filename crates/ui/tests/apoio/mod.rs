@@ -28,9 +28,9 @@ pub struct Caso {
 
 pub type Janela = Harness<'static, Caso>;
 
-pub fn torrent(numero: u16, name: &str, state: State) -> Summary {
+pub fn torrent(number: u16, name: &str, state: State) -> Summary {
     let mut id = [0; 20];
-    id[..2].copy_from_slice(&numero.to_be_bytes());
+    id[..2].copy_from_slice(&number.to_be_bytes());
     Summary {
         id: Id(id),
         name: name.into(),
@@ -45,7 +45,7 @@ pub fn torrent(numero: u16, name: &str, state: State) -> Summary {
         up_rate: 0,
         eta: None,
         peers: 3,
-        position: numero.into(),
+        position: number.into(),
         piece_bar: vec![],
         added_at: 0,
         completed_at: None,
@@ -77,13 +77,13 @@ fn mapa(semente: u16, progress: f64) -> Vec<u8> {
 }
 
 fn vivo(
-    numero: u16,
+    number: u16,
     name: &str,
     state: State,
     (size, progress, ratio): (u64, f64, f64),
     (down_rate, up_rate, eta): (u64, u64, u64),
 ) -> Summary {
-    let mut resumo = torrent(numero, name, state);
+    let mut resumo = torrent(number, name, state);
     resumo.size = size;
     resumo.downloaded = (size as f64 * progress) as u64;
     resumo.uploaded = (size as f64 * ratio) as u64;
@@ -94,7 +94,7 @@ fn vivo(
         // Conferir anda do começo para o fim.
         State::Verifying => vec![],
         _ if progress >= 1.0 => vec![255; CELULAS],
-        _ => mapa(numero, progress),
+        _ => mapa(number, progress),
     };
     resumo
 }
@@ -222,12 +222,12 @@ pub fn sessao() -> Vec<Summary> {
 pub fn muitos(quantos: u16) -> Vec<Summary> {
     let modelos = sessao();
     (0..quantos)
-        .map(|numero| {
-            let modelo = &modelos[usize::from(numero) % modelos.len()];
+        .map(|number| {
+            let modelo = &modelos[usize::from(number) % modelos.len()];
             Summary {
-                id: torrent(numero, "", modelo.state).id,
-                name: format!("{}-{numero:05}", modelo.name),
-                position: numero.into(),
+                id: torrent(number, "", modelo.state).id,
+                name: format!("{}-{number:05}", modelo.name),
+                position: number.into(),
                 ..modelo.clone()
             }
         })

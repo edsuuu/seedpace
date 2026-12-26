@@ -44,8 +44,8 @@ fn rotulo_do_dialogo(janela: &Janela) -> Option<String> {
         .and_then(|dialogo| dialogo.accesskit_node().label())
 }
 
-fn tem(janela: &Janela, texto: &str) -> bool {
-    janela.query_all_by_label_contains(texto).next().is_some()
+fn tem(janela: &Janela, text: &str) -> bool {
+    janela.query_all_by_label_contains(text).next().is_some()
 }
 
 #[test]
@@ -343,7 +343,7 @@ fn remover_apagando_avisa_o_que_ja_estava_na_pasta_e_tambem_sai() {
         janela.run();
         janela.state_mut().ja_existiam = Some(JaExistiam {
             saem: (1..=quantos)
-                .map(|numero| PathBuf::from(format!("Downloads/album/meu-{numero}.txt")))
+                .map(|number| PathBuf::from(format!("Downloads/album/meu-{number}.txt")))
                 .collect(),
             ficam: vec![],
         });
@@ -362,11 +362,11 @@ fn ajustes_gravam_o_que_foi_digitado_e_mostram_a_recusa() {
     janela.key_press_modifiers(Modifiers::COMMAND, Key::Comma);
     janela.run();
     assert_eq!(janela.unnamed_widgets(), Vec::<String>::new());
-    let mut digitar = |campo: &str, texto: &str| {
+    let mut digitar = |campo: &str, text: &str| {
         janela.get_by_label(campo).focus();
         janela.run();
         janela.key_press_modifiers(Modifiers::COMMAND, Key::A);
-        janela.event(Event::Text(texto.into()));
+        janela.event(Event::Text(text.into()));
         janela.run();
     };
     digitar("Limite de descida por segundo", "2M");
@@ -548,9 +548,9 @@ fn canal_grande_conta_os_pedacos_e_os_arquivos_mudam_pelo_teclado() {
     janela.state_mut().detalhe = Some((id, detalhe(&torrent)));
     janela.key_press(Key::ArrowDown);
     janela.run();
-    let canal = janela.get_by_role(Role::ProgressIndicator);
+    let bar = janela.get_by_role(Role::ProgressIndicator);
     assert_eq!(
-        canal.accesskit_node().label().as_deref(),
+        bar.accesskit_node().label().as_deref(),
         Some("67 de 160 pedaços")
     );
     pedidos(&mut janela);
@@ -605,7 +605,7 @@ fn a_pasta_da_pessoa_aparece_e_e_aceita_como_til() {
 /// Nove arquivos em `dir`, com nomes que dizem o número.
 fn nove(dir: &str) -> Vec<PathBuf> {
     (1..=9)
-        .map(|numero| Path::new(dir).join(format!("meu-{numero}.txt")))
+        .map(|number| Path::new(dir).join(format!("meu-{number}.txt")))
         .collect()
 }
 
@@ -636,8 +636,8 @@ fn andar_pelos_nove(janela: &mut Janela) {
         assert!(tem(janela, a_vista), "{tecla:?} não mostrou {a_vista}");
         assert!(!tem(janela, escondido), "{tecla:?} deixou {escondido}");
     }
-    for numero in 1..=9 {
-        let name = format!("meu-{numero}.txt");
+    for number in 1..=9 {
+        let name = format!("meu-{number}.txt");
         let mut setas = 0;
         while !tem(janela, &name) {
             setas += 1;

@@ -266,8 +266,8 @@ fn remover_apagando() {
         janela.get_by_label("Apagar também os arquivos").click();
         let nove = |name: &str| {
             (1..=9)
-                .map(|numero| {
-                    PathBuf::from(format!("Downloads/fotos-da-serra/{name}-{numero}.txt"))
+                .map(|number| {
+                    PathBuf::from(format!("Downloads/fotos-da-serra/{name}-{number}.txt"))
                 })
                 .collect()
         };

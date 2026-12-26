@@ -16,14 +16,14 @@ use crate::{
     icons,
     lista::{estado_mostrado, marca_do_estado, sem_pares},
     paths::shorten,
-    tema::{self, ALTURA, Tokens},
+    theme::{self, CONTROL_HEIGHT, Tokens},
 };
 
 /// O que o painel guarda entre quadros.
 #[derive(Debug, Default)]
 pub(crate) struct Painel {
     arvore: Option<(Id, usize, Arvore)>,
-    canal: Canais,
+    bar: Canais,
     /// Torrent cujo magnet acabou de ser copiado.
     copiado: Option<Id>,
 }
@@ -38,8 +38,8 @@ impl Tela {
     ) {
         let topo = ui.max_rect();
         ui.painter()
-            .hline(topo.x_range(), topo.top() - 8.0, (1.0, tokens.borda));
-        self.detalhe.canal.novo_quadro();
+            .hline(topo.x_range(), topo.top() - 8.0, (1.0, tokens.border));
+        self.detalhe.bar.novo_quadro();
         let escolhidos = self.selecao.ids.len();
         let torrent = self
             .selecionados(entrada.retrato)
@@ -54,7 +54,7 @@ impl Tela {
                 ),
             };
             ui.centered_and_justified(|ui| {
-                ui.label(RichText::new(explicacao).color(tokens.texto_2));
+                ui.label(RichText::new(explicacao).color(tokens.text_2));
             });
             return;
         };
@@ -93,7 +93,7 @@ impl Tela {
         pedidos: &mut Vec<Pedido>,
     ) {
         ui.allocate_ui_with_layout(
-            Vec2::new(ui.available_width(), ALTURA),
+            Vec2::new(ui.available_width(), CONTROL_HEIGHT),
             Layout::right_to_left(Align::Center),
             |ui| {
                 componentes::em_ordem(ui, |ui| {
@@ -104,8 +104,8 @@ impl Tela {
                     let name = componentes::texto_cortado(
                         ui,
                         &torrent.name,
-                        tema::titulo(),
-                        tokens.texto,
+                        theme::heading(),
+                        tokens.text,
                         largura,
                     );
                     ui.label(name).on_hover_text(&torrent.name);
@@ -154,12 +154,12 @@ impl Tela {
         }
         if matches!(torrent.state, State::Queued | State::Downloading) {
             let ordem = torrent.position;
-            for (icone, texto, para) in [
+            for (icon, text, para) in [
                 (icons::MOVE_TO_TOP, "Para o topo da fila", 0),
                 (icons::MOVE_UP, "Subir na fila", ordem.saturating_sub(1)),
                 (icons::MOVE_DOWN, "Descer na fila", ordem.saturating_add(1)),
             ] {
-                if botao(ui, tokens, Peso::Discreto, icone, texto, true).clicked() {
+                if botao(ui, tokens, Peso::Discreto, icon, text, true).clicked() {
                     pedidos.push(Pedido::MoverNaFila(id, para));
                 }
             }
@@ -215,7 +215,7 @@ impl Tela {
         let (area, resposta) =
             ui.allocate_exact_size(Vec2::new(ui.available_width(), 24.0), Sense::hover());
         let mapa = detalhe.filter(|detalhe| !detalhe.pieces.is_empty());
-        let (agua, texto) = match mapa {
+        let (agua, text) = match mapa {
             Some(detalhe) => {
                 let chegaram = pedacos_no_disco(detalhe);
                 let total = detalhe.piece_count;
@@ -239,21 +239,21 @@ impl Tela {
         };
         let rotulo = ui
             .painter()
-            .layout_no_wrap(texto.clone(), tema::numero(), tokens.texto);
-        let mut canal = area;
-        canal.max.x -= rotulo.size().x + 12.0;
+            .layout_no_wrap(text.clone(), theme::number(), tokens.text);
+        let mut bar = area;
+        bar.max.x -= rotulo.size().x + 12.0;
         let reduzir = self.vestida.is_some_and(|(_, reduzir)| reduzir);
         self.detalhe
-            .canal
-            .desenhar(ui.painter(), canal, torrent, &agua, tokens, reduzir);
+            .bar
+            .desenhar(ui.painter(), bar, torrent, &agua, tokens, reduzir);
         componentes::texto_centrado(
             ui,
             area.right() - rotulo.size().x,
             area,
             rotulo,
-            tokens.texto,
+            tokens.text,
         );
-        resposta.widget_info(|| WidgetInfo::labeled(Role::ProgressIndicator, true, &texto));
+        resposta.widget_info(|| WidgetInfo::labeled(Role::ProgressIndicator, true, &text));
         ui.ctx().accesskit_node_builder(resposta.id, |no| {
             no.set_min_numeric_value(0.0);
             no.set_max_numeric_value(100.0);
@@ -278,7 +278,7 @@ impl Tela {
                 (_, None) => "Lendo os arquivos…",
                 _ => "Sem a lista de arquivos deste torrent.",
             };
-            ui.label(RichText::new(explicacao).color(tokens.texto_2));
+            ui.label(RichText::new(explicacao).color(tokens.text_2));
             return;
         }
         let guardada = self
@@ -395,12 +395,12 @@ impl Tela {
                 let Some(detalhe) = detalhe else { return };
                 ui.add_space(6.0);
                 let copiado = self.detalhe.copiado == Some(torrent.id);
-                let (icone, texto) = if copiado {
+                let (icon, text) = if copiado {
                     (icons::COMPLETED, "Magnet copiado")
                 } else {
                     (icons::COPY, "Copiar magnet")
                 };
-                if botao(ui, tokens, Peso::Comum, icone, texto, false).clicked() {
+                if botao(ui, tokens, Peso::Comum, icon, text, false).clicked() {
                     ui.ctx().copy_text(detalhe.magnet.clone());
                     self.detalhe.copiado = Some(torrent.id);
                 }
@@ -415,11 +415,11 @@ fn dado(ui: &mut Ui, tokens: &Tokens, name: &str, valor: &str) {
             pos2(area.left(), area.center().y),
             egui::Align2::LEFT_CENTER,
             name,
-            tema::legenda(),
-            tokens.texto_2,
+            theme::caption(),
+            tokens.text_2,
         );
         let largura = ui.available_width() - 4.0;
-        let corte = componentes::texto_cortado(ui, valor, tema::numero(), tokens.texto, largura);
+        let corte = componentes::texto_cortado(ui, valor, theme::number(), tokens.text, largura);
         let cortado = corte.job.text != valor;
         let resposta = ui.label(corte);
         // O leitor de tela ouve o nome do dado junto com o valor.
@@ -455,8 +455,8 @@ fn pedacos_no_disco(detalhe: &Details) -> u32 {
 
 /// Uma frase sobre o que está acontecendo e o que a pessoa pode fazer.
 fn frase(ui: &mut Ui, tokens: &Tokens, torrent: &Summary, retrato: &Snapshot) {
-    let (icone, cor) = if sem_pares(torrent) {
-        (icons::NO_PEERS, tokens.verificando)
+    let (icon, cor) = if sem_pares(torrent) {
+        (icons::NO_PEERS, tokens.verifying)
     } else {
         marca_do_estado(torrent.state, tokens)
     };
@@ -474,25 +474,25 @@ fn frase(ui: &mut Ui, tokens: &Tokens, torrent: &Summary, retrato: &Snapshot) {
         Layout::left_to_right(Align::Center),
         |ui| {
             let (area, _) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
-            componentes::desenhar_icone(ui, area.center(), icone, cor);
+            componentes::desenhar_icone(ui, area.center(), icon, cor);
             let cor_do_estado = if torrent.state == State::Failed {
                 tokens.error
             } else {
-                tokens.texto
+                tokens.text
             };
             ui.label(
                 RichText::new(state)
-                    .font(tema::enfase())
+                    .font(theme::emphasis())
                     .color(cor_do_estado),
             );
             let largura = ui.available_width();
             let cor = if torrent.state == State::Failed {
                 tokens.error
             } else {
-                tokens.texto_2
+                tokens.text_2
             };
             let corte =
-                componentes::texto_cortado(ui, &explicacao, tema::corpo(), cor, largura - 4.0);
+                componentes::texto_cortado(ui, &explicacao, theme::body(), cor, largura - 4.0);
             ui.label(corte).on_hover_text(&explicacao);
         },
     );

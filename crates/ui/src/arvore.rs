@@ -6,7 +6,7 @@ use egui::{Checkbox, Rect, ScrollArea, TextWrapMode, Ui, UiBuilder, Vec2, pos2};
 
 use crate::{
     componentes,
-    tema::{self, Tokens},
+    theme::{self, Tokens},
 };
 
 pub const LINHA: f32 = 24.0;
@@ -110,7 +110,7 @@ impl Arvore {
                     let mut marcada = marcados == dentro.len();
                     let nota =
                         ui.painter()
-                            .layout_no_wrap(nota(dentro), tema::numero(), tokens.texto_2);
+                            .layout_no_wrap(nota(dentro), theme::number(), tokens.text_2);
                     let mut caixa = area.shrink2(Vec2::new(4.0, 0.0));
                     caixa.min.x += linha.nivel as f32 * RECUO;
                     caixa.max.x -= nota.size().x + 12.0;
@@ -134,7 +134,7 @@ impl Arvore {
                         resposta.on_hover_text(&linha.name);
                     });
                     let x = area.right() - 4.0 - nota.size().x;
-                    componentes::texto_centrado(ui, x, area, nota, tokens.texto_2);
+                    componentes::texto_centrado(ui, x, area, nota, tokens.text_2);
                 }
             });
         mudou

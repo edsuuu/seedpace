@@ -8,7 +8,7 @@ use egui::{
 
 use crate::{
     icons,
-    tema::{self, ALTURA, RAIO, Tokens},
+    theme::{self, CONTROL_HEIGHT, RADIUS, Tokens},
 };
 
 const ICONE: f32 = 16.0;
@@ -22,70 +22,71 @@ pub enum Peso {
     Discreto,
 }
 
-/// Botão com ícone. `texto` é o nome acessível mesmo quando `so_icone` o esconde.
+/// Botão com ícone. `text` é o nome acessível mesmo quando `so_icone` o esconde.
 pub fn botao(
     ui: &mut Ui,
     tokens: &Tokens,
     peso: Peso,
-    icone: char,
-    texto: &str,
+    icon: char,
+    text: &str,
     so_icone: bool,
 ) -> Response {
     let ativo = ui.is_enabled();
     let frente = match peso {
-        Peso::Principal if ativo => tokens.sobre_turquesa,
-        _ if ativo => tokens.texto,
-        _ => tokens.texto_2.gamma_multiply(0.6),
+        Peso::Principal if ativo => tokens.on_turquoise,
+        _ if ativo => tokens.text,
+        _ => tokens.text_2.gamma_multiply(0.6),
     };
     let rotulo = (!so_icone).then(|| {
         ui.painter()
-            .layout_no_wrap(texto.to_owned(), tema::enfase(), frente)
+            .layout_no_wrap(text.to_owned(), theme::emphasis(), frente)
     });
-    let largura = rotulo
-        .as_ref()
-        .map_or(ALTURA, |rotulo| 8.0 + ICONE + 6.0 + rotulo.size().x + 12.0);
-    let (area, resposta) = ui.allocate_exact_size(Vec2::new(largura, ALTURA), Sense::click());
-    resposta.widget_info(|| WidgetInfo::labeled(Role::Button, ativo, texto));
+    let largura = rotulo.as_ref().map_or(CONTROL_HEIGHT, |rotulo| {
+        8.0 + ICONE + 6.0 + rotulo.size().x + 12.0
+    });
+    let (area, resposta) =
+        ui.allocate_exact_size(Vec2::new(largura, CONTROL_HEIGHT), Sense::click());
+    resposta.widget_info(|| WidgetInfo::labeled(Role::Button, ativo, text));
 
     let tocado = resposta.hovered() || resposta.has_focus();
     let apertado = resposta.is_pointer_button_down_on();
-    let (fundo, borda) = match peso {
+    let (background, border) = match peso {
         _ if !ativo && peso == Peso::Discreto => (Color32::TRANSPARENT, Color32::TRANSPARENT),
-        _ if !ativo => (tokens.superficie, tokens.borda),
+        _ if !ativo => (tokens.surface, tokens.border),
         Peso::Principal if apertado => {
-            let fundo = tokens.turquesa.lerp_to_gamma(tokens.fundo, 0.2);
-            (fundo, fundo)
+            let background = tokens.turquoise.lerp_to_gamma(tokens.background, 0.2);
+            (background, background)
         }
         Peso::Principal if tocado => {
-            let fundo = tokens.turquesa.lerp_to_gamma(tokens.texto, 0.15);
-            (fundo, fundo)
+            let background = tokens.turquoise.lerp_to_gamma(tokens.text, 0.15);
+            (background, background)
         }
-        Peso::Principal => (tokens.turquesa, tokens.turquesa),
-        _ if apertado => (tokens.borda, tokens.borda_controle),
-        Peso::Comum if tocado => (tokens.superficie_2, tokens.texto_2),
-        Peso::Comum => (tokens.superficie, tokens.borda_controle),
-        Peso::Discreto if tocado => (tokens.superficie_2, Color32::TRANSPARENT),
+        Peso::Principal => (tokens.turquoise, tokens.turquoise),
+        _ if apertado => (tokens.border, tokens.control_border),
+        Peso::Comum if tocado => (tokens.surface_2, tokens.text_2),
+        Peso::Comum => (tokens.surface, tokens.control_border),
+        Peso::Discreto if tocado => (tokens.surface_2, Color32::TRANSPARENT),
         Peso::Discreto => (Color32::TRANSPARENT, Color32::TRANSPARENT),
     };
     ui.painter().rect(
         area,
-        RAIO,
-        fundo,
-        Stroke::new(1.0, borda),
+        RADIUS,
+        background,
+        Stroke::new(1.0, border),
         StrokeKind::Inside,
     );
     let meio_do_icone = match rotulo {
         Some(_) => area.left() + 8.0 + ICONE / 2.0,
         None => area.center().x,
     };
-    desenhar_icone(ui, pos2(meio_do_icone, area.center().y), icone, frente);
+    desenhar_icone(ui, pos2(meio_do_icone, area.center().y), icon, frente);
     if let Some(rotulo) = rotulo {
         let x = area.left() + 8.0 + ICONE + 6.0;
         texto_centrado(ui, x, area, rotulo, frente);
     }
     foco_por_fora(ui, tokens, &resposta);
     if so_icone {
-        return resposta.on_hover_text(texto);
+        return resposta.on_hover_text(text);
     }
     resposta
 }
@@ -94,34 +95,36 @@ pub fn botao(
 pub fn aba(
     ui: &mut Ui,
     tokens: &Tokens,
-    (icone, cor): (char, Color32),
-    texto: &str,
+    (icon, cor): (char, Color32),
+    text: &str,
     quantos: usize,
     escolhida: bool,
     so_icone: bool,
 ) -> Response {
-    let (area, resposta) =
-        ui.allocate_exact_size(Vec2::new(ui.available_width(), ALTURA), Sense::click());
+    let (area, resposta) = ui.allocate_exact_size(
+        Vec2::new(ui.available_width(), CONTROL_HEIGHT),
+        Sense::click(),
+    );
     resposta.widget_info(|| {
-        WidgetInfo::labeled(Role::Tab, ui.is_enabled(), format!("{texto}, {quantos}"))
+        WidgetInfo::labeled(Role::Tab, ui.is_enabled(), format!("{text}, {quantos}"))
     });
     ui.ctx()
         .accesskit_node_builder(resposta.id, |no| no.set_selected(escolhida));
 
     if escolhida || resposta.hovered() {
-        ui.painter().rect_filled(area, RAIO, tokens.superficie_2);
+        ui.painter().rect_filled(area, RADIUS, tokens.surface_2);
     }
     if escolhida {
-        let marca = Rect::from_min_size(area.min, Vec2::new(3.0, ALTURA));
+        let marca = Rect::from_min_size(area.min, Vec2::new(3.0, CONTROL_HEIGHT));
         ui.painter()
-            .rect_filled(marca.shrink2(Vec2::new(0.0, 6.0)), 1.0, tokens.turquesa);
+            .rect_filled(marca.shrink2(Vec2::new(0.0, 6.0)), 1.0, tokens.turquoise);
     }
     let vazia = quantos == 0 && !escolhida;
-    let frente = if vazia { tokens.texto_2 } else { tokens.texto };
-    let cor = if vazia { tokens.texto_2 } else { cor };
+    let frente = if vazia { tokens.text_2 } else { tokens.text };
+    let cor = if vazia { tokens.text_2 } else { cor };
     let (x_do_icone, sobra) = if so_icone { (15.0, 5.0) } else { (20.0, 8.0) };
     let centro = pos2(area.left() + x_do_icone, area.center().y);
-    desenhar_icone(ui, centro, icone, cor);
+    desenhar_icone(ui, centro, icon, cor);
     // A coluna estreita some com o nome e abrevia a conta, que continua inteira na dica.
     let conta = match quantos {
         1000.. if so_icone => format!("{}k", quantos / 1000),
@@ -131,21 +134,21 @@ pub fn aba(
         pos2(area.right() - sobra, area.center().y),
         Align2::RIGHT_CENTER,
         conta,
-        tema::numero(),
-        if vazia { tokens.texto_2 } else { tokens.texto },
+        theme::number(),
+        if vazia { tokens.text_2 } else { tokens.text },
     );
     if !so_icone {
         let fonte = if escolhida {
-            tema::enfase()
+            theme::emphasis()
         } else {
-            tema::corpo()
+            theme::body()
         };
-        let rotulo = ui.painter().layout_no_wrap(texto.to_owned(), fonte, frente);
+        let rotulo = ui.painter().layout_no_wrap(text.to_owned(), fonte, frente);
         texto_centrado(ui, area.left() + 36.0, area, rotulo, frente);
     }
     foco(ui, tokens, &resposta);
     if so_icone {
-        return resposta.on_hover_text(format!("{texto}: {quantos}"));
+        return resposta.on_hover_text(format!("{text}: {quantos}"));
     }
     resposta
 }
@@ -155,38 +158,38 @@ pub fn campo(
     ui: &mut Ui,
     tokens: &Tokens,
     id: Id,
-    icone: char,
+    icon: char,
     name: &str,
-    texto: &mut String,
+    text: &mut String,
     largura: f32,
 ) -> Response {
-    let (area, _) = ui.allocate_exact_size(Vec2::new(largura, ALTURA), Sense::hover());
-    let com_texto = !texto.is_empty();
-    let limpar = Rect::from_min_max(pos2(area.right() - ALTURA, area.top()), area.max);
+    let (area, _) = ui.allocate_exact_size(Vec2::new(largura, CONTROL_HEIGHT), Sense::hover());
+    let com_texto = !text.is_empty();
+    let limpar = Rect::from_min_max(pos2(area.right() - CONTROL_HEIGHT, area.top()), area.max);
     let mut miolo = area;
     miolo.min.x += 28.0;
-    miolo.max.x -= if com_texto { ALTURA } else { 8.0 };
+    miolo.max.x -= if com_texto { CONTROL_HEIGHT } else { 8.0 };
 
     moldura_do_campo(ui, tokens, id, area);
     desenhar_icone(
         ui,
         pos2(area.left() + 16.0, area.center().y),
-        icone,
-        tokens.texto_2,
+        icon,
+        tokens.text_2,
     );
-    let resposta = texto_do_campo(ui, tokens, id, miolo, (name, name), texto);
+    let resposta = texto_do_campo(ui, tokens, id, miolo, (name, name), text);
     if com_texto {
         let resposta_limpar = ui.interact(limpar, id.with("limpar"), Sense::click());
         resposta_limpar.widget_info(|| WidgetInfo::labeled(Role::Button, true, "Limpar filtro"));
         let cor = if resposta_limpar.hovered() {
-            tokens.texto
+            tokens.text
         } else {
-            tokens.texto_2
+            tokens.text_2
         };
         desenhar_icone(ui, limpar.center(), icons::CLEAR, cor);
         foco(ui, tokens, &resposta_limpar);
         if resposta_limpar.clicked() {
-            texto.clear();
+            text.clear();
             resposta.request_focus();
         }
     }
@@ -199,24 +202,24 @@ pub fn entrada(
     tokens: &Tokens,
     name: &str,
     dica: &str,
-    texto: &mut String,
+    text: &mut String,
     largura: f32,
 ) -> Response {
     let id = ui.unique_id().with(name);
-    let (area, _) = ui.allocate_exact_size(Vec2::new(largura, ALTURA), Sense::hover());
+    let (area, _) = ui.allocate_exact_size(Vec2::new(largura, CONTROL_HEIGHT), Sense::hover());
     moldura_do_campo(ui, tokens, id, area);
     let miolo = area.shrink2(Vec2::new(8.0, 0.0));
-    texto_do_campo(ui, tokens, id, miolo, (name, dica), texto)
+    texto_do_campo(ui, tokens, id, miolo, (name, dica), text)
 }
 
 fn moldura_do_campo(ui: &Ui, tokens: &Tokens, id: Id, area: Rect) {
-    let borda = if ui.memory(|memoria| memoria.has_focus(id)) {
-        Stroke::new(2.0, tokens.turquesa_texto)
+    let border = if ui.memory(|memoria| memoria.has_focus(id)) {
+        Stroke::new(2.0, tokens.turquoise_text)
     } else {
-        Stroke::new(1.0, tokens.borda_controle)
+        Stroke::new(1.0, tokens.control_border)
     };
     ui.painter()
-        .rect(area, RAIO, tokens.superficie, borda, StrokeKind::Inside);
+        .rect(area, RADIUS, tokens.surface, border, StrokeKind::Inside);
 }
 
 fn texto_do_campo(
@@ -225,19 +228,19 @@ fn texto_do_campo(
     id: Id,
     miolo: Rect,
     (name, dica): (&str, &str),
-    texto: &mut String,
+    text: &mut String,
 ) -> Response {
     // Num filho, para o cursor de quem chamou não parar na borda de dentro do campo.
     ui.new_child(egui::UiBuilder::new().max_rect(miolo))
         .put(
             miolo,
-            TextEdit::singleline(texto)
+            TextEdit::singleline(text)
                 .id(id)
                 .frame(egui::Frame::NONE)
                 .margin(0)
-                .font(tema::corpo())
-                .text_color(tokens.texto)
-                .hint_text(egui::RichText::new(dica).color(tokens.texto_2))
+                .font(theme::body())
+                .text_color(tokens.text)
+                .hint_text(egui::RichText::new(dica).color(tokens.text_2))
                 .align(Align2::LEFT_CENTER)
                 .min_size(miolo.size())
                 .desired_width(miolo.width()),
@@ -251,7 +254,7 @@ pub fn em_ordem<R>(ui: &mut Ui, conteudo: impl FnOnce(&mut Ui) -> R) -> R {
     let id = ui.unique_id().with("em ordem");
     let largura = ui.data(|dados| dados.get_temp(id)).unwrap_or(0.0);
     let em_linha = Layout::left_to_right(Align::Center);
-    let saida = ui.allocate_ui_with_layout(Vec2::new(largura, ALTURA), em_linha, conteudo);
+    let saida = ui.allocate_ui_with_layout(Vec2::new(largura, CONTROL_HEIGHT), em_linha, conteudo);
     let usada = saida.response.rect.width();
     if usada != largura {
         ui.data_mut(|dados| dados.insert_temp(id, usada));
@@ -317,16 +320,16 @@ pub fn rolavel(
     }
 }
 
-pub fn caixa(ui: &mut Ui, tokens: &Tokens, marcada: &mut bool, texto: &str) -> Response {
-    let resposta = ui.checkbox(marcada, texto);
+pub fn caixa(ui: &mut Ui, tokens: &Tokens, marcada: &mut bool, text: &str) -> Response {
+    let resposta = ui.checkbox(marcada, text);
     foco_por_fora(ui, tokens, &resposta);
     resposta
 }
 
 /// Mensagem que apareceu sozinha: o leitor de tela anuncia sem a pessoa ir até ela.
 /// Clicar (ou Enter) abre os avisos por inteiro, porque a barra corta o que não cabe.
-pub fn aviso(ui: &mut Ui, tokens: &Tokens, texto: &str) -> Response {
-    let linha = texto.split_whitespace().collect::<Vec<_>>().join(" ");
+pub fn aviso(ui: &mut Ui, tokens: &Tokens, text: &str) -> Response {
+    let linha = text.split_whitespace().collect::<Vec<_>>().join(" ");
     let (area, resposta) = ui.allocate_exact_size(ui.available_size(), Sense::click());
     resposta.widget_info(|| WidgetInfo::labeled(Role::Alert, true, &linha));
     ui.ctx().accesskit_node_builder(resposta.id, |no| {
@@ -335,7 +338,7 @@ pub fn aviso(ui: &mut Ui, tokens: &Tokens, texto: &str) -> Response {
     let recorte = texto_cortado(
         ui,
         &linha,
-        tema::corpo(),
+        theme::body(),
         tokens.error,
         area.width() - ICONE - 6.0,
     );
@@ -348,7 +351,7 @@ pub fn aviso(ui: &mut Ui, tokens: &Tokens, texto: &str) -> Response {
     );
     texto_centrado(ui, x, area, recorte, tokens.error);
     foco(ui, tokens, &resposta);
-    resposta.on_hover_text(texto)
+    resposta.on_hover_text(text)
 }
 
 /// Anel de foco por dentro, para o que encosta na borda da área e seria cortado.
@@ -363,16 +366,16 @@ pub fn foco_por_fora(ui: &Ui, tokens: &Tokens, resposta: &Response) {
 
 fn anel(ui: &Ui, tokens: &Tokens, resposta: &Response, area: Rect) {
     if resposta.has_focus() {
-        let traco = Stroke::new(2.0, tokens.turquesa_texto);
+        let traco = Stroke::new(2.0, tokens.turquoise_text);
         ui.painter()
-            .rect_stroke(area, RAIO, traco, StrokeKind::Inside);
+            .rect_stroke(area, RADIUS, traco, StrokeKind::Inside);
     }
 }
 
-pub fn desenhar_icone(ui: &Ui, centro: egui::Pos2, icone: char, cor: Color32) {
+pub fn desenhar_icone(ui: &Ui, centro: egui::Pos2, icon: char, cor: Color32) {
     let galley = ui
         .painter()
-        .layout_no_wrap(icone.to_string(), tema::icone(ICONE), cor);
+        .layout_no_wrap(icon.to_string(), theme::icon(ICONE), cor);
     // Centra pelo desenho do ícone, não pela linha da fonte.
     let canto = centro - galley.mesh_bounds.center().to_vec2();
     ui.painter().galley(canto, galley, cor);
@@ -386,13 +389,13 @@ pub fn texto_centrado(ui: &Ui, x: f32, area: Rect, galley: std::sync::Arc<Galley
 /// Corta no meio: o começo diz o que é e o fim guarda a extensão e o número da parte.
 pub fn texto_cortado(
     ui: &Ui,
-    texto: &str,
+    text: &str,
     fonte: FontId,
     cor: Color32,
     largura: f32,
 ) -> std::sync::Arc<Galley> {
     let pintor = ui.painter();
-    let inteiro = pintor.layout_no_wrap(texto.to_owned(), fonte.clone(), cor);
+    let inteiro = pintor.layout_no_wrap(text.to_owned(), fonte.clone(), cor);
     if inteiro.size().x <= largura {
         return inteiro;
     }
@@ -402,7 +405,7 @@ pub fn texto_cortado(
         .flat_map(|linha| &linha.glyphs)
         .map(|glifo| glifo.advance_width)
         .collect();
-    let letras: Vec<char> = texto.chars().collect();
+    let letras: Vec<char> = text.chars().collect();
     let reticencias = pintor
         .layout_no_wrap("…".to_owned(), fonte.clone(), cor)
         .size()
