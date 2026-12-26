@@ -17,8 +17,8 @@ Motor de torrent: librqbit, do projeto rqbit (Apache-2.0).
 Interface: egui e eframe (MIT ou Apache-2.0), com as fontes de reserva do egui (OFL-1.1, Ubuntu Font
 License 1.0, Bitstream Vera e MIT).
 
-Fontes embutidas na janela e na página, sob a SIL Open Font License 1.1: Bricolage Grotesque, Instrument Sans e
-JetBrains Mono. Textos em assets/fonts/.
+Fontes embutidas na janela, sob a SIL Open Font License 1.1: Schibsted Grotesk, Instrument Sans e JetBrains
+Mono. Textos em assets/fonts/. As da página, sob a mesma licença, têm os textos em site/fontes/.
 
 Ícones: Phosphor Icons (MIT). Texto em assets/icons/.
 

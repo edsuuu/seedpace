@@ -291,9 +291,9 @@ Contraste calculado em 23/12/2026, entre parênteses, sempre contra `superficie-
 
 Os valores finais e o contraste são de quem implementa: um teste calcula a razão de cada par texto e fundo e falha abaixo de 4,5:1 (3:1 para borda de controle e anel de foco).
 
-- **Título:** Bricolage Grotesque 600 e 800 (OFL-1.1), no nome do torrent do painel de detalhe, nos títulos de diálogo, na tela vazia e no site.
+- **Título:** Schibsted Grotesk 600 (OFL-1.1), no nome do torrent do painel de detalhe, nos títulos de diálogo e na tela vazia. O site ainda usa Bricolage Grotesque.
 - **Texto:** Instrument Sans 400 e 600 (OFL-1.1). **Números, hash e tamanhos:** JetBrains Mono 400 e 500 (OFL-1.1), para as colunas não dançarem.
-- O egui lê TTF e OTF, não WOFF2, e sem `default_fonts` não tem fonte nenhuma: o app registra as três antes do primeiro quadro, embutidas dos repositórios dos autores, com tag, SHA-256 e licença em `assets/fontes/`. O site usa os WOFF2 das mesmas famílias em `site/fontes/`, com a licença junto.
+- O egui lê TTF e OTF, não WOFF2, e sem `default_fonts` não tem fonte nenhuma: o app registra as três antes do primeiro quadro, embutidas dos repositórios dos autores, com tag, SHA-256 e licença em `assets/fonts/`. O site usa os WOFF2 das mesmas famílias em `site/fontes/`, com a licença junto.
 - Tamanhos no app: 12 legenda, 13 corpo e lista, 15 ênfase, 22 título. Espaços: 4, 8, 12, 16, 24.
 - Ícones: Phosphor, um conjunto só. Botão só com ícone tem nome acessível.
 - Estado nunca depende só de cor: ícone e texto acompanham.
