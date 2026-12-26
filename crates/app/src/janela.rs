@@ -7,29 +7,29 @@ use seedpace_ui::{Request, Screen};
 
 use crate::{
     automation::Automation,
-    ponte::{Ponte, fonte},
+    bridge::{Bridge, parse_source},
 };
 
 pub struct Window<'a> {
     screen: Screen,
-    ponte: &'a mut Ponte,
+    bridge: &'a mut Bridge,
     automation: Option<Automation>,
 }
 
 impl<'a> Window<'a> {
     pub fn new(
         contexto: &egui::Context,
-        ponte: &'a mut Ponte,
+        bridge: &'a mut Bridge,
         fontes: &[String],
         automation: Option<Automation>,
     ) -> Self {
-        ponte.ligar(contexto);
+        bridge.connect(contexto);
         let mut screen = Screen::default();
         screen.home = std::env::home_dir().and_then(|home| seedpace_engine::real_path(&home).ok());
-        screen.open(fontes.iter().map(|text| fonte(text)));
+        screen.open(fontes.iter().map(|text| parse_source(text)));
         Self {
             screen,
-            ponte,
+            bridge,
             automation,
         }
     }
@@ -53,10 +53,10 @@ impl<'a> Window<'a> {
             }
             Request::OpenFolder(dir) if !unattended => {
                 if let Err(error) = abrir_pasta(&dir) {
-                    self.ponte.avisar(error);
+                    self.bridge.notify(error);
                 }
             }
-            pedido => self.ponte.pedir(pedido),
+            pedido => self.bridge.request(pedido),
         }
     }
 }
@@ -95,8 +95,8 @@ impl eframe::App for Window<'_> {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
-        self.ponte.receber();
-        let mut snapshot = self.ponte.snapshot();
+        self.bridge.receive();
+        let mut snapshot = self.bridge.snapshot();
         if let Some(theme) = self
             .automation
             .as_ref()
@@ -104,7 +104,7 @@ impl eframe::App for Window<'_> {
         {
             Arc::make_mut(&mut snapshot).config.theme = theme;
         }
-        let requests = self.screen.draw(ui, &self.ponte.frame_data(&snapshot));
+        let requests = self.screen.draw(ui, &self.bridge.frame_data(&snapshot));
         if !requests.is_empty() {
             // O que a tela pediu pode ter mudado o que ela mostra.
             ui.ctx().request_repaint();
