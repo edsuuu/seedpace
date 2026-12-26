@@ -218,7 +218,7 @@ Em paralelo rodam a T3 com a T2, a T9 e a T4, e a T6 com a T7. Nenhum par edita 
 
 ## Depende do dono
 
-- Publicar no GitHub e no Pages: só então o CI roda e prova macOS, Linux e Windows.
+- Publicar no GitHub e no Pages: só então o CI roda e prova macOS, Linux e Windows. Feito em 26/12/2026: [51937408953](https://github.com/edsuuu/seedpace/actions/runs/51937408953).
 - Primeiro download em rede pública (DHT e tracker reais).
 - Ouvir a janela com o VoiceOver (ligar muda ajuste do macOS) e abrir a janela em Windows e Linux.
 - Assinatura e notarização para macOS e Windows.

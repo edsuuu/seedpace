@@ -1,5 +1,7 @@
 # Decisões
 
+> **Nota de 26/12/2026.** Cada entrada vale para a data dela. O que elas dizem não ter rodado no GitHub já rodou: CI em macOS, Linux e Windows ([51937408953](https://github.com/edsuuu/seedpace/actions/runs/51937408953)) e Pages ([51907187537](https://github.com/edsuuu/seedpace/actions/runs/51907187537)). O estado atual está em [validacao.md](validacao.md) e em [Pendências](#pendências).
+
 Registro curto do que foi decidido sem perguntar. O motivo completo de cada escolha de arquitetura está em `docs/arquitetura.md`.
 
 ## 23/12/2026, planejamento
@@ -441,9 +443,13 @@ Sem prova: leitor de tela ouvido, celular de verdade e a página publicada.
 
 O que ficou de fora, em 26/12/2026.
 
+### Resolvido em 26/12/2026
+
+- A branch está na `main`: o CI passou em macOS, Linux e Windows ([51937408953](https://github.com/edsuuu/seedpace/actions/runs/51937408953)) e o Pages publicou ([51907187537](https://github.com/edsuuu/seedpace/actions/runs/51907187537)).
+- **Uma linguagem por projeto:** o dono autorizou manter os scripts em Python. `licenses.py` fica. `converter.swift` também fica: só converte as fontes de WOFF2 para TTF, à mão, no macOS, e não entra na compilação nem no programa. `qa/` é Node porque o teste da página usa o Playwright.
+
 ### Depende do dono
 
-- Juntar a branch na `main`: só lá o CI roda no macOS e o Pages publica.
 - Repositório público desde 26/12/2026. Os três commits antigos com linha de coautoria não estão no histórico enviado.
 - O primeiro download em rede pública, com DHT e tracker reais.
 - Ouvir a janela com o VoiceOver, que muda ajuste do Mac.
@@ -451,7 +457,6 @@ O que ficou de fora, em 26/12/2026.
 - Assinatura e notarização para macOS e Windows.
 - Enviar ao projeto `rqbit` a correção do tracker. O diff está em `third_party/librqbit-tracker-comms/ALTERACOES.md`.
 - Vídeo na primeira dobra: o critério 24 pede, a ficha de design tirou. Vale a ficha.
-- Uma linguagem por projeto: `licenses.py` (Python), `converter.swift` e `qa/` (Node) continuam.
 
 ### Parece errado e não foi mexido
 
@@ -473,4 +478,4 @@ O que ficou de fora, em 26/12/2026.
 - Disco cheio, falta de energia de verdade, torrent com mais arquivos que o máximo do sistema.
 - Memória com PEX ou DHT hostil e com muitos trackers hostis no mesmo `.torrent`.
 - A janela no `appassert`, com escala de 100, 125 e 150%.
-- A página em celular de verdade, com leitor de tela ouvido e publicada.
+- A página em celular de verdade, com leitor de tela ouvido e aberta em navegador pelo endereço público.
