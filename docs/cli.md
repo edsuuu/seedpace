@@ -2,6 +2,8 @@
 
 `seedpace` usa o mesmo motor da janela e a mesma pasta de estado. Só um dos dois fica aberto por vez nessa pasta.
 
+A janela, `seedpace-app`, aceita `--state` e `--local-only`, com o mesmo efeito, e `.torrent` ou magnets como argumento. As outras opções dela (`--smoke`, `--print`, `--script` e `--record`) servem para prova: ver `seedpace-app --help`.
+
 ```sh
 cargo build --release --locked -p seedpace-cli   # gera target/release/seedpace
 ```

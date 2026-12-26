@@ -1,5 +1,26 @@
 # Correnteza: plano
 
+> **Nota de 26/12/2026.** Este é o plano aprovado em 23/12/2026 e fica como foi escrito, com os nomes da época. O projeto virou Seedpace e o código passou para o inglês. A arquitetura de hoje está em [arquitetura.md](arquitetura.md) e a linha de comando em [cli.md](cli.md).
+>
+> | No plano | Hoje |
+> |---|---|
+> | Correnteza, `correnteza`, `correnteza-app` | Seedpace, `seedpace`, `seedpace-app` |
+> | `crates/nucleo`, `crates/motor`, `crates/tela` | `crates/core`, `crates/engine`, `crates/ui` (`cli` e `app` não mudaram) |
+> | `terceiros/`, `tests/apoio` | `third_party/`, `tests/support` |
+> | `nucleo`: `contrato`, `estado`, `fila`, `caminho`, `formato` | `core`: `contract`, `state`, `queue`, `path`, `format` |
+> | `motor`: `guarda`, `controle`, `motor` | `engine`: `store`, `control` e `destination`, `engine` |
+> | `Motor`, `Fonte`, `Previa`, `Adicao`, `Resumo`, `Retrato`, `Detalhe`, `Rede`, `Erro` | `Engine`, `Source`, `Preview`, `AddOptions`, `Summary`, `Snapshot`, `Details`, `Network`, `Error` |
+> | `Tela::desenhar`, `Entrada`, `Pedido` | `Screen::draw`, `FrameData`, `Request` |
+> | `abrir`, `previa`, `adicionar`, `adicionar_magnet`, `pausar`, `retomar`, `remover`, `escolher_arquivos`, `verificar`, `mover_na_fila`, `configurar`, `fechar` | `open`, `preview`, `add`, `add_magnet`, `pause`, `resume`, `remove`, `select_files`, `verify`, `move_in_queue`, `configure`, `close` |
+> | `arquivos`, `baixar`, `rodar`, `lista`, `pausar`, `retomar`, `verificar`, `remover`, `fila`, `limite`, `criar` | `files`, `download`, `run`, `list`, `pause`, `resume`, `verify`, `remove`, `queue`, `limit`, `create` |
+> | `--estado`, `--so-local`, `--pasta`, `--so`, `--parado`, `--usar-existentes`, `--ate-ratio`, `--sair-ao-concluir`, `--apagar-arquivos`, `--descida`, `--subida` | `--state`, `--local-only`, `--dir`, `--only`, `--stopped`, `--use-existing`, `--until-ratio`, `--exit-when-done`, `--delete-files`, `--down`, `--up` |
+> | `--fumaca`, `--filme`, `--roteiro` | `--smoke`, `--record`, `--script` |
+> | `correnteza.json`, `retrato.json`, `sessao_aberta`, `ja_existiam`, `aguarda_escolha` | `seedpace.json`, `snapshot.json`, `session_open`, `preexisting`, `awaiting_choice` |
+> | `scripts/fumaca.sh`, `evidencias.sh`, `licencas.py` | `scripts/smoke.sh`, `evidence.sh`, `licenses.py` |
+> | `scripts/site-prints.sh` | apagado: a foto da página vem do workflow `Page` |
+> | `site/midia/`, `site/fontes/`, `lista-*.png`, `janela-*.png` | `site/media/`, `site/fonts/`, `list-*.png`, `window-*.png` |
+> | Bricolage Grotesque | Schibsted Grotesk |
+
 Nove tarefas. Ler antes `docs/objetivo.md`, `docs/arquitetura.md` e `docs/prototipos/README.md` (as armadilhas do motor e do egui estão lá). A T9 nasceu da divisão da T2 na revisão do plano; fica entre a T2 e a T4 e manteve o número para as outras não mudarem.
 
 ## Regras para todas
