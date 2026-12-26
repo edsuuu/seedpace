@@ -4,7 +4,7 @@ Cliente de torrent para desktop, todo em Rust. Cada torrent mostra o que está f
 
 [English](README.en.md)
 
-![Janela do Seedpace com cinco torrents em estados diferentes e o mapa de pedaços do selecionado](site/media/window-list-dark-1440x900.png)
+![Janela do Seedpace com cinco torrents em estados diferentes e o mapa de pedaços do selecionado](docs/evidencias/design/window-list-dark-1440x900.png)
 
 ## O que faz
 
@@ -84,7 +84,7 @@ Todos os comandos, opções e códigos de saída estão em [docs/cli.md](docs/cl
 
 ## Limites conhecidos
 
-- **Sistemas.** O desenvolvimento é no macOS em Apple Silicon. A janela não foi aberta no Windows nem no Linux. O fluxo de CI para os três sistemas está escrito e ainda não rodou.
+- **Sistemas.** O desenvolvimento é no macOS em Apple Silicon, onde a suíte roda e a janela é aberta. No Windows e no Linux, o CI compila e passa nos testes ([execução 51894667447](https://github.com/edsuuu/seedpace/actions/runs/51894667447)), mas ninguém abriu a janela. No Windows rodam menos testes: os de link simbólico, permissão e limite de arquivos abertos só existem em Unix.
 - **Rede pública.** Todos os testes usam `127.0.0.1`. Nenhum download por DHT ou tracker público foi feito.
 - **Protocolo.** Sem criptografia de protocolo (MSE), sem torrents só v2, sem limite de velocidade por torrent, sem `.torrent` por URL.
 - **Depois de queda**, inclusive `kill` no processo, todos os torrents são conferidos por inteiro. Em torrents grandes leva minutos.
@@ -101,6 +101,7 @@ Todos os comandos, opções e códigos de saída estão em [docs/cli.md](docs/cl
 - **Testado só por dentro.** Os diálogos do sistema, arrastar arquivos para a janela e colar da área de transferência real não foram testados à mão.
 - **Leitor de tela.** A árvore de acessibilidade é testada, mas o VoiceOver e outros leitores não foram ouvidos.
 - **Distribuição.** Não há instalador nem binário assinado.
+- **Alerta conhecido numa dependência.** RUSTSEC-2026-0293, na `ringbuf` 0.4.8, que vem com a `librqbit`. A versão corrigida não serve na `librqbit` 9.1.0, e o aviso está ignorado em [deny.toml](deny.toml). Ela só é usada no código de uTP, que o Seedpace não liga ([motivo](docs/decisoes.md)).
 - **Dependência alterada.** O teto na resposta do tracker e parte do `--local-only` vêm de uma cópia local de `librqbit-tracker-comms`, ainda não enviada ao projeto original ([detalhes](third_party/librqbit-tracker-comms/ALTERACOES.md)).
 
 ## Desenvolver

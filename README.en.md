@@ -29,7 +29,7 @@ mkdir -p target/demo/baixado
 
 ## Known limits
 
-- Developed on macOS (Apple Silicon). The window has not been opened on Windows or Linux, and the CI workflow has not run yet.
+- Developed on macOS (Apple Silicon), where the suite runs and the window is opened. On Windows and Linux, CI builds and passes the tests ([run 51894667447](https://github.com/edsuuu/seedpace/actions/runs/51894667447)), but nobody has opened the window. Windows runs fewer tests: those for symlinks, permissions and the open-file limit are Unix only.
 - Tested only on `127.0.0.1`, never on public trackers or DHT.
 - No protocol encryption (MSE), no v2-only torrents, no per-torrent speed limit, no `.torrent` by URL.
 - After a crash or `kill`, every torrent is fully rechecked.
@@ -41,6 +41,7 @@ mkdir -p target/demo/baixado
 - State saved under the old name (Correnteza) is not read, and is left untouched. Pointing `--state` at the old folder brings the torrents back stopped, without settings, queue order, uploaded totals or magnets still waiting for metadata.
 - `--dir` must point to an existing folder.
 - Removing with files also deletes selected files that were already there. The window lists them first; the CLI does not ask.
+- RUSTSEC-2026-0293 (`ringbuf` 0.4.8, pulled in by `librqbit`) is ignored in [deny.toml](deny.toml): no fixed version fits `librqbit` 9.1.0, and the crate is only used by uTP code that Seedpace does not enable.
 - CJK names show as boxes. Screen readers have not been tried by ear. No installer or signed binaries.
 
 The full list is in the [Portuguese README](README.md#limites-conhecidos).
