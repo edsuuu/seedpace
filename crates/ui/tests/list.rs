@@ -10,9 +10,9 @@ use seedpace_core::{Source, State, Theme};
 use seedpace_ui::Request;
 use support::{many, open, requests, rows, selected_names, session, torrent};
 
-const JANELA: [f32; 2] = [1280.0, 800.0];
+const WINDOW: [f32; 2] = [1280.0, 800.0];
 
-fn tres() -> Vec<seedpace_core::Summary> {
+fn three() -> Vec<seedpace_core::Summary> {
     vec![
         torrent(1, "um", State::Downloading),
         torrent(2, "dois", State::Seeding),
@@ -21,18 +21,18 @@ fn tres() -> Vec<seedpace_core::Summary> {
 }
 
 #[test]
-fn linha_diz_nome_estado_progresso_velocidade_e_tempo() {
-    let mut baixando = torrent(1, "fotos-da-serra", State::Downloading);
-    baixando.down_rate = 1_258_291;
-    baixando.eta = Some(Duration::from_secs(97));
-    let mut preso = torrent(2, "disco", State::Downloading);
-    preso.peers = 0;
-    let mut com_erro = torrent(3, "mapas", State::Failed);
-    com_erro.error = Some("disco cheio".into());
-    let janela = open(vec![baixando, preso, com_erro], Theme::Dark, JANELA, 1.0);
-    let nomes: Vec<String> = rows(&janela).into_iter().map(|(name, _)| name).collect();
+fn row_tells_name_state_progress_speed_and_time() {
+    let mut downloading = torrent(1, "fotos-da-serra", State::Downloading);
+    downloading.down_rate = 1_258_291;
+    downloading.eta = Some(Duration::from_secs(97));
+    let mut stuck = torrent(2, "disco", State::Downloading);
+    stuck.peers = 0;
+    let mut failed = torrent(3, "mapas", State::Failed);
+    failed.error = Some("disco cheio".into());
+    let janela = open(vec![downloading, stuck, failed], Theme::Dark, WINDOW, 1.0);
+    let names: Vec<String> = rows(&janela).into_iter().map(|(name, _)| name).collect();
     assert_eq!(
-        nomes,
+        names,
         [
             "fotos-da-serra, baixando, 42%, 1,2 MiB/s, restam 1 min 37 s",
             "disco, baixando, sem pares, 42%, 0 B/s",
@@ -42,7 +42,7 @@ fn linha_diz_nome_estado_progresso_velocidade_e_tempo() {
 }
 
 #[test]
-fn nenhum_controle_fica_sem_nome_e_a_lista_diz_o_total() {
+fn no_control_is_unnamed_and_the_list_tells_the_total() {
     for torrents in [vec![], session(), many(10_000)] {
         let total = torrents.len();
         let janela = open(torrents, Theme::Dark, [960.0, 600.0], 1.0);
@@ -56,39 +56,36 @@ fn nenhum_controle_fica_sem_nome_e_a_lista_diz_o_total() {
 }
 
 #[test]
-fn setas_home_end_e_paginas_andam_e_mantem_a_linha_a_vista() {
-    let mut janela = open(many(10_000), Theme::Dark, JANELA, 1.0);
-    let mut ir = |tecla, esperado: &str| {
-        janela.key_press(tecla);
+fn arrows_home_end_and_pages_move_and_keep_the_row_in_view() {
+    let mut janela = open(many(10_000), Theme::Dark, WINDOW, 1.0);
+    let mut go = |key, expected: &str| {
+        janela.key_press(key);
         janela.run();
-        let escolhidas = selected_names(&janela);
-        assert_eq!(escolhidas.len(), 1, "{tecla:?}: {escolhidas:?}");
-        assert!(
-            escolhidas[0].ends_with(esperado),
-            "{tecla:?}: {escolhidas:?}"
-        );
-        let em_foco = janela
+        let selected = selected_names(&janela);
+        assert_eq!(selected.len(), 1, "{key:?}: {selected:?}");
+        assert!(selected[0].ends_with(expected), "{key:?}: {selected:?}");
+        let focused_label = janela
             .query_all_by_role(Role::Row)
             .find(|row| row.is_focused())
             .and_then(|row| row.accesskit_node().label());
-        assert!(em_foco.is_some_and(|name| name.starts_with(&escolhidas[0])));
+        assert!(focused_label.is_some_and(|name| name.starts_with(&selected[0])));
     };
-    ir(Key::ArrowDown, "-00000");
-    ir(Key::ArrowDown, "-00001");
-    ir(Key::ArrowDown, "-00002");
-    ir(Key::ArrowUp, "-00001");
-    ir(Key::End, "-09999");
-    ir(Key::ArrowDown, "-09999");
-    ir(Key::Home, "-00000");
-    ir(Key::ArrowUp, "-00000");
-    ir(Key::PageDown, "-00012");
-    ir(Key::PageDown, "-00024");
-    ir(Key::PageUp, "-00012");
+    go(Key::ArrowDown, "-00000");
+    go(Key::ArrowDown, "-00001");
+    go(Key::ArrowDown, "-00002");
+    go(Key::ArrowUp, "-00001");
+    go(Key::End, "-09999");
+    go(Key::ArrowDown, "-09999");
+    go(Key::Home, "-00000");
+    go(Key::ArrowUp, "-00000");
+    go(Key::PageDown, "-00012");
+    go(Key::PageDown, "-00024");
+    go(Key::PageUp, "-00012");
 }
 
 #[test]
-fn shift_estende_comando_a_seleciona_tudo_e_clique_com_modificador_soma() {
-    let mut janela = open(tres(), Theme::Dark, JANELA, 1.0);
+fn shift_extends_command_a_selects_all_and_modified_clicks_add() {
+    let mut janela = open(three(), Theme::Dark, WINDOW, 1.0);
     janela.key_press(Key::ArrowDown);
     janela.key_press_modifiers(Modifiers::SHIFT, Key::ArrowDown);
     janela.run();
@@ -116,38 +113,38 @@ fn shift_estende_comando_a_seleciona_tudo_e_clique_com_modificador_soma() {
 }
 
 #[test]
-fn espaco_pausa_quem_anda_e_retoma_quando_ninguem_anda() {
-    let torrents = tres();
-    let [um, dois, tres_] = [torrents[0].id, torrents[1].id, torrents[2].id];
-    let mut janela = open(torrents, Theme::Dark, JANELA, 1.0);
+fn space_pauses_the_active_and_resumes_when_none_is() {
+    let torrents = three();
+    let [one, two, three] = [torrents[0].id, torrents[1].id, torrents[2].id];
+    let mut janela = open(torrents, Theme::Dark, WINDOW, 1.0);
     janela.key_press(Key::Space);
     janela.run();
-    assert_eq!(requests(&mut janela), [], "nada selecionado, nada a fazer");
+    assert_eq!(requests(&mut janela), [], "nothing selected, nothing to do");
 
     janela.key_press_modifiers(Modifiers::COMMAND, Key::A);
     janela.key_press(Key::Space);
     janela.run();
     assert_eq!(
         requests(&mut janela),
-        [Request::Pause(um), Request::Pause(dois)]
+        [Request::Pause(one), Request::Pause(two)]
     );
     janela.key_press(Key::End);
     janela.run();
     janela.key_press(Key::Space);
     janela.run();
-    assert_eq!(requests(&mut janela), [Request::Resume(tres_)]);
+    assert_eq!(requests(&mut janela), [Request::Resume(three)]);
 }
 
 #[test]
-fn delete_confirma_antes_e_esc_desiste() {
-    let torrents = tres();
-    let um = torrents[0].id;
-    let mut janela = open(torrents, Theme::Dark, JANELA, 1.0);
+fn delete_confirms_first_and_esc_gives_up() {
+    let torrents = three();
+    let one = torrents[0].id;
+    let mut janela = open(torrents, Theme::Dark, WINDOW, 1.0);
     janela.key_press(Key::ArrowDown);
     janela.key_press(Key::Delete);
     janela.run();
-    let dialogo = janela.get_by_role(Role::Dialog).accesskit_node().label();
-    assert_eq!(dialogo.as_deref(), Some("Remover este torrent?"));
+    let dialog = janela.get_by_role(Role::Dialog).accesskit_node().label();
+    assert_eq!(dialog.as_deref(), Some("Remover este torrent?"));
     janela.key_press(Key::Escape);
     janela.run();
     assert!(janela.query_by_role(Role::Dialog).is_none());
@@ -168,12 +165,12 @@ fn delete_confirma_antes_e_esc_desiste() {
     janela.run();
     janela.key_press(Key::Enter);
     janela.run();
-    assert_eq!(requests(&mut janela), [Request::Remove(um, false)]);
+    assert_eq!(requests(&mut janela), [Request::Remove(one, false)]);
 }
 
 #[test]
-fn dialogo_aberto_segura_o_teclado_da_lista() {
-    let mut janela = open(tres(), Theme::Dark, JANELA, 1.0);
+fn open_dialog_holds_the_list_keyboard() {
+    let mut janela = open(three(), Theme::Dark, WINDOW, 1.0);
     janela.key_press(Key::ArrowDown);
     janela.key_press(Key::Delete);
     janela.run();
@@ -185,8 +182,8 @@ fn dialogo_aberto_segura_o_teclado_da_lista() {
 }
 
 #[test]
-fn filtro_pelo_teclado_solta_quem_sumiu_e_esc_volta_para_a_lista() {
-    let mut janela = open(tres(), Theme::Dark, JANELA, 1.0);
+fn filtering_by_keyboard_drops_the_hidden_and_esc_returns_to_the_list() {
+    let mut janela = open(three(), Theme::Dark, WINDOW, 1.0);
     janela.key_press(Key::ArrowDown);
     janela.key_press_modifiers(Modifiers::COMMAND, Key::F);
     janela.run();
@@ -196,7 +193,7 @@ fn filtro_pelo_teclado_solta_quem_sumiu_e_esc_volta_para_a_lista() {
     assert_eq!(
         selected_names(&janela),
         [""; 0],
-        "o escondido saiu da seleção"
+        "the hidden one left the selection"
     );
     // Dentro do campo, apagar é do texto.
     janela.key_press(Key::Backspace);
@@ -215,8 +212,8 @@ fn filtro_pelo_teclado_solta_quem_sumiu_e_esc_volta_para_a_lista() {
 }
 
 #[test]
-fn colar_aceita_magnet_e_explica_quando_nao_e() {
-    let mut janela = open(vec![], Theme::Dark, JANELA, 1.0);
+fn paste_accepts_a_magnet_and_explains_when_it_is_not_one() {
+    let mut janela = open(vec![], Theme::Dark, WINDOW, 1.0);
     // O diálogo de um magnet gira enquanto busca, e pediria quadro novo para sempre.
     janela.state_mut().snapshot.config.reduce_motion = true;
     let magnet = "magnet:?xt=urn:btih:00ff4a5b6c7d8e9f000102030405060708090a0b";
@@ -236,8 +233,8 @@ fn colar_aceita_magnet_e_explica_quando_nao_e() {
 }
 
 #[test]
-fn botoes_atalhos_e_ajustes_pedem_ao_app() {
-    let mut janela = open(vec![], Theme::Dark, JANELA, 1.0);
+fn buttons_shortcuts_and_settings_send_requests_to_the_app() {
+    let mut janela = open(vec![], Theme::Dark, WINDOW, 1.0);
     janela.get_by_label("Abrir .torrent").click();
     janela.run();
     janela.key_press_modifiers(Modifiers::COMMAND, Key::O);
@@ -251,58 +248,60 @@ fn botoes_atalhos_e_ajustes_pedem_ao_app() {
     janela.run();
     janela.get_by_label("Tema claro").click();
     janela.run();
-    assert_eq!(requests(&mut janela), [], "nada vale antes de salvar");
+    assert_eq!(requests(&mut janela), [], "nothing applies before saving");
     janela.get_by_label("Salvar").click();
     janela.run();
-    let mut esperada = janela.state().snapshot.config.clone();
-    esperada.theme = Theme::Light;
-    assert_eq!(requests(&mut janela), [Request::Configure(esperada)]);
+    let mut expected = janela.state().snapshot.config.clone();
+    expected.theme = Theme::Light;
+    assert_eq!(requests(&mut janela), [Request::Configure(expected)]);
 }
 
 #[test]
-fn estados_filtram_e_o_cabecalho_ordena_e_volta_para_a_fila() {
-    let mut janela = open(tres(), Theme::Dark, JANELA, 1.0);
+fn states_filter_and_the_header_sorts_and_returns_to_the_queue() {
+    let mut janela = open(three(), Theme::Dark, WINDOW, 1.0);
     janela.get_by_label("Parados, 1").click();
     janela.run();
     assert_eq!(rows(&janela).len(), 1);
     janela.get_by_label("Todos, 3").click();
     janela.run();
 
-    let mut ordenar = |esperado: [&str; 3]| {
+    let mut sort = |expected: [&str; 3]| {
         janela
             .get_by_role_and_label(Role::ColumnHeader, "Nome")
             .click();
         janela.run();
-        let nomes: Vec<String> = rows(&janela)
+        let names: Vec<String> = rows(&janela)
             .into_iter()
             .map(|(name, _)| name.split(',').next().unwrap().to_owned())
             .collect();
-        assert_eq!(nomes, esperado);
+        assert_eq!(names, expected);
     };
-    ordenar(["dois", "tres", "um"]);
-    ordenar(["um", "tres", "dois"]);
-    ordenar(["um", "dois", "tres"]);
+    sort(["dois", "tres", "um"]);
+    sort(["um", "tres", "dois"]);
+    sort(["um", "dois", "tres"]);
 }
 
 #[test]
-fn tab_percorre_tudo_e_a_lista_ocupa_uma_parada_so() {
-    let mut janela = open(session(), Theme::Dark, JANELA, 1.0);
-    let mut paradas = vec![];
+fn tab_visits_everything_and_the_list_takes_a_single_stop() {
+    let mut janela = open(session(), Theme::Dark, WINDOW, 1.0);
+    let mut stops = vec![];
     for _ in 0..40 {
         janela.key_press(Key::Tab);
         janela.run();
-        let em_foco = janela
+        let focused_label = janela
             .root()
             .children_recursive()
-            .find(|no| no.accesskit_node().is_focused())
-            .map(|no| no.accesskit_node().label().unwrap_or_default());
-        let Some(em_foco) = em_foco else { continue };
-        if paradas.first() == Some(&em_foco) {
+            .find(|node| node.accesskit_node().is_focused())
+            .map(|node| node.accesskit_node().label().unwrap_or_default());
+        let Some(focused_label) = focused_label else {
+            continue;
+        };
+        if stops.first() == Some(&focused_label) {
             break;
         }
-        paradas.push(em_foco);
+        stops.push(focused_label);
     }
-    for esperada in [
+    for expected in [
         "Abrir .torrent",
         "Colar magnet",
         "Ajustes",
@@ -313,20 +312,20 @@ fn tab_percorre_tudo_e_a_lista_ocupa_uma_parada_so() {
         "Tamanho",
     ] {
         assert!(
-            paradas.iter().any(|parada| parada == esperada),
-            "{esperada} fora do Tab: {paradas:?}"
+            stops.iter().any(|stop| stop == expected),
+            "{expected} not reached by Tab: {stops:?}"
         );
     }
-    let na_lista = paradas
+    let in_list = stops
         .iter()
-        .filter(|parada| parada.contains(", baixando"))
+        .filter(|stop| stop.contains(", baixando"))
         .count();
-    assert_eq!(na_lista, 1, "{paradas:?}");
+    assert_eq!(in_list, 1, "{stops:?}");
 }
 
 /// Seleciona pelo teclado e rola com a roda até a seleção sair da vista.
-fn selecionar_e_rolar_para_longe(janela: &mut support::Window, atalho: (Modifiers, Key)) {
-    janela.key_press_modifiers(atalho.0, atalho.1);
+fn select_and_scroll_away(janela: &mut support::Window, shortcut: (Modifiers, Key)) {
+    janela.key_press_modifiers(shortcut.0, shortcut.1);
     janela.run();
     janela.hover_at(egui::pos2(640.0, 400.0));
     janela.event(Event::MouseWheel {
@@ -342,60 +341,63 @@ fn selecionar_e_rolar_para_longe(janela: &mut support::Window, atalho: (Modifier
         !rows(janela)
             .iter()
             .any(|(name, _)| name.contains("-00000,")),
-        "a roda não tirou a linha da vista"
+        "the wheel did not scroll the row out of view"
     );
 }
 
-fn linha_em_foco(janela: &support::Window) -> Option<String> {
+fn focused_row(janela: &support::Window) -> Option<String> {
     janela
         .query_all_by_role(Role::Row)
         .find(|row| row.is_focused())
         .and_then(|row| row.accesskit_node().label())
 }
 
-fn tab_ate_a_lista(janela: &mut support::Window, modificador: Modifiers) -> String {
+fn tab_to_list(janela: &mut support::Window, modifiers: Modifiers) -> String {
     for _ in 0..40 {
-        janela.key_press_modifiers(modificador, Key::Tab);
+        janela.key_press_modifiers(modifiers, Key::Tab);
         janela.run();
-        if let Some(row) = linha_em_foco(janela) {
+        if let Some(row) = focused_row(janela) {
             return row;
         }
     }
-    panic!("o Tab não chegou à lista");
+    panic!("Tab never reached the list");
 }
 
 #[test]
-fn tab_depois_de_rolar_volta_para_a_linha_em_que_as_teclas_agem() {
-    for modificador in [Modifiers::NONE, Modifiers::SHIFT] {
+fn tab_after_scrolling_returns_to_the_row_the_keys_act_on() {
+    for modifiers in [Modifiers::NONE, Modifiers::SHIFT] {
         let torrents = many(10_000);
-        let primeiro = torrents[0].id;
-        let mut janela = open(torrents, Theme::Dark, JANELA, 1.0);
-        selecionar_e_rolar_para_longe(&mut janela, (Modifiers::NONE, Key::ArrowDown));
+        let first = torrents[0].id;
+        let mut janela = open(torrents, Theme::Dark, WINDOW, 1.0);
+        select_and_scroll_away(&mut janela, (Modifiers::NONE, Key::ArrowDown));
 
-        let em_foco = tab_ate_a_lista(&mut janela, modificador);
-        assert!(em_foco.contains("-00000,"), "{modificador:?}: {em_foco}");
+        let focused_label = tab_to_list(&mut janela, modifiers);
+        assert!(
+            focused_label.contains("-00000,"),
+            "{modifiers:?}: {focused_label}"
+        );
         assert_eq!(selected_names(&janela).len(), 1);
         janela.key_press(Key::Space);
         janela.run();
-        assert_eq!(requests(&mut janela), [Request::Pause(primeiro)]);
+        assert_eq!(requests(&mut janela), [Request::Pause(first)]);
         janela.key_press(Key::ArrowDown);
         janela.run();
-        let em_foco = linha_em_foco(&janela).expect("a seta mantém o foco na lista");
-        assert!(em_foco.contains("-00001,"), "{em_foco}");
+        let focused_label = focused_row(&janela).expect("the arrow keeps the focus in the list");
+        assert!(focused_label.contains("-00001,"), "{focused_label}");
     }
 }
 
 #[test]
-fn tab_depois_de_rolar_nao_desfaz_a_selecao_multipla() {
-    let mut janela = open(many(200), Theme::Dark, JANELA, 1.0);
-    selecionar_e_rolar_para_longe(&mut janela, (Modifiers::COMMAND, Key::A));
-    tab_ate_a_lista(&mut janela, Modifiers::NONE);
+fn tab_after_scrolling_keeps_the_multiple_selection() {
+    let mut janela = open(many(200), Theme::Dark, WINDOW, 1.0);
+    select_and_scroll_away(&mut janela, (Modifiers::COMMAND, Key::A));
+    tab_to_list(&mut janela, Modifiers::NONE);
     assert!(janela.query_by_label("200 selecionados").is_some());
 }
 
 #[test]
-fn esc_no_filtro_volta_para_a_linha_mesmo_longe_do_comeco() {
-    let mut janela = open(many(10_000), Theme::Dark, JANELA, 1.0);
+fn esc_in_the_filter_returns_to_the_row_even_far_from_the_start() {
+    let mut janela = open(many(10_000), Theme::Dark, WINDOW, 1.0);
     janela.key_press_modifiers(Modifiers::COMMAND, Key::F);
     janela.run();
     janela.event(Event::Text("-00500".into()));
@@ -405,33 +407,33 @@ fn esc_no_filtro_volta_para_a_linha_mesmo_longe_do_comeco() {
     janela.run();
     janela.key_press(Key::Escape);
     janela.run();
-    let em_foco = linha_em_foco(&janela).expect("Esc devolve o foco à lista");
-    assert!(em_foco.contains("-00500,"), "{em_foco}");
+    let focused_label = focused_row(&janela).expect("Esc returns the focus to the list");
+    assert!(focused_label.contains("-00500,"), "{focused_label}");
     assert_eq!(selected_names(&janela).len(), 1);
 }
 
 #[test]
-fn fechar_o_dialogo_depois_de_rolar_volta_para_a_linha() {
-    let mut janela = open(many(10_000), Theme::Dark, JANELA, 1.0);
-    selecionar_e_rolar_para_longe(&mut janela, (Modifiers::NONE, Key::ArrowDown));
+fn closing_the_dialog_after_scrolling_returns_to_the_row() {
+    let mut janela = open(many(10_000), Theme::Dark, WINDOW, 1.0);
+    select_and_scroll_away(&mut janela, (Modifiers::NONE, Key::ArrowDown));
     janela.key_press(Key::Delete);
     janela.run();
     janela.key_press(Key::Escape);
     janela.run();
-    let em_foco = linha_em_foco(&janela).expect("o foco volta para a lista");
-    assert!(em_foco.contains("-00000,"), "{em_foco}");
+    let focused_label = focused_row(&janela).expect("the focus returns to the list");
+    assert!(focused_label.contains("-00000,"), "{focused_label}");
 }
 
 #[test]
-fn leitor_de_tela_que_foca_uma_linha_passa_a_agir_nela() {
+fn screen_reader_that_focuses_a_row_acts_on_it() {
     let torrents = many(10_000);
-    let mut janela = open(torrents.clone(), Theme::Dark, JANELA, 1.0);
-    selecionar_e_rolar_para_longe(&mut janela, (Modifiers::NONE, Key::ArrowDown));
-    let (primeira, _) = rows(&janela).remove(0);
-    janela.get_by_label(&primeira).focus();
+    let mut janela = open(torrents.clone(), Theme::Dark, WINDOW, 1.0);
+    select_and_scroll_away(&mut janela, (Modifiers::NONE, Key::ArrowDown));
+    let (first, _) = rows(&janela).remove(0);
+    janela.get_by_label(&first).focus();
     janela.run();
-    assert_eq!(linha_em_foco(&janela), Some(primeira.clone()));
-    let name = primeira.split(',').next().unwrap();
+    assert_eq!(focused_row(&janela), Some(first.clone()));
+    let name = first.split(',').next().unwrap();
     assert_eq!(selected_names(&janela), [name]);
     janela.key_press(Key::Delete);
     janela.run();
@@ -440,73 +442,76 @@ fn leitor_de_tela_que_foca_uma_linha_passa_a_agir_nela() {
     janela.run();
     janela.key_press(Key::Enter);
     janela.run();
-    let alvo = torrents
+    let target = torrents
         .iter()
         .find(|torrent| torrent.name == name)
         .unwrap();
-    assert_eq!(requests(&mut janela), [Request::Remove(alvo.id, false)]);
+    assert_eq!(requests(&mut janela), [Request::Remove(target.id, false)]);
 }
 
 #[test]
-fn a_agua_so_pede_quadro_novo_enquanto_algo_muda() {
+fn water_only_requests_a_new_frame_while_something_changes() {
     let mut torrents = vec![torrent(1, "um", State::Downloading)];
     torrents[0].piece_bar = vec![0; 48];
-    let mut janela = open(torrents, Theme::Dark, JANELA, 1.0);
-    let parada = |janela: &support::Window| {
+    let mut janela = open(torrents, Theme::Dark, WINDOW, 1.0);
+    let is_idle = |janela: &support::Window| {
         janela.output().viewport_output[&egui::ViewportId::ROOT].repaint_delay
             > Duration::from_secs(1)
     };
-    assert!(parada(&janela), "sem novidade a janela não redesenha");
+    assert!(
+        is_idle(&janela),
+        "with nothing new the window does not redraw"
+    );
 
-    let chegou = |janela: &mut support::Window, nivel| {
+    let arrive = |janela: &mut support::Window, level| {
         janela.state_mut().snapshot.serial += 1;
-        janela.state_mut().snapshot.torrents[0].piece_bar = vec![nivel; 48];
+        janela.state_mut().snapshot.torrents[0].piece_bar = vec![level; 48];
         janela.step();
     };
-    chegou(&mut janela, 128);
-    assert!(!parada(&janela), "pedaço chegou: a célula acende");
+    arrive(&mut janela, 128);
+    assert!(!is_idle(&janela), "piece arrived: the cell lights up");
     janela.run();
-    assert!(parada(&janela));
+    assert!(is_idle(&janela));
 
     janela.state_mut().snapshot.config.reduce_motion = true;
     janela.run();
-    chegou(&mut janela, 255);
-    assert!(parada(&janela), "movimento reduzido: muda sem transição");
+    arrive(&mut janela, 255);
+    assert!(
+        is_idle(&janela),
+        "reduced motion: changes without a transition"
+    );
 }
 
 #[test]
-fn dez_mil_linhas_custam_menos_de_4_ms_por_quadro() {
+fn ten_thousand_rows_cost_less_than_4_ms_per_frame() {
     let mut janela = open(many(10_000), Theme::Dark, [1600.0, 1000.0], 1.0);
     // Só as linhas à vista são desenhadas. Contar não depende da carga da máquina; cronometrar depende.
-    let desenhadas = janela.query_all_by_role(Role::Row).count();
-    assert!(
-        (1..100).contains(&desenhadas),
-        "{desenhadas} linhas desenhadas"
-    );
-    let medir = |janela: &mut support::Window, novo_retrato: bool| {
-        let inicio = Instant::now();
+    let drawn = janela.query_all_by_role(Role::Row).count();
+    assert!((1..100).contains(&drawn), "{drawn} rows drawn");
+    let measure = |janela: &mut support::Window, new_snapshot: bool| {
+        let start = Instant::now();
         for _ in 0..100 {
-            janela.state_mut().snapshot.serial += u64::from(novo_retrato);
+            janela.state_mut().snapshot.serial += u64::from(new_snapshot);
             janela.step();
         }
-        inicio.elapsed() / 100
+        start.elapsed() / 100
     };
-    let stopped = medir(&mut janela, false);
+    let idle = measure(&mut janela, false);
     janela.key_press_modifiers(Modifiers::COMMAND, Key::A);
     janela.run();
-    let tudo_selecionado = medir(&mut janela, false);
-    let retrato_novo = medir(&mut janela, true);
+    let all_selected = measure(&mut janela, false);
+    let fresh_snapshot = measure(&mut janela, true);
     println!(
-        "10.000 linhas, por quadro: {stopped:?}; tudo selecionado: {tudo_selecionado:?}; retrato novo: {retrato_novo:?}"
+        "10,000 rows, per frame: {idle:?}; all selected: {all_selected:?}; new snapshot: {fresh_snapshot:?}"
     );
     // O teto que vale é o do release. Em debug, com a máquina disputada, um quadro já levou 350 ms: só pega travamento.
-    let teto = Duration::from_millis(if cfg!(debug_assertions) { 2000 } else { 4 });
-    let pior = stopped.max(tudo_selecionado).max(retrato_novo);
-    assert!(pior < teto, "{pior:?}");
+    let ceiling = Duration::from_millis(if cfg!(debug_assertions) { 2000 } else { 4 });
+    let worst = idle.max(all_selected).max(fresh_snapshot);
+    assert!(worst < ceiling, "{worst:?}");
 }
 
 #[test]
-fn janela_minuscula_nao_derruba_a_tela() {
+fn tiny_window_does_not_crash_the_screen() {
     for size in [[375.0, 200.0], [120.0, 60.0]] {
         open(session(), Theme::Light, size, 1.0);
         open(vec![], Theme::Light, size, 1.0);
