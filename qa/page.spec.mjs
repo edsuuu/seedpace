@@ -196,6 +196,10 @@ for (const [width, height] of [[375, 812], [1440, 900]]) {
       await shoot(page, "fold");
       for (const name of ROWS.slice(0, 3)) await rowOf(page, name).click();
       for (const name of ROWS) await expect(page.locator(`#${name} h2`).first()).toBeVisible();
+      // Sem JavaScript não há scrollTo: a foto inteira precisa sair do alto, com o mapa solto.
+      await page.keyboard.press("Home");
+      await expect(page.getByRole("link", { name: "Compilar", exact: true })).toBeInViewport({ ratio: 1 });
+      await expect.poll(async () => (await page.locator(".map").boundingBox()).y).toBeGreaterThan(0);
       await shoot(page, "open", true);
     });
   });

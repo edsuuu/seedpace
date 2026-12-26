@@ -13,7 +13,7 @@ export default defineConfig({
   forbidOnly: Boolean(process.env.CI),
   workers: 2,
   reporter: [["list"], ["json", { outputFile: "results/results.json" }]],
-  use: { baseURL: "http://seedpace.test", locale: "pt-BR" },
+  use: { baseURL: "http://seedpace.test", locale: "pt-BR", colorScheme: "dark" },
   projects: [
     { name: "chromium", use: { browserName: "chromium" } },
     { name: "firefox", use: { browserName: "firefox", launchOptions: { env: { ...process.env, CFFIXED_USER_HOME: firefoxHome } } } },
