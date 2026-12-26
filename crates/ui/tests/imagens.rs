@@ -48,7 +48,7 @@ fn fotografar_em(
             let nome_do_tema = format!("{theme:?}").to_lowercase();
             let [largura, altura] = size;
             janela.snapshot_options(
-                format!("lista-{cena}-{nome_do_tema}-{largura}x{altura}"),
+                format!("list-{cena}-{nome_do_tema}-{largura}x{altura}"),
                 &opcoes,
             );
             resultados.extend_harness(&mut janela);
@@ -58,19 +58,19 @@ fn fotografar_em(
 
 #[test]
 fn sessao_com_todos_os_estados() {
-    fotografar("cheia", &sessao(), &TAMANHOS, |janela| {
+    fotografar("full", &sessao(), &TAMANHOS, |janela| {
         selecionar(janela, 0)
     });
 }
 
 #[test]
 fn vazia() {
-    fotografar("vazia", &[], &TAMANHOS, |_| {});
+    fotografar("empty", &[], &TAMANHOS, |_| {});
 }
 
 #[test]
 fn dez_mil_itens_com_varios_selecionados() {
-    fotografar("dez-mil", &muitos(10_000), &TAMANHOS[..1], |janela| {
+    fotografar("ten-thousand", &muitos(10_000), &TAMANHOS[..1], |janela| {
         janela.key_press(Key::End);
         janela.key_press(Key::PageUp);
         janela.run();
@@ -90,14 +90,14 @@ fn nome_longo_e_aviso() {
     );
     torrents[1].name = "Записи птиц — весна 2024".into();
     torrents[2].name = "coleção de fotos da região sul (revisão final) žluťoučký".into();
-    fotografar("nome-longo", &torrents, &TAMANHOS[..1], |janela| {
+    fotografar("long-name", &torrents, &TAMANHOS[..1], |janela| {
         janela.state_mut().avisos = vec!["erro de disco: não foi possível gravar em Downloads/gravacoes-de-campo, porque a pasta está protegida contra gravação".into()];
     });
 }
 
 #[test]
 fn filtro_sem_resultado() {
-    fotografar("sem-resultado", &sessao(), &TAMANHOS[1..2], |janela| {
+    fotografar("no-results", &sessao(), &TAMANHOS[1..2], |janela| {
         janela.key_press_modifiers(Modifiers::COMMAND, Key::F);
         janela.run();
         janela.event(Event::Text("orquestra".into()));
@@ -106,7 +106,7 @@ fn filtro_sem_resultado() {
 
 #[test]
 fn confirmar_remocao() {
-    fotografar("remover", &sessao(), &TAMANHOS[1..2], |janela| {
+    fotografar("remove", &sessao(), &TAMANHOS[1..2], |janela| {
         selecionar(janela, 0);
         janela.key_press(Key::Delete);
     });
@@ -114,7 +114,7 @@ fn confirmar_remocao() {
 
 #[test]
 fn ajustes() {
-    fotografar("ajustes", &sessao(), &TAMANHOS[1..2], |janela| {
+    fotografar("settings", &sessao(), &TAMANHOS[1..2], |janela| {
         janela.key_press_modifiers(Modifiers::COMMAND, Key::Comma);
     });
 }
@@ -140,27 +140,27 @@ fn detalhe_em_cada_estado() {
             .clone()
     };
     let mut casos = vec![
-        ("baixando", com_pares(State::Downloading)),
-        ("semeando", com_pares(State::Seeding)),
-        ("na-fila", com_pares(State::Queued)),
-        ("verificando", com_pares(State::Verifying)),
-        ("parado", com_pares(State::Stopped)),
-        ("concluido", com_pares(State::Completed)),
-        ("com-erro", com_pares(State::Failed)),
-        ("buscando", com_pares(State::FetchingMetadata)),
+        ("downloading", com_pares(State::Downloading)),
+        ("seeding", com_pares(State::Seeding)),
+        ("queued", com_pares(State::Queued)),
+        ("verifying", com_pares(State::Verifying)),
+        ("stopped", com_pares(State::Stopped)),
+        ("completed", com_pares(State::Completed)),
+        ("failed", com_pares(State::Failed)),
+        ("searching", com_pares(State::FetchingMetadata)),
     ];
     let aguardando = todos
         .iter()
         .find(|torrent| torrent.awaiting_choice)
         .unwrap();
-    casos.push(("aguardando", aguardando.clone()));
+    casos.push(("awaiting-choice", aguardando.clone()));
     let preso = todos.iter().find(|torrent| torrent.peers == 0).unwrap();
-    casos.push(("sem-pares", preso.clone()));
+    casos.push(("no-peers", preso.clone()));
     let mut resultados = SnapshotResults::new();
     for (name, torrent) in casos {
         fotografar_em(
             &mut resultados,
-            &format!("detalhe-{name}"),
+            &format!("details-{name}"),
             &[torrent],
             &TAMANHOS[..1],
             |janela| selecionar(janela, 0),
@@ -179,7 +179,7 @@ fn fonte() -> Source {
 
 #[test]
 fn adicionar_com_a_previa() {
-    fotografar("adicionar", &sessao(), &TAMANHOS[..2], |janela| {
+    fotografar("add", &sessao(), &TAMANHOS[..2], |janela| {
         abrir_o_dialogo(janela, fonte());
         janela.state_mut().previa = Some(Ok(previa()));
     });
@@ -187,7 +187,7 @@ fn adicionar_com_a_previa() {
 
 #[test]
 fn adicionar_com_muitos_arquivos_e_nomes_longos() {
-    fotografar("adicionar-muitos", &[], &TAMANHOS[..1], |janela| {
+    fotografar("add-many", &[], &TAMANHOS[..1], |janela| {
         abrir_o_dialogo(janela, fonte());
         let mut grande = previa();
         grande.name = "gravacoes-de-campo-mata-atlantica-e-cerrado-".repeat(4);
@@ -209,7 +209,7 @@ fn adicionar_com_muitos_arquivos_e_nomes_longos() {
 
 #[test]
 fn adicionar_com_arquivos_que_ja_existem() {
-    fotografar("adicionar-existentes", &[], &TAMANHOS[..1], |janela| {
+    fotografar("add-existing", &[], &TAMANHOS[..1], |janela| {
         abrir_o_dialogo(janela, fonte());
         janela.state_mut().previa = Some(Ok(previa()));
         janela.run();
@@ -227,7 +227,7 @@ fn adicionar_com_arquivos_que_ja_existem() {
 
 #[test]
 fn adicionar_sem_saida() {
-    fotografar("adicionar-sem-saida", &[], &TAMANHOS[..1], |janela| {
+    fotografar("add-no-way-out", &[], &TAMANHOS[..1], |janela| {
         abrir_o_dialogo(janela, fonte());
         janela.state_mut().previa = Some(Ok(previa()));
         janela.run();
@@ -243,7 +243,7 @@ fn adicionar_sem_saida() {
 
 #[test]
 fn adicionar_buscando_a_lista() {
-    fotografar("adicionar-buscando", &[], &TAMANHOS[..1], |janela| {
+    fotografar("add-searching", &[], &TAMANHOS[..1], |janela| {
         let magnet = "magnet:?xt=urn:btih:9f2c4be01d7a5583e6b0a9c1f4d27e8830b1c6a5&dn=cartilha";
         abrir_o_dialogo(janela, Source::Magnet(magnet.into()));
     });
@@ -251,7 +251,7 @@ fn adicionar_buscando_a_lista() {
 
 #[test]
 fn torrent_recusado() {
-    fotografar("adicionar-recusado", &[], &TAMANHOS[..1], |janela| {
+    fotografar("add-rejected", &[], &TAMANHOS[..1], |janela| {
         abrir_o_dialogo(janela, fonte());
         janela.state_mut().previa = Some(Err(Error::InvalidTorrent(
             "o arquivo termina no meio de um número".into(),
@@ -261,7 +261,7 @@ fn torrent_recusado() {
 
 #[test]
 fn remover_apagando() {
-    fotografar("remover-apagando", &sessao(), &TAMANHOS[..1], |janela| {
+    fotografar("remove-and-erase", &sessao(), &TAMANHOS[..1], |janela| {
         selecionar(janela, 1);
         janela.key_press(Key::Delete);
         janela.run();
@@ -282,7 +282,7 @@ fn remover_apagando() {
 
 #[test]
 fn ajustes_no_menor_tamanho() {
-    fotografar("ajustes", &sessao(), &TAMANHOS[..1], |janela| {
+    fotografar("settings", &sessao(), &TAMANHOS[..1], |janela| {
         janela.key_press_modifiers(Modifiers::COMMAND, Key::Comma);
     });
 }
