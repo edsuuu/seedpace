@@ -382,3 +382,13 @@ Segunda revisão, os dois achados reproduzidos antes de corrigir:
 - macOS no GitHub com o código em inglês: fica para a `main`. Aqui, no macOS, passaram os testes do motor e do aplicativo.
 - A janela aberta em Windows e Linux: o CI compila e roda os testes, mas não abre o programa.
 - O que só roda em Unix (links simbólicos, permissões, limite de arquivos abertos) não tem teste no Windows, e por isso lá são menos testes. As imagens da janela só são comparadas no macOS.
+
+## 25/12/2026, janela em inglês e Schibsted Grotesk
+
+- **Testes de `seedpace-ui` e `seedpace-app`: 71 antes, 71 depois.** Antes passavam 55. As 16 falhas eram os testes de imagem: o tema já se chamava `dark` e `light` no código, e os arquivos ainda eram `escuro` e `claro`. As 60 imagens geradas eram iguais às guardadas, byte a byte; bastou renomear. Depois passam as 71.
+- **A renomeação não mudou a tela.** Com a fonte antiga, 54 das 60 imagens bateram com as de antes. As outras 6 (`settings` e `add-no-way-out`) diferem só na palavra "Correnteza", que virou "Seedpace".
+- **`prova` virou `automation`, e `ponte` virou `bridge`.** `proof` e `test` diriam outra coisa: o módulo opera a janela por um roteiro.
+- **Tela, diálogos, lista, árvore, detalhe e componentes mudaram num commit só.** São um `impl Screen` repartido em arquivos, e pela metade não compila. Os outros módulos têm um commit cada.
+- **Opções do app:** `--fumaca`, `--roteiro` e `--filme` viraram `--smoke`, `--script` e `--record`, sem apelido para as antigas. Os passos do roteiro são `wait`, `frames`, `key`, `text`, `paste`, `theme`, `size`, `shot` e `quit`. `--record` grava `frame-NNNNN.png` e `frames.txt`.
+- **`scripts/fumaca.sh` e `scripts/evidencias.sh` já chamam as opções novas**, e os dois rodaram com a janela real. As `janela-*.png` da pasta de evidências continuam as antigas, com Bricolage: trocam de nome e de conteúdo junto com os scripts.
+- **Schibsted Grotesk 600 no lugar da Bricolage Grotesque**, do pacote npm `@fontsource-variable/schibsted-grotesk` 6.0.0, conferido com o `integrity` do registro. Recortes `latin` e `latin-ext`, eixo `wght`. Vale para o nome no detalhe, os títulos de diálogo e a tela vazia. O site ainda usa a Bricolage, com a cópia e a licença dele em `site/fontes/`.
