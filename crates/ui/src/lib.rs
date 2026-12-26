@@ -1,13 +1,13 @@
 //! Interface do Correnteza: função do [`Snapshot`] que devolve [`Pedido`]s.
 
 mod arvore;
-mod caminhos;
 pub mod canal;
 pub mod componentes;
 mod detalhe;
 mod dialogos;
 pub mod icones;
 mod lista;
+mod paths;
 pub mod tema;
 
 use std::{collections::VecDeque, path::PathBuf};
@@ -175,7 +175,7 @@ impl Tela {
 
     /// A resposta de `Pedido::EscolherPasta`.
     pub fn escolher_pasta(&mut self, dir: PathBuf) {
-        let dir = caminhos::curto(self.casa.as_deref(), &dir);
+        let dir = paths::shorten(self.casa.as_deref(), &dir);
         match &mut self.dialogo {
             Some(Dialogo::Adicionar(dialogo)) => dialogo.escolher_pasta(dir),
             Some(Dialogo::Ajustes(dialogo)) => dialogo.escolher_pasta(dir),

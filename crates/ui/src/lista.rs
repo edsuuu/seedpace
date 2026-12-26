@@ -411,7 +411,7 @@ pub fn linha(
         longo if !apertada(area) => longo,
         _ if torrent.awaiting_choice => "aguardando".to_owned(),
         _ if torrent.state == State::FetchingMetadata => "metadados".to_owned(),
-        curto => curto,
+        short => short,
     };
     let texto = ui
         .painter()

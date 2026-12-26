@@ -58,9 +58,7 @@ fn fotografar_em(
 
 #[test]
 fn sessao_com_todos_os_estados() {
-    fotografar("full", &sessao(), &TAMANHOS, |janela| {
-        selecionar(janela, 0)
-    });
+    fotografar("full", &sessao(), &TAMANHOS, |janela| selecionar(janela, 0));
 }
 
 #[test]

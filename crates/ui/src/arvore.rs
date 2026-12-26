@@ -31,15 +31,15 @@ struct Linha {
 }
 
 impl Arvore {
-    pub fn montar(caminhos: &[&Path]) -> Self {
-        let mut ordem: Vec<usize> = (0..caminhos.len()).collect();
+    pub fn montar(paths: &[&Path]) -> Self {
+        let mut ordem: Vec<usize> = (0..paths.len()).collect();
         // Pela ordem de componentes, o que está numa pasta fica junto.
-        ordem.sort_by_key(|posicao| caminhos[*posicao]);
+        ordem.sort_by_key(|posicao| paths[*posicao]);
         let mut linhas: Vec<Linha> = Vec::new();
         // Pastas abertas: o nome e a linha de cada uma.
         let mut abertas: Vec<(String, usize)> = Vec::new();
         for (lugar, posicao) in ordem.iter().enumerate() {
-            let mut partes: Vec<String> = caminhos[*posicao]
+            let mut partes: Vec<String> = paths[*posicao]
                 .iter()
                 .map(|parte| parte.to_string_lossy().into_owned())
                 .collect();
@@ -147,13 +147,13 @@ mod tests {
 
     #[test]
     fn pastas_agrupam_os_arquivos_de_dentro_em_qualquer_ordem_de_chegada() {
-        let caminhos = [
+        let paths = [
             Path::new("som/b.flac"),
             Path::new("capa.jpg"),
             Path::new("som/extra/c.flac"),
             Path::new("som/a.flac"),
         ];
-        let arvore = Arvore::montar(&caminhos);
+        let arvore = Arvore::montar(&paths);
         let linhas: Vec<_> = arvore
             .linhas
             .iter()

@@ -10,9 +10,9 @@ use seedpace_core::{
 use crate::{
     Entrada, JaExistiam, Pedido, Tela,
     arvore::{Arvore, LINHA},
-    caminhos::{curto, por_extenso},
     componentes::{self, Peso, botao, caixa, em_ordem, entrada, rolavel},
     icones,
+    paths::{expand, shorten},
     tema::{self, ALTURA, Tokens},
 };
 
@@ -81,7 +81,7 @@ impl Adicionar {
                 .collect()
         };
         AddOptions {
-            dir: por_extenso(casa, self.dir.trim()),
+            dir: expand(casa, self.dir.trim()),
             files: (!tudo).then(escolhidos),
             stopped: self.stopped,
             at_top: self.at_top,
@@ -120,7 +120,7 @@ impl Ajustes {
         Self {
             config: config.clone(),
             antes: config.clone(),
-            dir: curto(casa, &config.default_dir),
+            dir: shorten(casa, &config.default_dir),
             maximo: config.max_downloading.to_string(),
             down_rate: limite(config.down_limit),
             up_rate: limite(config.up_limit),
@@ -154,8 +154,8 @@ impl Ajustes {
         };
         let mut config = self.config.clone();
         // O texto intocado mantém o caminho como estava, que pode não caber em texto.
-        if self.dir != curto(casa, &self.antes.default_dir) {
-            config.default_dir = por_extenso(casa, self.dir.trim());
+        if self.dir != shorten(casa, &self.antes.default_dir) {
+            config.default_dir = expand(casa, self.dir.trim());
         }
         config.max_downloading =
             self.maximo.trim().parse().map_err(|_| {
@@ -274,12 +274,12 @@ impl Tela {
                 .iter()
                 .find(|torrent| torrent.id == id)
                 .filter(|torrent| !torrent.dir.as_os_str().is_empty())
-                .map(|torrent| curto(self.casa.as_deref(), &torrent.dir)),
+                .map(|torrent| shorten(self.casa.as_deref(), &torrent.dir)),
             _ => None,
         };
         let dir = guardada
             .or_else(|| self.pasta_usada.clone())
-            .unwrap_or_else(|| curto(self.casa.as_deref(), &retrato.config.default_dir));
+            .unwrap_or_else(|| shorten(self.casa.as_deref(), &retrato.config.default_dir));
         self.dialogo = Some(Dialogo::Adicionar(Box::new(Adicionar::novo(fonte, dir))));
     }
 
@@ -311,7 +311,7 @@ impl Tela {
             linha_cortada(ui, &primeiro.name, tema::enfase(), tokens.texto);
             ui.add_space(2.0);
             if !primeiro.dir.as_os_str().is_empty() {
-                let dir = curto(casa, &primeiro.dir);
+                let dir = shorten(casa, &primeiro.dir);
                 linha_cortada(ui, &dir, tema::numero(), tokens.texto_2);
             }
             ui.add_space(8.0);
@@ -402,7 +402,7 @@ fn listar(
             for arquivo in &files[visiveis] {
                 ui.allocate_ui(Vec2::new(ui.available_width(), 18.0), |ui| {
                     ui.set_height(18.0);
-                    linha_cortada(ui, &curto(casa, arquivo), tema::numero(), tokens.texto);
+                    linha_cortada(ui, &shorten(casa, arquivo), tema::numero(), tokens.texto);
                 });
             }
         })
@@ -486,13 +486,13 @@ fn desenhar_adicionar(
 }
 
 fn ler_previa(previa: Preview) -> Box<Lida> {
-    let caminhos: Vec<&Path> = previa
+    let paths: Vec<&Path> = previa
         .files
         .iter()
         .map(|arquivo| arquivo.path.as_path())
         .collect();
     Box::new(Lida {
-        arvore: Arvore::montar(&caminhos),
+        arvore: Arvore::montar(&paths),
         marcados: vec![true; previa.files.len()],
         previa,
     })
@@ -628,7 +628,7 @@ fn formulario(
         });
     });
     ui.add_space(6.0);
-    let dir = por_extenso(casa, dialogo.dir.trim());
+    let dir = expand(casa, dialogo.dir.trim());
     let mut destination = path::destination(&dir, &lida.previa);
     if lida.previa.root.is_none()
         && let Some(unico) = lida.previa.files.first()
@@ -638,7 +638,7 @@ fn formulario(
     let vai_para = if dialogo.dir.trim().is_empty() {
         "Escolha a pasta de destino.".to_owned()
     } else {
-        format!("Vai para {}", curto(casa, &destination))
+        format!("Vai para {}", shorten(casa, &destination))
     };
     linha_cortada(ui, &vai_para, tema::numero(), tokens.texto_2);
     ui.add_space(12.0);
@@ -791,7 +791,7 @@ fn mostrar_recusa(
                 tokens,
                 &format!(
                     "{} já existe e é maior que o do torrent. O Correnteza não corta arquivo seu: escolha outra pasta.",
-                    curto(casa, path)
+                    shorten(casa, path)
                 ),
             );
             return;
@@ -808,7 +808,7 @@ fn mostrar_recusa(
                 tokens,
                 &format!(
                     "{} já é do torrent “{name}”. Escolha outra pasta.",
-                    curto(casa, path)
+                    shorten(casa, path)
                 ),
             );
             return;
@@ -838,7 +838,7 @@ fn mostrar_recusa(
                 area.show_rows(ui, 16.0, quantos, |ui, visiveis| {
                     for arquivo in &existing[visiveis] {
                         let relative = arquivo.strip_prefix(destination).unwrap_or(arquivo);
-                        linha_cortada(ui, &curto(casa, relative), tema::numero(), tokens.texto);
+                        linha_cortada(ui, &shorten(casa, relative), tema::numero(), tokens.texto);
                     }
                 })
             });

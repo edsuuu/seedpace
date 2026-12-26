@@ -11,11 +11,11 @@ use seedpace_core::{Details, FileDetails, Id, Snapshot, Source, State, Summary, 
 use crate::{
     Entrada, Pedido, Tela,
     arvore::Arvore,
-    caminhos::curto,
     canal::{Canais, celulas},
     componentes::{self, Peso, botao},
     icones,
     lista::{estado_mostrado, marca_do_estado, sem_pares},
+    paths::shorten,
     tema::{self, ALTURA, Tokens},
 };
 
@@ -287,8 +287,8 @@ impl Tela {
             .as_ref()
             .is_some_and(|(id, quantos, _)| (*id, *quantos) == (torrent.id, files.len()));
         if !guardada {
-            let caminhos: Vec<&Path> = files.iter().map(|arquivo| arquivo.path.as_path()).collect();
-            self.detalhe.arvore = Some((torrent.id, files.len(), Arvore::montar(&caminhos)));
+            let paths: Vec<&Path> = files.iter().map(|arquivo| arquivo.path.as_path()).collect();
+            self.detalhe.arvore = Some((torrent.id, files.len(), Arvore::montar(&paths)));
         }
         let Some((_, _, arvore)) = &self.detalhe.arvore else {
             return;
@@ -389,7 +389,7 @@ impl Tela {
                         ui,
                         tokens,
                         "Pasta",
-                        &curto(self.casa.as_deref(), &torrent.dir),
+                        &shorten(self.casa.as_deref(), &torrent.dir),
                     );
                 }
                 let Some(detalhe) = detalhe else { return };
