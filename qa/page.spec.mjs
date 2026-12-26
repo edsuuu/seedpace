@@ -172,6 +172,14 @@ for (const [width, height] of SIZES) {
   });
 }
 
+test("closing the last open row fills the map when nothing is left to scroll", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/index.html");
+  await expect(page.locator("[data-count]")).toHaveText("312");
+  await rowOf(page, ROWS[3]).click();
+  await expect(page.locator("[data-count]")).toHaveText("768");
+});
+
 for (const [width, height] of [[375, 812], [1440, 900]]) {
   test(`links open the row and stop below the pinned map, ${width} px`, async ({ page }) => {
     await page.setViewportSize({ width, height });

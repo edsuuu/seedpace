@@ -96,4 +96,6 @@
   follow();
   addEventListener("scroll", follow, { passive: true });
   addEventListener("resize", follow);
+  // Fechar uma linha pode deixar a página sem rolagem. O toggle não sobe: por isso a captura.
+  document.addEventListener("toggle", follow, true);
 })();
