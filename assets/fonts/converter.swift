@@ -3,38 +3,38 @@
 import CoreGraphics
 import Foundation
 
-let argumentos = CommandLine.arguments
-let origem = try Data(contentsOf: URL(fileURLWithPath: argumentos[1]))
-guard let fonte = CGFont(CGDataProvider(data: origem as CFData)!) else { fatalError("fonte ilegível") }
+let arguments = CommandLine.arguments
+let source = try Data(contentsOf: URL(fileURLWithPath: arguments[1]))
+guard let font = CGFont(CGDataProvider(data: source as CFData)!) else { fatalError("fonte ilegível") }
 
-func bytes(_ valor: UInt32, _ quantos: Int) -> [UInt8] {
-    (0..<quantos).reversed().map { UInt8(truncatingIfNeeded: valor >> (8 * UInt32($0))) }
+func bytes(_ value: UInt32, _ count: Int) -> [UInt8] {
+    (0..<count).reversed().map { UInt8(truncatingIfNeeded: value >> (8 * UInt32($0))) }
 }
-func soma(_ dados: [UInt8]) -> UInt32 {
-    stride(from: 0, to: dados.count, by: 4).reduce(0) { total, inicio in
-        total &+ (0..<4).reduce(0) { $0 << 8 | UInt32(inicio + $1 < dados.count ? dados[inicio + $1] : 0) }
+func checksum(_ data: [UInt8]) -> UInt32 {
+    stride(from: 0, to: data.count, by: 4).reduce(0) { total, start in
+        total &+ (0..<4).reduce(0) { $0 << 8 | UInt32(start + $1 < data.count ? data[start + $1] : 0) }
     }
 }
 
-let quantas = CFArrayGetCount(fonte.tableTags!)
-let etiquetas = (0..<quantas)
-    .map { UInt32(truncatingIfNeeded: Int(bitPattern: CFArrayGetValueAtIndex(fonte.tableTags!, $0))) }
+let tableCount = CFArrayGetCount(font.tableTags!)
+let tags = (0..<tableCount)
+    .map { UInt32(truncatingIfNeeded: Int(bitPattern: CFArrayGetValueAtIndex(font.tableTags!, $0))) }
     .sorted()
-let potencia = UInt32(quantas).leadingZeroBitCount.distance(to: 31)
-var cabecalho = bytes(0x0001_0000, 4) + bytes(UInt32(quantas), 2) + bytes(16 << UInt32(potencia), 2)
-cabecalho += bytes(UInt32(potencia), 2) + bytes(UInt32(quantas * 16 - 16 << potencia), 2)
-var corpo: [UInt8] = []
-var inicioDaHead = 0
-for etiqueta in etiquetas {
-    var tabela = [UInt8](fonte.table(for: etiqueta)! as Data)
-    if etiqueta == 0x6865_6164 {  // head: a soma do arquivo inteiro é refeita no fim
-        inicioDaHead = 12 + quantas * 16 + corpo.count
-        tabela.replaceSubrange(8..<12, with: [0, 0, 0, 0])
+let power = UInt32(tableCount).leadingZeroBitCount.distance(to: 31)
+var header = bytes(0x0001_0000, 4) + bytes(UInt32(tableCount), 2) + bytes(16 << UInt32(power), 2)
+header += bytes(UInt32(power), 2) + bytes(UInt32(tableCount * 16 - 16 << power), 2)
+var body: [UInt8] = []
+var headStart = 0
+for tag in tags {
+    var table = [UInt8](font.table(for: tag)! as Data)
+    if tag == 0x6865_6164 {  // head: a soma do arquivo inteiro é refeita no fim
+        headStart = 12 + tableCount * 16 + body.count
+        table.replaceSubrange(8..<12, with: [0, 0, 0, 0])
     }
-    cabecalho += bytes(etiqueta, 4) + bytes(soma(tabela), 4)
-    cabecalho += bytes(UInt32(12 + quantas * 16 + corpo.count), 4) + bytes(UInt32(tabela.count), 4)
-    corpo += tabela + [UInt8](repeating: 0, count: (4 - tabela.count % 4) % 4)
+    header += bytes(tag, 4) + bytes(checksum(table), 4)
+    header += bytes(UInt32(12 + tableCount * 16 + body.count), 4) + bytes(UInt32(table.count), 4)
+    body += table + [UInt8](repeating: 0, count: (4 - table.count % 4) % 4)
 }
-var arquivo = cabecalho + corpo
-arquivo.replaceSubrange(inicioDaHead + 8..<inicioDaHead + 12, with: bytes(0xB1B0_AFBA &- soma(arquivo), 4))
-try Data(arquivo).write(to: URL(fileURLWithPath: argumentos[2]))
+var file = header + body
+file.replaceSubrange(headStart + 8..<headStart + 12, with: bytes(0xB1B0_AFBA &- checksum(file), 4))
+try Data(file).write(to: URL(fileURLWithPath: arguments[2]))
