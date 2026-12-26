@@ -44,13 +44,14 @@ body {
   background: var(--background);
   color: var(--text);
   font: 400 1rem/1.5 "Schibsted Grotesk", system-ui, sans-serif;
-  font-variant-numeric: tabular-nums;
   overflow-wrap: break-word;
 }
 h1, h2, h3, p, ul, dl, dd, figure, pre { margin: 0; padding: 0; }
 h1 { font-size: 1rem; font-weight: 800; }
-h2 { font-size: 1.375rem; font-weight: 800; line-height: 1.25; letter-spacing: -0.01em; }
+h2 { font-size: 1.375rem; font-weight: 800; line-height: 1.25; }
 h3 { font-size: 1rem; font-weight: 800; }
+/* No peso 800 o espaço da fonte fica estreito e gruda palavra curta. */
+h2, h3 { word-spacing: 0.1em; }
 p, li { text-wrap: pretty; }
 code, pre { font: inherit; font-weight: 600; }
 img, video { display: block; width: 100%; height: auto; }
@@ -98,7 +99,8 @@ svg[hidden] { display: none; }
 .bar h1 { flex: none; line-height: 2rem; }
 .bar nav { display: flex; gap: 0.375rem; height: 3.25rem; align-items: center; }
 .bar .button { padding-inline: 0.5rem; }
-.counter { display: flex; justify-content: space-between; width: 100%; height: var(--bar-pinned); align-items: center; gap: 1rem; }
+.counter { display: flex; justify-content: space-between; width: 100%; height: var(--bar-pinned); align-items: center; gap: 1rem; white-space: nowrap; }
+[data-count], [data-percent] { font-variant-numeric: tabular-nums; }
 @media (max-width: 359px) {
   .bar h1 { width: 100%; height: 1.75rem; }
   .bar nav { width: 100%; }
@@ -106,10 +108,10 @@ svg[hidden] { display: none; }
   .counter .unit { display: none; }
 }
 @media (min-width: 768px) {
-  .bar { height: var(--bar-pinned); flex-wrap: nowrap; justify-content: flex-start; gap: 1.5rem; }
+  .bar { height: var(--bar-pinned); flex-wrap: nowrap; justify-content: flex-start; gap: clamp(0.75rem, 1.6vw, 1.5rem); }
   .bar nav { gap: 0.5rem; }
-  .bar .button { padding-inline: 1rem; }
-  .counter { width: auto; margin-left: auto; gap: 1.5rem; }
+  .bar .button { padding-inline: clamp(0.75rem, 1.2vw, 1rem); }
+  .counter { width: auto; margin-left: auto; gap: clamp(0.75rem, 1.6vw, 1.5rem); }
 }
 
 .state { display: inline-flex; align-items: center; gap: 0.375rem; font-weight: 600; white-space: nowrap; }
@@ -162,12 +164,18 @@ summary:focus-visible { outline-offset: -3px; }
 /* O texto ocupa a largura toda, repartido em colunas. */
 .content { display: grid; gap: 2.5rem; padding-block: 1.5rem 3rem; }
 .columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: 1.5rem 2.5rem; }
+/* Com duas colunas, o primeiro bloco toma a linha e o terceiro não fica sozinho. */
+@media (min-width: 40.5rem) and (max-width: 61.9rem) { .columns > :first-child { grid-column: 1 / -1; } }
 .columns > div, .stack { display: grid; gap: 0.75rem; align-content: start; }
 .bullets { padding-left: 1.125rem; list-style-type: "■  "; }
 .bullets li + li { margin-top: 0.5rem; }
 .bullets ::marker { color: var(--accent); }
 .commands { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.75rem; border-top: 1px solid var(--line); padding-top: 0.5rem; }
 .commands span { color: var(--text-soft); font-weight: 400; }
+.stack h3:not(:first-child) { margin-top: 1rem; }
+.keys > div { display: flex; justify-content: space-between; gap: 1rem; padding-block: 0.375rem; border-top: 1px solid var(--line); }
+.keys dt { font-weight: 600; }
+.keys dd { text-align: right; }
 .limits { list-style: none; columns: 18rem; column-gap: 2.5rem; }
 .limits li { break-inside: avoid; padding-bottom: 1rem; }
 figure { display: grid; gap: 1rem 2.5rem; align-items: start; }

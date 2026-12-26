@@ -98,8 +98,9 @@
             <span class="state"><svg aria-hidden="true"><use href="#i-queued"/></svg><span>na fila</span></span>
           </summary>
           <div class="content">
-            <h2>Cada estado da lista tem ícone e palavra</h2>
-            <dl class="states">
+            <div class="stack">
+              <h2>Cada estado da lista tem ícone e palavra</h2>
+              <dl class="states">
               <div>
                 <dt><span class="state"><svg aria-hidden="true"><use href="#i-searching"/></svg><span>buscando metadados</span></span></dt>
                 <dd class="pieces" aria-hidden="true"><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i></dd>
@@ -145,7 +146,8 @@
                 <dd class="pieces" aria-hidden="true"><i></i><i></i><i class="missing"></i><i></i><i class="failed"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="failed"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i></dd>
                 <dd>A linha diz o motivo, como pasta que sumiu, e “Tentar de novo” repete.</dd>
               </div>
-            </dl>
+              </dl>
+            </div>
             <div class="stack">
               <h3>Cada quadrado do mapa é um pedaço</h3>
               <div class="legend">
@@ -174,6 +176,11 @@
                 <li>Arquivo maior que o do torrent é recusado, para não ser cortado.</li>
                 <li>Ao remover apagando, a janela lista antes o que já estava na pasta e sai junto, e o que fica.</li>
               </ul>
+              <h3>Na linha de comando</h3>
+              <pre class="commands"><code><span># os arquivos, com o índice de cada um</span>
+./seedpace files arquivo.torrent
+<span># só o primeiro e o terceiro, em outra pasta</span>
+./seedpace download arquivo.torrent --only 0,2 --dir ~/Videos</code></pre>
             </figcaption>
             <picture>
               <source media="(prefers-color-scheme: light)" srcset="media/window-add-existing-light-960x600.png">
@@ -188,7 +195,7 @@
             <span class="state"><svg aria-hidden="true"><use href="#i-stopped"/></svg><span>parado</span></span>
           </summary>
           <div class="content">
-            <div class="columns build">
+            <div class="columns">
               <div>
                 <h2>Compilar e usar</h2>
                 <p>O seedpace é um cliente de torrent para desktop, todo em Rust. Ainda não tem instalador: você compila com o Rust 1.97.1 ou mais novo.</p>
@@ -218,6 +225,15 @@ cd target/release</code></pre>
               <figcaption class="stack">
                 <h3>A janela de verdade, com três torrents</h3>
                 <p id="about-video">Vídeo de 52 segundos, sem som, gravado do app. Três torrents são adicionados, e o primeiro vai só com dois dos três arquivos. Um baixa por vez: o segundo é pausado no meio, o terceiro ocupa a vaga, e ao retomar ele volta a baixar. No fim os três semeiam.</p>
+                <h3>Atalhos</h3>
+                <dl class="keys">
+                  <div><dt>Cmd/Ctrl+O</dt><dd>abrir <code>.torrent</code></dd></div>
+                  <div><dt>Cmd/Ctrl+V</dt><dd>colar magnet</dd></div>
+                  <div><dt>Cmd/Ctrl+F</dt><dd>filtrar por nome</dd></div>
+                  <div><dt>Cmd/Ctrl+,</dt><dd>ajustes</dd></div>
+                  <div><dt>Espaço</dt><dd>pausar ou retomar</dd></div>
+                  <div><dt>Delete ou Backspace</dt><dd>remover, com confirmação</dd></div>
+                </dl>
               </figcaption>
             </figure>
 

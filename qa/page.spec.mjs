@@ -127,6 +127,8 @@ for (const [width, height] of SIZES) {
         for (const name of ROWS) await expect(page.locator(`#${name} h2`).first()).toBeVisible();
         await scrollTo(page, 0);
         expect(await page.evaluate(inspect)).toEqual([]);
+        // Os cliques rolam a página: a foto espera os últimos pedaços acenderem.
+        await page.waitForTimeout(800);
         await shoot(page, "open", true);
         expect(errors).toEqual([]);
       });
