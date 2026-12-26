@@ -24,14 +24,15 @@ A passagem anterior, a única em que alguém operou a janela real critério por 
 | CI `51894667447` | `2e62def` | `code (ubuntu-latest)` | passou: 216 testes, 3 de carga ignorados, em 23 min |
 | | | `code (windows-latest)` | passou: 190 testes, 3 de carga ignorados, em 37 min |
 | | | `dependencies` | passou |
+| CI [51937408953](https://github.com/edsuuu/seedpace/actions/runs/51937408953) | `18da8cd`, na `main` | `code (macos-latest)` | passou: 232 testes, 3 de carga ignorados, em 17 min |
+| | | `code (ubuntu-latest)` | passou: 216 testes, 3 de carga ignorados, em 15 min |
+| | | `code (windows-latest)` | passou: 190 testes, 3 de carga ignorados, em 16 min |
+| | | `dependencies` | passou |
 | Page `51887655483` | `538e9e2` | `page` | passou: 114 casos em Chromium, Firefox e WebKit |
+| Page [51907187435](https://github.com/edsuuu/seedpace/actions/runs/51907187435) | `5aff1a0`, na `main` | `page` | passou: 117 casos em Chromium, Firefox e WebKit |
+| pages [51907187537](https://github.com/edsuuu/seedpace/actions/runs/51907187537) | `5aff1a0`, na `main` | publicação | passou: <https://edsuuu.github.io/seedpace/> responde 200 com o mesmo HTML da `main` |
 
-O `ci.yml` não roda quando só mudam documentos, e o `page.yml` só roda quando muda a página. Nenhum arquivo de código mudou depois de `2e62def`, nem da página depois de `538e9e2`. Para conferir, os dois comandos não mostram nada:
-
-```sh
-git diff --stat 2e62def -- . ':!docs' ':!*.md'
-git diff --stat 538e9e2 -- site qa docs/design-system.html
-```
+O `ci.yml` não roda em envio que só muda documentos, e o `page.yml` só roda quando muda a página. Entre `2e62def` e `18da8cd` nenhum arquivo do aplicativo mudou: fora de `docs/` e dos `.md`, só o próprio `ci.yml`, um caso novo em `qa/page.spec.mjs` e a correção de `site/pieces.js` que ele cobre.
 
 ## Os 25 critérios
 
@@ -39,7 +40,7 @@ Os critérios estão em [objetivo.md](objetivo.md). "Suíte" é `cargo test --wo
 
 | Nº | Critério | Estado | Comando e prova desta passagem |
 |---|---|---|---|
-| 1 | Compila e testa | passou, menos o macOS no GitHub | Suíte no macOS e execução `51894667447` em Linux e Windows, com `seedpace.exe` e `seedpace-app.exe` no artefato. O job do macOS só roda na `main`. |
+| 1 | Compila e testa | passou | Suíte neste Mac e execução [51937408953](https://github.com/edsuuu/seedpace/actions/runs/51937408953) em macOS, Linux e Windows. `seedpace.exe` e `seedpace-app.exe` estão no artefato da `51894667447`. |
 | 2 | Baixar por `.torrent` | passou | Suíte: `creates_downloads_and_the_files_match`, que compara SHA-256. Exemplo do README com o binário `--release`: arquivos iguais aos da origem (`diff -r`). |
 | 3 | Magnet | passou | Suíte: os sete testes de `magnet.rs`, `magnet_killed_before_metadata_keeps_the_dir_and_the_files` e `canceling_a_magnet_search_abandons_it_and_leaving_it_searching_does_not`. Magnet do exemplo do README: arquivos iguais. |
 | 4 | Pasta e arquivos | passou | Suíte: `downloads_only_the_selected_files`, `selecting_one_more_file_downloads_what_was_missing`, `foreign_file_with_same_name_is_rejected_and_unchanged`, `larger_file_is_rejected_even_with_confirmation`, `destination_of_another_listed_torrent_is_rejected`. |
@@ -61,7 +62,7 @@ Os critérios estão em [objetivo.md](objetivo.md). "Suíte" é `cargo test --wo
 | 20 | Uma instância | passou | Suíte: `second_instance_is_rejected_and_the_state_is_untouched` e `changes_are_saved_and_the_second_instance_exits_with_3`. O aviso em diálogo do sistema não foi visto. |
 | 21 | Limpeza | passou | Depois de tudo, `pgrep -fl "target/(debug\|release)/(seedpace\|examples/demo)"` e `lsof -nP -iTCP:4250-4259 -sTCP:LISTEN` voltaram vazios. |
 | 22 | Sem dados pessoais | passou | `git grep -nIE "/Users/[a-z]\|/home/[a-z]"` não acha nada. As imagens abertas nesta passagem só têm conteúdo de exemplo e `~/Downloads`. |
-| 23 | README | passou, menos o `git clone` | Seguido com os binários `--release`: `.torrent` e magnet pela linha de comando e a imagem de disco pela janela, os três iguais à origem. Na janela, o Enter veio do `--script`, e a pasta pessoal era temporária. Foi na pasta de trabalho, não num clone limpo. O `git clone` por https não foi testado: o repositório é privado. |
+| 23 | README | passou | Seguido com os binários `--release`: `.torrent` e magnet pela linha de comando e a imagem de disco pela janela, os três iguais à origem. Na janela, o Enter veio do `--script`, e a pasta pessoal era temporária. Foi na pasta de trabalho, não num clone limpo. O repositório era privado nesta passagem. Agora é público, e o `git clone` por https funcionou sem credencial, no commit `18da8cd`; os passos seguintes não foram refeitos a partir dele. |
 | 24 | Página | passou, com uma diferença | Execução `51887655483`: 114 casos em Chromium, Firefox e WebKit, de 320 a 1920 px, com e sem JavaScript e movimento reduzido. A diferença: o vídeo e o print ficam dentro da linha `compilar-e-usar`, não na primeira dobra, por decisão da ficha de design. |
 | 25 | Repositório | passou | `test -e` em `LICENSE`, `NOTICE`, `licencas-terceiros.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, `.github/` e `docs/primeiras-tarefas.md`, e um laço nos links relativos dos `.md`: nenhum quebrado. |
 
@@ -71,7 +72,7 @@ Os critérios estão em [objetivo.md](objetivo.md). "Suíte" é `cargo test --wo
 |---|---|---|
 | Página testada em Chromium, Firefox e WebKit, com o teste no repositório e no CI | passou | `qa/page.spec.mjs`, no workflow `Page`, execução `51887655483`. |
 | Código em inglês | cumprido | Crates, scripts, página, testes, comandos, opções, JSON e nomes em disco. Texto de tela, comentário e documento em português. |
-| Uma linguagem por projeto | não cumprido | O aplicativo é todo em Rust. Ficam uma ferramenta em Python (`scripts/licenses.py`), uma em Swift (`assets/fonts/converter.swift`) e o teste da página em Node (`qa/`). |
+| Uma linguagem por projeto | resolvido pelo dono | Em 26/12/2026 ele autorizou manter os scripts em Python (`scripts/licenses.py`). O aplicativo é todo em Rust. `assets/fonts/converter.swift` só converte as fontes de WOFF2 para TTF com o CoreText do macOS, à mão, quando uma fonte muda: não entra na compilação, no CI nem no programa. O teste da página (`qa/`) é em Node, por causa do Playwright. |
 | Janela testada com o `appassert`, em 100, 125 e 150% | não testado | Não há teste no repositório. |
 
 ## Defeito achado e corrigido
