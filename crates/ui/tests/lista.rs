@@ -1,14 +1,14 @@
 //! O que a pessoa faz na lista, com mouse, teclado e leitor de tela.
 
-mod apoio;
+mod support;
 
 use std::time::{Duration, Instant};
 
-use apoio::{linhas, muitos, open, pedidos, selecionadas, sessao, torrent};
 use egui::{Event, Key, Modifiers, accesskit::Role};
 use egui_kittest::kittest::{NodeT, Queryable};
 use seedpace_core::{Source, State, Theme};
 use seedpace_ui::Request;
+use support::{many, open, requests, rows, selected_names, session, torrent};
 
 const JANELA: [f32; 2] = [1280.0, 800.0];
 
@@ -30,7 +30,7 @@ fn linha_diz_nome_estado_progresso_velocidade_e_tempo() {
     let mut com_erro = torrent(3, "mapas", State::Failed);
     com_erro.error = Some("disco cheio".into());
     let janela = open(vec![baixando, preso, com_erro], Theme::Dark, JANELA, 1.0);
-    let nomes: Vec<String> = linhas(&janela).into_iter().map(|(name, _)| name).collect();
+    let nomes: Vec<String> = rows(&janela).into_iter().map(|(name, _)| name).collect();
     assert_eq!(
         nomes,
         [
@@ -43,7 +43,7 @@ fn linha_diz_nome_estado_progresso_velocidade_e_tempo() {
 
 #[test]
 fn nenhum_controle_fica_sem_nome_e_a_lista_diz_o_total() {
-    for torrents in [vec![], sessao(), muitos(10_000)] {
+    for torrents in [vec![], session(), many(10_000)] {
         let total = torrents.len();
         let janela = open(torrents, Theme::Dark, [960.0, 600.0], 1.0);
         assert_eq!(janela.unnamed_widgets(), Vec::<String>::new());
@@ -57,11 +57,11 @@ fn nenhum_controle_fica_sem_nome_e_a_lista_diz_o_total() {
 
 #[test]
 fn setas_home_end_e_paginas_andam_e_mantem_a_linha_a_vista() {
-    let mut janela = open(muitos(10_000), Theme::Dark, JANELA, 1.0);
+    let mut janela = open(many(10_000), Theme::Dark, JANELA, 1.0);
     let mut ir = |tecla, esperado: &str| {
         janela.key_press(tecla);
         janela.run();
-        let escolhidas = selecionadas(&janela);
+        let escolhidas = selected_names(&janela);
         assert_eq!(escolhidas.len(), 1, "{tecla:?}: {escolhidas:?}");
         assert!(
             escolhidas[0].ends_with(esperado),
@@ -92,27 +92,27 @@ fn shift_estende_comando_a_seleciona_tudo_e_clique_com_modificador_soma() {
     janela.key_press(Key::ArrowDown);
     janela.key_press_modifiers(Modifiers::SHIFT, Key::ArrowDown);
     janela.run();
-    assert_eq!(selecionadas(&janela), ["um", "dois"]);
+    assert_eq!(selected_names(&janela), ["um", "dois"]);
 
     janela.key_press_modifiers(Modifiers::COMMAND, Key::A);
     janela.run();
-    assert_eq!(selecionadas(&janela), ["um", "dois", "tres"]);
+    assert_eq!(selected_names(&janela), ["um", "dois", "tres"]);
 
     janela.get_by_label_contains("um, ").click();
     janela.run();
-    assert_eq!(selecionadas(&janela), ["um"]);
+    assert_eq!(selected_names(&janela), ["um"]);
     janela
         .get_by_label_contains("tres, ")
         .click_modifiers(Modifiers::COMMAND);
     janela.run();
-    assert_eq!(selecionadas(&janela), ["um", "tres"]);
+    assert_eq!(selected_names(&janela), ["um", "tres"]);
     janela.get_by_label_contains("um, ").click();
     janela.run();
     janela
         .get_by_label_contains("tres, ")
         .click_modifiers(Modifiers::SHIFT);
     janela.run();
-    assert_eq!(selecionadas(&janela), ["um", "dois", "tres"]);
+    assert_eq!(selected_names(&janela), ["um", "dois", "tres"]);
 }
 
 #[test]
@@ -122,20 +122,20 @@ fn espaco_pausa_quem_anda_e_retoma_quando_ninguem_anda() {
     let mut janela = open(torrents, Theme::Dark, JANELA, 1.0);
     janela.key_press(Key::Space);
     janela.run();
-    assert_eq!(pedidos(&mut janela), [], "nada selecionado, nada a fazer");
+    assert_eq!(requests(&mut janela), [], "nada selecionado, nada a fazer");
 
     janela.key_press_modifiers(Modifiers::COMMAND, Key::A);
     janela.key_press(Key::Space);
     janela.run();
     assert_eq!(
-        pedidos(&mut janela),
+        requests(&mut janela),
         [Request::Pause(um), Request::Pause(dois)]
     );
     janela.key_press(Key::End);
     janela.run();
     janela.key_press(Key::Space);
     janela.run();
-    assert_eq!(pedidos(&mut janela), [Request::Resume(tres_)]);
+    assert_eq!(requests(&mut janela), [Request::Resume(tres_)]);
 }
 
 #[test]
@@ -151,7 +151,7 @@ fn delete_confirma_antes_e_esc_desiste() {
     janela.key_press(Key::Escape);
     janela.run();
     assert!(janela.query_by_role(Role::Dialog).is_none());
-    assert_eq!(pedidos(&mut janela), []);
+    assert_eq!(requests(&mut janela), []);
 
     // Enter logo depois de abrir cai em "Cancelar".
     janela.key_press(Key::Delete);
@@ -159,7 +159,7 @@ fn delete_confirma_antes_e_esc_desiste() {
     janela.key_press(Key::Enter);
     janela.run();
     assert!(janela.query_by_role(Role::Dialog).is_none());
-    assert_eq!(pedidos(&mut janela), []);
+    assert_eq!(requests(&mut janela), []);
 
     janela.key_press(Key::Delete);
     janela.run();
@@ -168,7 +168,7 @@ fn delete_confirma_antes_e_esc_desiste() {
     janela.run();
     janela.key_press(Key::Enter);
     janela.run();
-    assert_eq!(pedidos(&mut janela), [Request::Remove(um, false)]);
+    assert_eq!(requests(&mut janela), [Request::Remove(um, false)]);
 }
 
 #[test]
@@ -181,7 +181,7 @@ fn dialogo_aberto_segura_o_teclado_da_lista() {
     janela.key_press_modifiers(Modifiers::COMMAND, Key::A);
     janela.key_press(Key::Escape);
     janela.run();
-    assert_eq!(selecionadas(&janela), ["um"]);
+    assert_eq!(selected_names(&janela), ["um"]);
 }
 
 #[test]
@@ -192,9 +192,9 @@ fn filtro_pelo_teclado_solta_quem_sumiu_e_esc_volta_para_a_lista() {
     janela.run();
     janela.event(Event::Text("DOI".into()));
     janela.run();
-    assert_eq!(linhas(&janela).len(), 1);
+    assert_eq!(rows(&janela).len(), 1);
     assert_eq!(
-        selecionadas(&janela),
+        selected_names(&janela),
         [""; 0],
         "o escondido saiu da seleção"
     );
@@ -208,10 +208,10 @@ fn filtro_pelo_teclado_solta_quem_sumiu_e_esc_volta_para_a_lista() {
     assert!(janela.query_by_label("Nada por aqui").is_some());
     janela.key_press(Key::Escape);
     janela.run();
-    assert_eq!(linhas(&janela).len(), 3);
+    assert_eq!(rows(&janela).len(), 3);
     janela.key_press(Key::ArrowDown);
     janela.run();
-    assert_eq!(selecionadas(&janela).len(), 1);
+    assert_eq!(selected_names(&janela).len(), 1);
 }
 
 #[test]
@@ -223,7 +223,7 @@ fn colar_aceita_magnet_e_explica_quando_nao_e() {
     janela.event(Event::Paste(format!(" {magnet}\n")));
     janela.run();
     assert_eq!(
-        pedidos(&mut janela),
+        requests(&mut janela),
         [Request::Preview(Source::Magnet(magnet.into()))]
     );
     // "Deixar buscando" fecha o diálogo sem cancelar.
@@ -231,7 +231,7 @@ fn colar_aceita_magnet_e_explica_quando_nao_e() {
     janela.run();
     janela.event(Event::Paste("çççççççççç".into()));
     janela.run();
-    assert_eq!(pedidos(&mut janela), []);
+    assert_eq!(requests(&mut janela), []);
     assert!(janela.query_by_label_contains("não é um magnet").is_some());
 }
 
@@ -243,7 +243,7 @@ fn botoes_atalhos_e_ajustes_pedem_ao_app() {
     janela.key_press_modifiers(Modifiers::COMMAND, Key::O);
     janela.run();
     assert_eq!(
-        pedidos(&mut janela),
+        requests(&mut janela),
         [Request::PickTorrents, Request::PickTorrents]
     );
 
@@ -251,12 +251,12 @@ fn botoes_atalhos_e_ajustes_pedem_ao_app() {
     janela.run();
     janela.get_by_label("Tema claro").click();
     janela.run();
-    assert_eq!(pedidos(&mut janela), [], "nada vale antes de salvar");
+    assert_eq!(requests(&mut janela), [], "nada vale antes de salvar");
     janela.get_by_label("Salvar").click();
     janela.run();
     let mut esperada = janela.state().snapshot.config.clone();
     esperada.theme = Theme::Light;
-    assert_eq!(pedidos(&mut janela), [Request::Configure(esperada)]);
+    assert_eq!(requests(&mut janela), [Request::Configure(esperada)]);
 }
 
 #[test]
@@ -264,7 +264,7 @@ fn estados_filtram_e_o_cabecalho_ordena_e_volta_para_a_fila() {
     let mut janela = open(tres(), Theme::Dark, JANELA, 1.0);
     janela.get_by_label("Parados, 1").click();
     janela.run();
-    assert_eq!(linhas(&janela).len(), 1);
+    assert_eq!(rows(&janela).len(), 1);
     janela.get_by_label("Todos, 3").click();
     janela.run();
 
@@ -273,7 +273,7 @@ fn estados_filtram_e_o_cabecalho_ordena_e_volta_para_a_fila() {
             .get_by_role_and_label(Role::ColumnHeader, "Nome")
             .click();
         janela.run();
-        let nomes: Vec<String> = linhas(&janela)
+        let nomes: Vec<String> = rows(&janela)
             .into_iter()
             .map(|(name, _)| name.split(',').next().unwrap().to_owned())
             .collect();
@@ -286,7 +286,7 @@ fn estados_filtram_e_o_cabecalho_ordena_e_volta_para_a_fila() {
 
 #[test]
 fn tab_percorre_tudo_e_a_lista_ocupa_uma_parada_so() {
-    let mut janela = open(sessao(), Theme::Dark, JANELA, 1.0);
+    let mut janela = open(session(), Theme::Dark, JANELA, 1.0);
     let mut paradas = vec![];
     for _ in 0..40 {
         janela.key_press(Key::Tab);
@@ -325,7 +325,7 @@ fn tab_percorre_tudo_e_a_lista_ocupa_uma_parada_so() {
 }
 
 /// Seleciona pelo teclado e rola com a roda até a seleção sair da vista.
-fn selecionar_e_rolar_para_longe(janela: &mut apoio::Janela, atalho: (Modifiers, Key)) {
+fn selecionar_e_rolar_para_longe(janela: &mut support::Window, atalho: (Modifiers, Key)) {
     janela.key_press_modifiers(atalho.0, atalho.1);
     janela.run();
     janela.hover_at(egui::pos2(640.0, 400.0));
@@ -339,21 +339,21 @@ fn selecionar_e_rolar_para_longe(janela: &mut apoio::Janela, atalho: (Modifiers,
     // A roda desliza por alguns quadros.
     janela.run_steps(12);
     assert!(
-        !linhas(janela)
+        !rows(janela)
             .iter()
             .any(|(name, _)| name.contains("-00000,")),
         "a roda não tirou a linha da vista"
     );
 }
 
-fn linha_em_foco(janela: &apoio::Janela) -> Option<String> {
+fn linha_em_foco(janela: &support::Window) -> Option<String> {
     janela
         .query_all_by_role(Role::Row)
         .find(|row| row.is_focused())
         .and_then(|row| row.accesskit_node().label())
 }
 
-fn tab_ate_a_lista(janela: &mut apoio::Janela, modificador: Modifiers) -> String {
+fn tab_ate_a_lista(janela: &mut support::Window, modificador: Modifiers) -> String {
     for _ in 0..40 {
         janela.key_press_modifiers(modificador, Key::Tab);
         janela.run();
@@ -367,17 +367,17 @@ fn tab_ate_a_lista(janela: &mut apoio::Janela, modificador: Modifiers) -> String
 #[test]
 fn tab_depois_de_rolar_volta_para_a_linha_em_que_as_teclas_agem() {
     for modificador in [Modifiers::NONE, Modifiers::SHIFT] {
-        let torrents = muitos(10_000);
+        let torrents = many(10_000);
         let primeiro = torrents[0].id;
         let mut janela = open(torrents, Theme::Dark, JANELA, 1.0);
         selecionar_e_rolar_para_longe(&mut janela, (Modifiers::NONE, Key::ArrowDown));
 
         let em_foco = tab_ate_a_lista(&mut janela, modificador);
         assert!(em_foco.contains("-00000,"), "{modificador:?}: {em_foco}");
-        assert_eq!(selecionadas(&janela).len(), 1);
+        assert_eq!(selected_names(&janela).len(), 1);
         janela.key_press(Key::Space);
         janela.run();
-        assert_eq!(pedidos(&mut janela), [Request::Pause(primeiro)]);
+        assert_eq!(requests(&mut janela), [Request::Pause(primeiro)]);
         janela.key_press(Key::ArrowDown);
         janela.run();
         let em_foco = linha_em_foco(&janela).expect("a seta mantém o foco na lista");
@@ -387,7 +387,7 @@ fn tab_depois_de_rolar_volta_para_a_linha_em_que_as_teclas_agem() {
 
 #[test]
 fn tab_depois_de_rolar_nao_desfaz_a_selecao_multipla() {
-    let mut janela = open(muitos(200), Theme::Dark, JANELA, 1.0);
+    let mut janela = open(many(200), Theme::Dark, JANELA, 1.0);
     selecionar_e_rolar_para_longe(&mut janela, (Modifiers::COMMAND, Key::A));
     tab_ate_a_lista(&mut janela, Modifiers::NONE);
     assert!(janela.query_by_label("200 selecionados").is_some());
@@ -395,7 +395,7 @@ fn tab_depois_de_rolar_nao_desfaz_a_selecao_multipla() {
 
 #[test]
 fn esc_no_filtro_volta_para_a_linha_mesmo_longe_do_comeco() {
-    let mut janela = open(muitos(10_000), Theme::Dark, JANELA, 1.0);
+    let mut janela = open(many(10_000), Theme::Dark, JANELA, 1.0);
     janela.key_press_modifiers(Modifiers::COMMAND, Key::F);
     janela.run();
     janela.event(Event::Text("-00500".into()));
@@ -407,12 +407,12 @@ fn esc_no_filtro_volta_para_a_linha_mesmo_longe_do_comeco() {
     janela.run();
     let em_foco = linha_em_foco(&janela).expect("Esc devolve o foco à lista");
     assert!(em_foco.contains("-00500,"), "{em_foco}");
-    assert_eq!(selecionadas(&janela).len(), 1);
+    assert_eq!(selected_names(&janela).len(), 1);
 }
 
 #[test]
 fn fechar_o_dialogo_depois_de_rolar_volta_para_a_linha() {
-    let mut janela = open(muitos(10_000), Theme::Dark, JANELA, 1.0);
+    let mut janela = open(many(10_000), Theme::Dark, JANELA, 1.0);
     selecionar_e_rolar_para_longe(&mut janela, (Modifiers::NONE, Key::ArrowDown));
     janela.key_press(Key::Delete);
     janela.run();
@@ -424,15 +424,15 @@ fn fechar_o_dialogo_depois_de_rolar_volta_para_a_linha() {
 
 #[test]
 fn leitor_de_tela_que_foca_uma_linha_passa_a_agir_nela() {
-    let torrents = muitos(10_000);
+    let torrents = many(10_000);
     let mut janela = open(torrents.clone(), Theme::Dark, JANELA, 1.0);
     selecionar_e_rolar_para_longe(&mut janela, (Modifiers::NONE, Key::ArrowDown));
-    let (primeira, _) = linhas(&janela).remove(0);
+    let (primeira, _) = rows(&janela).remove(0);
     janela.get_by_label(&primeira).focus();
     janela.run();
     assert_eq!(linha_em_foco(&janela), Some(primeira.clone()));
     let name = primeira.split(',').next().unwrap();
-    assert_eq!(selecionadas(&janela), [name]);
+    assert_eq!(selected_names(&janela), [name]);
     janela.key_press(Key::Delete);
     janela.run();
     assert!(janela.query_by_role(Role::Dialog).is_some());
@@ -444,7 +444,7 @@ fn leitor_de_tela_que_foca_uma_linha_passa_a_agir_nela() {
         .iter()
         .find(|torrent| torrent.name == name)
         .unwrap();
-    assert_eq!(pedidos(&mut janela), [Request::Remove(alvo.id, false)]);
+    assert_eq!(requests(&mut janela), [Request::Remove(alvo.id, false)]);
 }
 
 #[test]
@@ -452,13 +452,13 @@ fn a_agua_so_pede_quadro_novo_enquanto_algo_muda() {
     let mut torrents = vec![torrent(1, "um", State::Downloading)];
     torrents[0].piece_bar = vec![0; 48];
     let mut janela = open(torrents, Theme::Dark, JANELA, 1.0);
-    let parada = |janela: &apoio::Janela| {
+    let parada = |janela: &support::Window| {
         janela.output().viewport_output[&egui::ViewportId::ROOT].repaint_delay
             > Duration::from_secs(1)
     };
     assert!(parada(&janela), "sem novidade a janela não redesenha");
 
-    let chegou = |janela: &mut apoio::Janela, nivel| {
+    let chegou = |janela: &mut support::Window, nivel| {
         janela.state_mut().snapshot.serial += 1;
         janela.state_mut().snapshot.torrents[0].piece_bar = vec![nivel; 48];
         janela.step();
@@ -476,14 +476,14 @@ fn a_agua_so_pede_quadro_novo_enquanto_algo_muda() {
 
 #[test]
 fn dez_mil_linhas_custam_menos_de_4_ms_por_quadro() {
-    let mut janela = open(muitos(10_000), Theme::Dark, [1600.0, 1000.0], 1.0);
+    let mut janela = open(many(10_000), Theme::Dark, [1600.0, 1000.0], 1.0);
     // Só as linhas à vista são desenhadas. Contar não depende da carga da máquina; cronometrar depende.
     let desenhadas = janela.query_all_by_role(Role::Row).count();
     assert!(
         (1..100).contains(&desenhadas),
         "{desenhadas} linhas desenhadas"
     );
-    let medir = |janela: &mut apoio::Janela, novo_retrato: bool| {
+    let medir = |janela: &mut support::Window, novo_retrato: bool| {
         let inicio = Instant::now();
         for _ in 0..100 {
             janela.state_mut().snapshot.serial += u64::from(novo_retrato);
@@ -508,7 +508,7 @@ fn dez_mil_linhas_custam_menos_de_4_ms_por_quadro() {
 #[test]
 fn janela_minuscula_nao_derruba_a_tela() {
     for size in [[375.0, 200.0], [120.0, 60.0]] {
-        open(sessao(), Theme::Light, size, 1.0);
+        open(session(), Theme::Light, size, 1.0);
         open(vec![], Theme::Light, size, 1.0);
     }
 }

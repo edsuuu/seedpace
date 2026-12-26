@@ -3,16 +3,16 @@
 //! Só no macOS: cada sistema desenha a letra um pouco diferente.
 #![cfg(target_os = "macos")]
 
-mod apoio;
+mod support;
 
 use std::path::PathBuf;
 
-use apoio::{Janela, details, muitos, open, preview, sessao};
 use egui::{Event, Key, Modifiers, accesskit::Role};
 use egui_kittest::kittest::Queryable;
 use egui_kittest::{SnapshotOptions, SnapshotResults};
 use seedpace_core::{Error, PreviewFile, Source, State, Summary, Theme};
 use seedpace_ui::Preexisting;
+use support::{Window, details, many, open, preview, session};
 
 const TAMANHOS: [[f32; 2]; 3] = [[960.0, 600.0], [1280.0, 800.0], [1600.0, 1000.0]];
 
@@ -20,7 +20,7 @@ fn fotografar(
     cena: &str,
     torrents: &[Summary],
     tamanhos: &[[f32; 2]],
-    preparar: impl Fn(&mut Janela),
+    preparar: impl Fn(&mut Window),
 ) {
     let mut resultados = SnapshotResults::new();
     fotografar_em(&mut resultados, cena, torrents, tamanhos, preparar);
@@ -31,7 +31,7 @@ fn fotografar_em(
     cena: &str,
     torrents: &[Summary],
     tamanhos: &[[f32; 2]],
-    preparar: impl Fn(&mut Janela),
+    preparar: impl Fn(&mut Window),
 ) {
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/evidencias/design");
     let opcoes = SnapshotOptions::new().output_path(dir);
@@ -58,7 +58,9 @@ fn fotografar_em(
 
 #[test]
 fn sessao_com_todos_os_estados() {
-    fotografar("full", &sessao(), &TAMANHOS, |janela| selecionar(janela, 0));
+    fotografar("full", &session(), &TAMANHOS, |janela| {
+        selecionar(janela, 0)
+    });
 }
 
 #[test]
@@ -68,7 +70,7 @@ fn vazia() {
 
 #[test]
 fn dez_mil_itens_com_varios_selecionados() {
-    fotografar("ten-thousand", &muitos(10_000), &TAMANHOS[..1], |janela| {
+    fotografar("ten-thousand", &many(10_000), &TAMANHOS[..1], |janela| {
         janela.key_press(Key::End);
         janela.key_press(Key::PageUp);
         janela.run();
@@ -80,7 +82,7 @@ fn dez_mil_itens_com_varios_selecionados() {
 
 #[test]
 fn nome_longo_e_aviso() {
-    let mut torrents = sessao();
+    let mut torrents = session();
     torrents.truncate(4);
     torrents[0].name = format!(
         "gravacoes-de-campo-{}-parte-07-de-12.tar.zst",
@@ -95,7 +97,7 @@ fn nome_longo_e_aviso() {
 
 #[test]
 fn filtro_sem_resultado() {
-    fotografar("no-results", &sessao(), &TAMANHOS[1..2], |janela| {
+    fotografar("no-results", &session(), &TAMANHOS[1..2], |janela| {
         janela.key_press_modifiers(Modifiers::COMMAND, Key::F);
         janela.run();
         janela.event(Event::Text("orquestra".into()));
@@ -104,7 +106,7 @@ fn filtro_sem_resultado() {
 
 #[test]
 fn confirmar_remocao() {
-    fotografar("remove", &sessao(), &TAMANHOS[1..2], |janela| {
+    fotografar("remove", &session(), &TAMANHOS[1..2], |janela| {
         selecionar(janela, 0);
         janela.key_press(Key::Delete);
     });
@@ -112,13 +114,13 @@ fn confirmar_remocao() {
 
 #[test]
 fn ajustes() {
-    fotografar("settings", &sessao(), &TAMANHOS[1..2], |janela| {
+    fotografar("settings", &session(), &TAMANHOS[1..2], |janela| {
         janela.key_press_modifiers(Modifiers::COMMAND, Key::Comma);
     });
 }
 
 /// Seleciona a linha e entrega o detalhe dela, como o app faz.
-fn selecionar(janela: &mut Janela, row: usize) {
+fn selecionar(janela: &mut Window, row: usize) {
     let torrent = janela.state().snapshot.torrents[row].clone();
     janela.state_mut().details = Some((torrent.id, details(&torrent)));
     for _ in 0..=row {
@@ -129,7 +131,7 @@ fn selecionar(janela: &mut Janela, row: usize) {
 /// Os oito estados, mais "aguardando escolha" e "sem pares", no menor tamanho.
 #[test]
 fn detalhe_em_cada_estado() {
-    let todos = sessao();
+    let todos = session();
     let com_pares = |state: State| {
         todos
             .iter()
@@ -166,8 +168,8 @@ fn detalhe_em_cada_estado() {
     }
 }
 
-fn abrir_o_dialogo(janela: &mut Janela, fonte: Source) {
-    janela.state_mut().tela.open([fonte]);
+fn abrir_o_dialogo(janela: &mut Window, fonte: Source) {
+    janela.state_mut().screen.open([fonte]);
     janela.run();
 }
 
@@ -177,7 +179,7 @@ fn fonte() -> Source {
 
 #[test]
 fn adicionar_com_a_previa() {
-    fotografar("add", &sessao(), &TAMANHOS[..2], |janela| {
+    fotografar("add", &session(), &TAMANHOS[..2], |janela| {
         abrir_o_dialogo(janela, fonte());
         janela.state_mut().preview = Some(Ok(preview()));
     });
@@ -259,7 +261,7 @@ fn torrent_recusado() {
 
 #[test]
 fn remover_apagando() {
-    fotografar("remove-and-erase", &sessao(), &TAMANHOS[..1], |janela| {
+    fotografar("remove-and-erase", &session(), &TAMANHOS[..1], |janela| {
         selecionar(janela, 1);
         janela.key_press(Key::Delete);
         janela.run();
@@ -280,7 +282,7 @@ fn remover_apagando() {
 
 #[test]
 fn ajustes_no_menor_tamanho() {
-    fotografar("settings", &sessao(), &TAMANHOS[..1], |janela| {
+    fotografar("settings", &session(), &TAMANHOS[..1], |janela| {
         janela.key_press_modifiers(Modifiers::COMMAND, Key::Comma);
     });
 }

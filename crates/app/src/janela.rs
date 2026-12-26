@@ -10,13 +10,13 @@ use crate::{
     prova::Prova,
 };
 
-pub struct Janela<'a> {
-    tela: Screen,
+pub struct Window<'a> {
+    screen: Screen,
     ponte: &'a mut Ponte,
     prova: Option<Prova>,
 }
 
-impl<'a> Janela<'a> {
+impl<'a> Window<'a> {
     pub fn new(
         contexto: &egui::Context,
         ponte: &'a mut Ponte,
@@ -24,10 +24,14 @@ impl<'a> Janela<'a> {
         prova: Option<Prova>,
     ) -> Self {
         ponte.ligar(contexto);
-        let mut tela = Screen::default();
-        tela.home = std::env::home_dir().and_then(|home| seedpace_engine::real_path(&home).ok());
-        tela.open(fontes.iter().map(|text| fonte(text)));
-        Self { tela, ponte, prova }
+        let mut screen = Screen::default();
+        screen.home = std::env::home_dir().and_then(|home| seedpace_engine::real_path(&home).ok());
+        screen.open(fontes.iter().map(|text| fonte(text)));
+        Self {
+            screen,
+            ponte,
+            prova,
+        }
     }
 
     fn atender(&mut self, pedido: Request) {
@@ -39,12 +43,12 @@ impl<'a> Janela<'a> {
                     .add_filter("Torrent", &["torrent"])
                     .pick_files()
                     .unwrap_or_default();
-                self.tela
+                self.screen
                     .open(escolhidos.into_iter().map(seedpace_core::Source::File));
             }
             Request::PickFolder if !sozinha => {
                 if let Some(dir) = rfd::FileDialog::new().pick_folder() {
-                    self.tela.folder_picked(dir);
+                    self.screen.folder_picked(dir);
                 }
             }
             Request::OpenFolder(dir) if !sozinha => {
@@ -83,7 +87,7 @@ fn abrir_pasta(dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
-impl eframe::App for Janela<'_> {
+impl eframe::App for Window<'_> {
     fn raw_input_hook(&mut self, _: &egui::Context, input: &mut egui::RawInput) {
         if let Some(prova) = &mut self.prova {
             prova.input(input);
@@ -96,12 +100,12 @@ impl eframe::App for Janela<'_> {
         if let Some(theme) = self.prova.as_ref().and_then(|prova| prova.theme) {
             Arc::make_mut(&mut snapshot).config.theme = theme;
         }
-        let pedidos = self.tela.draw(ui, &self.ponte.frame_data(&snapshot));
-        if !pedidos.is_empty() {
+        let requests = self.screen.draw(ui, &self.ponte.frame_data(&snapshot));
+        if !requests.is_empty() {
             // O que a tela pediu pode ter mudado o que ela mostra.
             ui.ctx().request_repaint();
         }
-        for pedido in pedidos {
+        for pedido in requests {
             self.atender(pedido);
         }
         if let Some(prova) = &mut self.prova {

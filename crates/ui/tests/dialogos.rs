@@ -1,23 +1,23 @@
 //! Adicionar, remover, ajustes, avisos e o painel de detalhe, com teclado e leitor de tela.
 
-mod apoio;
+mod support;
 
 use std::{
     path::{Path, PathBuf},
     sync::Arc,
 };
 
-use apoio::{Janela, details, open, pedidos, preview, sessao, torrent};
 use egui::{DroppedFile, Event, HoveredFile, Key, Modifiers, accesskit::Role};
 use egui_kittest::kittest::{NodeT, Queryable};
 use seedpace_core::{AddOptions, Error, Id, Source, State, Theme};
 use seedpace_ui::{Preexisting, Request};
+use support::{Window, details, open, preview, requests, session, torrent};
 
 const JANELA: [f32; 2] = [1280.0, 800.0];
 const MINIMA: [f32; 2] = [960.0, 600.0];
 
-fn abrir_o_dialogo(janela: &mut Janela, fontes: Vec<Source>) {
-    janela.state_mut().tela.open(fontes);
+fn abrir_o_dialogo(janela: &mut Window, fontes: Vec<Source>) {
+    janela.state_mut().screen.open(fontes);
     janela.run();
 }
 
@@ -26,7 +26,7 @@ fn arquivo(name: &str) -> Source {
 }
 
 /// A prévia chegou.
-fn responder_previa(janela: &mut Janela) {
+fn responder_previa(janela: &mut Window) {
     janela.state_mut().preview = Some(Ok(preview()));
     janela.run();
 }
@@ -38,13 +38,13 @@ fn adicao() -> AddOptions {
     }
 }
 
-fn rotulo_do_dialogo(janela: &Janela) -> Option<String> {
+fn rotulo_do_dialogo(janela: &Window) -> Option<String> {
     janela
         .query_by_role(Role::Dialog)
         .and_then(|dialogo| dialogo.accesskit_node().label())
 }
 
-fn tem(janela: &Janela, text: &str) -> bool {
+fn tem(janela: &Window, text: &str) -> bool {
     janela.query_all_by_label_contains(text).next().is_some()
 }
 
@@ -53,7 +53,7 @@ fn adicionar_pede_a_previa_mostra_a_pasta_final_e_enter_confirma() {
     let mut janela = open(vec![], Theme::Dark, MINIMA, 1.0);
     abrir_o_dialogo(&mut janela, vec![arquivo("fotos.torrent")]);
     assert_eq!(
-        pedidos(&mut janela),
+        requests(&mut janela),
         [Request::Preview(arquivo("fotos.torrent"))]
     );
     assert!(tem(&janela, "Lendo o torrent"));
@@ -70,7 +70,10 @@ fn adicionar_pede_a_previa_mostra_a_pasta_final_e_enter_confirma() {
 
     janela.key_press(Key::Enter);
     janela.run();
-    assert_eq!(pedidos(&mut janela), [Request::Add(preview().id, adicao())]);
+    assert_eq!(
+        requests(&mut janela),
+        [Request::Add(preview().id, adicao())]
+    );
     assert!(tem(&janela, "Adicionando"));
     janela.state_mut().reply = Some(Ok(()));
     janela.run();
@@ -82,7 +85,7 @@ fn desmarcar_a_pasta_tira_os_de_dentro_da_soma_e_do_pedido() {
     let mut janela = open(vec![], Theme::Dark, JANELA, 1.0);
     abrir_o_dialogo(&mut janela, vec![arquivo("fotos.torrent")]);
     responder_previa(&mut janela);
-    pedidos(&mut janela);
+    requests(&mut janela);
     janela.get_by_label("dia 2/").click();
     janela.run();
     assert!(tem(&janela, "Escolhidos: 2 de 3"));
@@ -97,7 +100,10 @@ fn desmarcar_a_pasta_tira_os_de_dentro_da_soma_e_do_pedido() {
         at_top: true,
         ..adicao()
     };
-    assert_eq!(pedidos(&mut janela), [Request::Add(preview().id, esperada)]);
+    assert_eq!(
+        requests(&mut janela),
+        [Request::Add(preview().id, esperada)]
+    );
 }
 
 #[test]
@@ -107,7 +113,7 @@ fn arquivos_que_ja_existem_pedem_a_caixa_marcada_antes_de_seguir() {
     responder_previa(&mut janela);
     janela.key_press(Key::Enter);
     janela.run();
-    pedidos(&mut janela);
+    requests(&mut janela);
     janela.state_mut().reply = Some(Err(Error::DestinationOccupied {
         existing: vec![PathBuf::from("Downloads/fotos-da-serra/trilha.raw")],
     }));
@@ -136,7 +142,10 @@ fn arquivos_que_ja_existem_pedem_a_caixa_marcada_antes_de_seguir() {
         use_existing: true,
         ..adicao()
     };
-    assert_eq!(pedidos(&mut janela), [Request::Add(preview().id, esperada)]);
+    assert_eq!(
+        requests(&mut janela),
+        [Request::Add(preview().id, esperada)]
+    );
 }
 
 #[test]
@@ -223,7 +232,7 @@ fn varios_de_uma_vez_abrem_um_de_cada_vez_e_o_repetido_entra_uma() {
         .iter()
         .enumerate()
     {
-        assert_eq!(pedidos(&mut janela), [Request::Preview(arquivo(name))]);
+        assert_eq!(requests(&mut janela), [Request::Preview(arquivo(name))]);
         assert!(tem(&janela, &format!("{} de 3", atual + 1)));
         janela.state_mut().preview = None;
         janela.key_press(Key::Escape);
@@ -243,10 +252,10 @@ fn cancelar_a_busca_de_um_magnet_desiste_e_deixar_buscando_nao() {
         // Sem o giro, que pede quadro novo para sempre.
         janela.state_mut().snapshot.config.reduce_motion = true;
         abrir_o_dialogo(&mut janela, vec![magnet.clone()]);
-        pedidos(&mut janela);
+        requests(&mut janela);
         janela.get_by_label(button).click();
         janela.run();
-        assert_eq!(pedidos(&mut janela), esperado, "{button}");
+        assert_eq!(requests(&mut janela), esperado, "{button}");
         assert!(janela.query_by_role(Role::Dialog).is_none());
     }
 }
@@ -277,7 +286,7 @@ fn soltar_na_janela_abre_os_torrents_e_diz_o_que_ficou_de_fora() {
     janela.input_mut().dropped_files.extend(soltos);
     janela.run();
     assert_eq!(
-        pedidos(&mut janela),
+        requests(&mut janela),
         [Request::Preview(arquivo("a.TORRENT"))]
     );
     janela.key_press(Key::Escape);
@@ -300,7 +309,7 @@ fn remover_apagando_mostra_o_que_fica_antes_de_deixar_confirmar() {
     );
     checkbox.click();
     janela.run();
-    assert_eq!(pedidos(&mut janela), [Request::CheckRemoval(vec![id])]);
+    assert_eq!(requests(&mut janela), [Request::CheckRemoval(vec![id])]);
     let confirmar = janela.get_by_label("Remover e apagar");
     assert!(confirmar.accesskit_node().is_disabled());
 
@@ -313,7 +322,7 @@ fn remover_apagando_mostra_o_que_fica_antes_de_deixar_confirmar() {
     assert!(tem(&janela, "notas.txt"));
     janela.get_by_label("Remover e apagar").click();
     janela.run();
-    assert_eq!(pedidos(&mut janela), [Request::Remove(id, true)]);
+    assert_eq!(requests(&mut janela), [Request::Remove(id, true)]);
 }
 
 #[test]
@@ -367,7 +376,7 @@ fn ajustes_gravam_o_que_foi_digitado_e_mostram_a_recusa() {
     janela.get_by_label("Salvar").click();
     janela.run();
     assert!(tem(&janela, "digite um número"));
-    assert_eq!(pedidos(&mut janela), []);
+    assert_eq!(requests(&mut janela), []);
 
     janela.get_by_label("Downloads ao mesmo tempo").focus();
     janela.run();
@@ -383,7 +392,7 @@ fn ajustes_gravam_o_que_foi_digitado_e_mostram_a_recusa() {
     esperada.ratio_target = Some(1.5);
     esperada.network.port = 4253;
     esperada.network.dht = true;
-    assert_eq!(pedidos(&mut janela), [Request::Configure(esperada)]);
+    assert_eq!(requests(&mut janela), [Request::Configure(esperada)]);
 
     janela.state_mut().reply = Some(Err(Error::Engine("não serve".into())));
     janela.run();
@@ -399,7 +408,7 @@ fn ajustes_gravam_o_que_foi_digitado_e_mostram_a_recusa() {
 
 #[test]
 fn aviso_abre_por_inteiro_e_pode_ser_limpo() {
-    let mut janela = open(sessao(), Theme::Dark, MINIMA, 1.0);
+    let mut janela = open(session(), Theme::Dark, MINIMA, 1.0);
     janela.state_mut().notices = vec!["estes arquivos não foram apagados:\n  a: negado".into()];
     janela.run();
     janela.get_by_role(Role::Alert).click();
@@ -407,7 +416,7 @@ fn aviso_abre_por_inteiro_e_pode_ser_limpo() {
     assert_eq!(rotulo_do_dialogo(&janela).as_deref(), Some("Avisos"));
     janela.get_by_label("Limpar avisos").click();
     janela.run();
-    assert_eq!(pedidos(&mut janela), [Request::ClearNotices]);
+    assert_eq!(requests(&mut janela), [Request::ClearNotices]);
 }
 
 #[test]
@@ -418,7 +427,7 @@ fn detalhe_segue_a_selecao() {
     ];
     let ids: Vec<Id> = torrents.iter().map(|torrent| torrent.id).collect();
     let mut janela = open(torrents, Theme::Dark, JANELA, 1.0);
-    let pedidos_de_detalhe = |janela: &mut Janela| std::mem::take(&mut janela.state_mut().pedidos);
+    let pedidos_de_detalhe = |janela: &mut Window| std::mem::take(&mut janela.state_mut().requests);
     pedidos_de_detalhe(&mut janela);
     janela.key_press(Key::ArrowDown);
     janela.run();
@@ -443,7 +452,7 @@ fn detalhe_segue_a_selecao() {
 
 #[test]
 fn cada_estado_diz_o_que_acontece_e_oferece_o_que_da_para_fazer() {
-    let todos = sessao();
+    let todos = session();
     let casos = [
         (
             State::Downloading,
@@ -547,12 +556,15 @@ fn canal_grande_conta_os_pedacos_e_os_arquivos_mudam_pelo_teclado() {
         bar.accesskit_node().label().as_deref(),
         Some("67 de 160 pedaços")
     );
-    pedidos(&mut janela);
+    requests(&mut janela);
     janela.get_by_label("dia 2/").focus();
     janela.run();
     janela.key_press(Key::Space);
     janela.run();
-    assert_eq!(pedidos(&mut janela), [Request::SelectFiles(id, vec![0, 1])]);
+    assert_eq!(
+        requests(&mut janela),
+        [Request::SelectFiles(id, vec![0, 1])]
+    );
 }
 
 #[test]
@@ -564,11 +576,11 @@ fn escolher_pasta_e_arquivos_abre_o_dialogo_do_magnet_pendente() {
     let mut janela = open(vec![pendente], Theme::Dark, JANELA, 1.0);
     janela.key_press(Key::ArrowDown);
     janela.run();
-    pedidos(&mut janela);
+    requests(&mut janela);
     janela.get_by_label("Escolher pasta e arquivos").click();
     janela.run();
     assert_eq!(
-        pedidos(&mut janela),
+        requests(&mut janela),
         [Request::Preview(Source::Pending(id))]
     );
 }
@@ -577,20 +589,23 @@ fn escolher_pasta_e_arquivos_abre_o_dialogo_do_magnet_pendente() {
 fn a_pasta_da_pessoa_aparece_e_e_aceita_como_til() {
     let mut janela = open(vec![], Theme::Dark, JANELA, 1.0);
     let home = Path::new("casa").join("de").join("alguem");
-    janela.state_mut().tela.home = Some(home.clone());
+    janela.state_mut().screen.home = Some(home.clone());
     janela.state_mut().snapshot.config.default_dir = home.join("Downloads");
     abrir_o_dialogo(&mut janela, vec![arquivo("fotos.torrent")]);
     responder_previa(&mut janela);
     let destination = Path::new("~").join("Downloads").join("fotos-da-serra");
     assert!(tem(&janela, &format!("Vai para {}", destination.display())));
-    pedidos(&mut janela);
+    requests(&mut janela);
     janela.key_press(Key::Enter);
     janela.run();
     let esperada = AddOptions {
         dir: home.join("Downloads"),
         ..AddOptions::default()
     };
-    assert_eq!(pedidos(&mut janela), [Request::Add(preview().id, esperada)]);
+    assert_eq!(
+        requests(&mut janela),
+        [Request::Add(preview().id, esperada)]
+    );
 }
 
 /// Nove arquivos em `dir`, com nomes que dizem o número.
@@ -601,7 +616,7 @@ fn nove(dir: &str) -> Vec<PathBuf> {
 }
 
 /// Leva o foco por Tab até a área que rola e devolve se chegou.
-fn tab_ate(janela: &mut Janela, papel: Role) -> bool {
+fn tab_ate(janela: &mut Window, papel: Role) -> bool {
     for _ in 0..12 {
         let focado = janela.query_all_by_role(papel).any(|no| no.is_focused());
         if focado {
@@ -614,7 +629,7 @@ fn tab_ate(janela: &mut Janela, papel: Role) -> bool {
 }
 
 /// Com o foco na lista de nove, cada tecla mostra o que promete e o foco não sai dela.
-fn andar_pelos_nove(janela: &mut Janela) {
+fn andar_pelos_nove(janela: &mut Window) {
     assert!(tem(janela, "meu-1.txt") && !tem(janela, "meu-9.txt"));
     for (tecla, a_vista, escondido) in [
         (Key::End, "meu-9.txt", "meu-1.txt"),
@@ -685,17 +700,17 @@ fn arquivos_existentes_do_adicionar_rolam_pelo_teclado() {
 
 #[test]
 fn erro_comprido_rola_pelo_teclado_e_o_curto_nao_para_o_tab() {
-    for (linhas, rola) in [(1, false), (40, true)] {
+    for (rows, rola) in [(1, false), (40, true)] {
         let mut janela = open(vec![], Theme::Dark, MINIMA, 1.0);
         abrir_o_dialogo(&mut janela, vec![arquivo("ruim.torrent")]);
-        let reason = "motivo\n".repeat(linhas);
+        let reason = "motivo\n".repeat(rows);
         janela.state_mut().preview = Some(Err(Error::InvalidTorrent(reason)));
         janela.run();
         assert_eq!(tab_ate(&mut janela, Role::ScrollView), rola);
         if !rola {
             continue;
         }
-        let topo = |janela: &Janela| janela.get_by_label_contains("motivo").rect().top();
+        let topo = |janela: &Window| janela.get_by_label_contains("motivo").rect().top();
         let antes = topo(&janela);
         janela.key_press(Key::End);
         janela.run();
@@ -705,13 +720,13 @@ fn erro_comprido_rola_pelo_teclado_e_o_curto_nao_para_o_tab() {
 
 #[test]
 fn avisos_compridos_rolam_pelo_teclado() {
-    let mut janela = open(sessao(), Theme::Dark, MINIMA, 1.0);
+    let mut janela = open(session(), Theme::Dark, MINIMA, 1.0);
     janela.state_mut().notices = (1..=60).map(|n| format!("aviso de número {n}")).collect();
     janela.run();
     janela.get_by_role(Role::Alert).click();
     janela.run();
     assert!(tab_ate(&mut janela, Role::ScrollView));
-    let topo = |janela: &Janela| janela.get_by_label("aviso de número 60").rect().top();
+    let topo = |janela: &Window| janela.get_by_label("aviso de número 60").rect().top();
     let antes = topo(&janela);
     janela.key_press(Key::PageDown);
     janela.run();
@@ -719,7 +734,7 @@ fn avisos_compridos_rolam_pelo_teclado() {
 }
 
 /// Nome de quem tem o foco depois de cada Tab.
-fn caminho_do_tab(janela: &mut Janela, quantos: usize) -> Vec<String> {
+fn caminho_do_tab(janela: &mut Window, quantos: usize) -> Vec<String> {
     let mut nomes = Vec::new();
     for _ in 0..quantos {
         janela.key_press(Key::Tab);

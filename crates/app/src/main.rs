@@ -13,7 +13,7 @@ use seedpace_core::{Error, Network};
 use seedpace_engine::{Engine, default_state_dir};
 
 use crate::{
-    janela::Janela,
+    janela::Window,
     ponte::Ponte,
     prova::{Filme, Prova, ler_roteiro},
 };
@@ -93,7 +93,7 @@ fn rodar(opcoes: Opcoes) -> Result<(), Error> {
         "Correnteza",
         nativas,
         Box::new(move |criacao| {
-            Ok(Box::new(Janela::new(
+            Ok(Box::new(Window::new(
                 &criacao.egui_ctx,
                 da_janela,
                 fontes,
