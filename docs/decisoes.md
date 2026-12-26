@@ -402,3 +402,25 @@ Segunda revisão, os dois achados reproduzidos antes de corrigir:
 - **As cenas das imagens usam os nomes das imagens de teste:** `window-add-existing`, `window-add-many`, `window-add-rejected`. São 34, e as seis da página são cópia delas.
 - **O teste de higiene procura `$binaries/seedpace` nos scripts.** Com o nome antigo da variável ele não acharia chamada nenhuma e falharia.
 - **A página antiga só trocou o nome do produto, as imagens e os comandos de exemplo.** O desenho muda na etapa dela.
+
+## 26/12/2026, página nova
+
+- **Ideia: ler a página é baixar o torrent.** Num torrent os pedaços chegam fora de ordem, de várias pessoas. A dobra é o mapa de 768 pedaços e quatro linhas de torrent, que são as seções. Referências: a própria janela do seedpace (barra de botões, linha de 28 px, ícone e palavra por estado) e o mapa de pedaços do detalhe. Nada veio de site de terceiro. O desenho segue a ficha de design do projeto: Schibsted Grotesk na página inteira, grafite e turquesa, sem cartão.
+- **Tamanho do pedaço pela largura.** Grade CSS com `aspect-ratio: 1` e 1 px de vão: 28 px em 1440, 13 px em 375 e 11 px em 320. As colunas mudam com a forma da tela, para o mapa passar da metade da dobra: 48 x 16 em tela deitada, 32 x 24 em tela em pé a partir de 600 px, 24 x 32 abaixo disso. A ficha pedia 48 colunas já em 768 px, mas em pé isso dava um quarto da dobra.
+- **Em 1024 x 768 o mapa fica com 42% da dobra**, não com mais da metade. Com 768 pedaços quadrados, a outra divisão possível (32 x 24) tomaria a tela toda e esconderia as quatro linhas.
+- **O mapa preso não muda de tamanho.** Ele é `position: sticky` com o alto negativo: rola até sobrarem as duas últimas fileiras abaixo da barra. Só CSS, sem medir nada por JavaScript.
+- **Os pedaços vêm em grupos de 1 a 6**, sorteados com semente fixa. Um a um, o mapa virava chuvisco. A conta começa em 312, vai com a rolagem e não volta: pedaço que chegou não se apaga.
+- **`compilar-e-usar` já vem aberta.** Com as quatro fechadas a página cabia na tela, não havia o que rolar e o mapa nunca enchia. Sendo a última, as quatro linhas continuam na dobra, e a primeira frase dela diz o que é o seedpace.
+- **O vídeo está dentro dessa linha**, com `preload="none"` e controles. O critério 24 do objetivo o pedia na primeira dobra; a ficha põe o mapa lá.
+- **Os limites também estão nela**, para o botão "Limites" funcionar sem JavaScript.
+- **Os números da primeira linha são medidos.** 343,1 KiB/s é o que a janela mostrou baixando `distribuicao-exemplo.iso` (768 pedaços de 64 KiB), com o limite em 600 KiB/s; está na imagem que serve de capa do vídeo. O tempo é a conta do que falta nessa velocidade.
+- **Linha de 28 px só com mouse.** No celular, ou com `pointer: coarse`, 44 px. Botões e links têm 44 px sempre.
+- **Algarismo de largura fixa só no contador.** Na Schibsted, `tabular-nums` também alarga vírgula e ponto, e o texto ficava com espaços sobrando.
+- **Saiu:** o título gigante, o parágrafo ao lado dele, a janela na dobra, o download gravado em `dados.js`, a janela no tema claro, a Bricolage e a Instrument Sans. Três imagens que a página não usa mais foram apagadas de `site/`; as originais seguem em `docs/evidencias/design`.
+- **Ícones Phosphor em SVG dentro do HTML**, os mesmos da janela, com a licença em `site/icons/`.
+
+### Prova
+
+Página `51887655483`, commit `538e9e2`: 114 casos passaram em Chromium, Firefox e WebKit. São 72 de largura, tema e movimento (320, 375, 768, 1024, 1440 e 1920 px), 18 de rolagem, 6 sem JavaScript, 6 de links, 6 do design system, 3 do vídeo e 3 de teclado. As fotos `site-*.png` de `docs/evidencias/design` são dessa execução, no Chromium.
+
+Sem prova: leitor de tela ouvido, celular de verdade e a página publicada.
