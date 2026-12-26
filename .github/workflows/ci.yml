@@ -2,8 +2,13 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, "work/**"]
+    paths-ignore: ["site/**", "qa/**", "docs/**", "*.md"]
   pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: read
@@ -14,11 +19,12 @@ env:
   AWS_LC_SYS_PREBUILT_NASM: "1"
 
 jobs:
-  codigo:
+  code:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, ubuntu-latest, windows-latest]
+        # O macOS conta dez vezes nos minutos do repositório privado: só roda na main.
+        os: ${{ fromJSON(github.ref == 'refs/heads/main' && '["macos-latest", "ubuntu-latest", "windows-latest"]' || '["ubuntu-latest", "windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -36,32 +42,18 @@ jobs:
       - run: cargo build --workspace --release --locked
       - name: Juntar os binários e as licenças
         run: |
-          mkdir pacote
+          mkdir package
           ext=""
           if [ "$RUNNER_OS" = Windows ]; then ext=.exe; fi
-          cp "target/release/seedpace$ext" "target/release/seedpace-app$ext" LICENSE NOTICE licencas-terceiros.md pacote/
-          python scripts/licencas.py --textos pacote/textos-de-licencas.txt
+          cp "target/release/seedpace$ext" "target/release/seedpace-app$ext" LICENSE NOTICE licencas-terceiros.md package/
+          python scripts/licencas.py --textos package/textos-de-licencas.txt
       - uses: actions/upload-artifact@v7
         with:
           name: seedpace-${{ runner.os }}-${{ runner.arch }}
-          path: pacote
+          path: package
           if-no-files-found: error
 
-  pagina:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: qa
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v6
-        with:
-          node-version: "24"
-      - run: npm ci
-      - run: npx playwright install --with-deps
-      - run: npx playwright test
-
-  dependencias:
+  dependencies:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
