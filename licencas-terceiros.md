@@ -1,6 +1,6 @@
 # Licenças de terceiros
 
-Gerado por `python3 scripts/licencas.py` a partir do `cargo metadata`; não editar à mão. Inclui o que só é usado em teste e em outros sistemas.
+Gerado por `python3 scripts/licenses.py` a partir do `cargo metadata`; não editar à mão. Inclui o que só é usado em teste e em outros sistemas.
 
 ## Fontes e ícones embutidos
 

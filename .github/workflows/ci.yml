@@ -47,7 +47,7 @@ jobs:
           ext=""
           if [ "$RUNNER_OS" = Windows ]; then ext=.exe; fi
           cp "target/release/seedpace$ext" "target/release/seedpace-app$ext" LICENSE NOTICE licencas-terceiros.md package/
-          python scripts/licencas.py --textos package/textos-de-licencas.txt
+          python scripts/licenses.py --textos package/textos-de-licencas.txt
       - uses: actions/upload-artifact@v7
         with:
           name: seedpace-${{ runner.os }}-${{ runner.arch }}
@@ -59,4 +59,4 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: EmbarkStudios/cargo-deny-action@v2
-      - run: python3 scripts/licencas.py --confere
+      - run: python3 scripts/licenses.py --confere

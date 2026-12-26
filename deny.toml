@@ -1,4 +1,4 @@
-# Lido pelo cargo-deny no CI e por scripts/licencas.py. A lista de licenças é uma só.
+# Lido pelo cargo-deny no CI e por scripts/licenses.py. A lista de licenças é uma só.
 [graph]
 all-features = false
 

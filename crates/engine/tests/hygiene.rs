@@ -100,7 +100,7 @@ fn every_script_opens_seedpace_local_only() {
             .unwrap()
             .replace("\r\n", "\n")
             .replace("\\\n", " ");
-        for line in text.lines().filter(|l| l.contains("$binarios/seedpace")) {
+        for line in text.lines().filter(|l| l.contains("$binaries/seedpace")) {
             calls += 1;
             // `create` não abre o motor.
             let no_engine = line.contains(" create ");
