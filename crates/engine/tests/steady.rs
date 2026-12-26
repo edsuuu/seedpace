@@ -326,7 +326,7 @@ fn bad_setting_is_rejected_and_good_one_survives_reopening() {
         assert_eq!(adjusted.max_downloading, 7, "the snapshot shows it at once");
         scene.engine.close().await.unwrap();
 
-        // `--so-local` vale só naquela vez: salvar outro ajuste não pode desligar a DHT para sempre.
+        // `--local-only` vale só naquela vez: salvar outro ajuste não pode desligar a DHT para sempre.
         let saved = std::fs::read_to_string(scene.state.join("seedpace.json")).unwrap();
         assert!(saved.contains("\"dht\": true"), "{saved}");
         let engine = open(&scene.state).await;

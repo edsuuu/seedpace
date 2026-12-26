@@ -1,4 +1,4 @@
-//! `--so-local` só fala com 127.0.0.1, mesmo que o `.torrent` ou o magnet citem outro lugar.
+//! `--local-only` só fala com 127.0.0.1, mesmo que o `.torrent` ou o magnet citem outro lugar.
 //! `[::1]` faz o papel de "fora": não é 127.0.0.1 e não sai desta máquina.
 #![allow(clippy::unwrap_used, clippy::expect_used, reason = "test code")]
 
@@ -75,7 +75,7 @@ fn tracker_outside_127_0_0_1_is_not_called() {
         wait_for_trackers(&hostile, &near, 0).await;
         nothing_left(".torrent");
 
-        // A pessoa continua vendo e copiando os seis trackers: `--so-local` não muda o torrent.
+        // A pessoa continua vendo e copiando os seis trackers: `--local-only` não muda o torrent.
         let details = scene.engine.details(id).await.unwrap();
         assert_eq!(details.trackers, 6);
 
