@@ -402,7 +402,7 @@ fn file_that_grew_while_closed_is_neither_truncated_nor_deleted() {
         };
         assert_eq!(remaining.len(), 1);
         assert_eq!(remaining[0].0, grown);
-        assert!(remaining[0].1.contains("bigger"), "{}", remaining[0].1);
+        assert!(remaining[0].1.contains("é maior"), "{}", remaining[0].1);
         assert_eq!(
             hashes(&final_dir),
             [(PathBuf::from("trilha.raw"), before)],

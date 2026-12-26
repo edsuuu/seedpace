@@ -296,12 +296,13 @@ pub fn with_network<Test: Future<Output = ()>>(test: impl FnOnce() -> Test) {
     runtime.block_on(test());
 }
 
+/// O caminho já vem resolvido, como o motor o devolve: no Windows do GitHub, o `TEMP` usa o nome curto `RUNNER~1`.
 pub fn temp_dir() -> tempfile::TempDir {
     let mac_dir = Path::new("/private/tmp");
     let base = if mac_dir.is_dir() {
         mac_dir.to_owned()
     } else {
-        std::env::temp_dir()
+        seedpace_engine::real_path(&std::env::temp_dir()).unwrap()
     };
     tempfile::Builder::new()
         .prefix("seedpace-")

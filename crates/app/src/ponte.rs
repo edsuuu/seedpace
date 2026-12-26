@@ -421,7 +421,7 @@ mod tests {
         let temporaria = tempfile::Builder::new()
             .prefix("seedpace-")
             .tempdir_in(base)?;
-        let root = temporaria.path().canonicalize()?;
+        let root = seedpace_engine::real_path(temporaria.path())?;
         let destination = root.join("destino");
         let origem = root.join("fotos");
         fs::create_dir_all(destination.join("fotos"))?;
