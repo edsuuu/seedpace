@@ -32,28 +32,28 @@ fn shoot_into(
     let options = SnapshotOptions::new().output_path(dir);
     for theme in [Theme::Dark, Theme::Light] {
         for size in sizes {
-            let mut janela = open(torrents.to_vec(), theme, *size, 2.0);
+            let mut window = open(torrents.to_vec(), theme, *size, 2.0);
             // Sem giro nem água andando: a imagem tem de ser a mesma a cada execução.
-            janela.state_mut().snapshot.config.reduce_motion = true;
-            prepare(&mut janela);
-            janela.run();
+            window.state_mut().snapshot.config.reduce_motion = true;
+            prepare(&mut window);
+            window.run();
             // Sem o ponteiro do último clique na imagem.
-            janela.event(Event::PointerGone);
-            janela.run();
+            window.event(Event::PointerGone);
+            window.run();
             let theme_name = format!("{theme:?}").to_lowercase();
             let [width, height] = size;
-            janela.snapshot_options(
+            window.snapshot_options(
                 format!("list-{scene}-{theme_name}-{width}x{height}"),
                 &options,
             );
-            results.extend_harness(&mut janela);
+            results.extend_harness(&mut window);
         }
     }
 }
 
 #[test]
 fn session_with_every_state() {
-    shoot("full", &session(), &SIZES, |janela| select(janela, 0));
+    shoot("full", &session(), &SIZES, |window| select(window, 0));
 }
 
 #[test]
@@ -63,12 +63,12 @@ fn empty_list() {
 
 #[test]
 fn ten_thousand_items_with_several_selected() {
-    shoot("ten-thousand", &many(10_000), &SIZES[..1], |janela| {
-        janela.key_press(Key::End);
-        janela.key_press(Key::PageUp);
-        janela.run();
+    shoot("ten-thousand", &many(10_000), &SIZES[..1], |window| {
+        window.key_press(Key::End);
+        window.key_press(Key::PageUp);
+        window.run();
         for _ in 0..3 {
-            janela.key_press_modifiers(Modifiers::SHIFT, Key::ArrowDown);
+            window.key_press_modifiers(Modifiers::SHIFT, Key::ArrowDown);
         }
     });
 }
@@ -83,41 +83,41 @@ fn long_name_and_notice() {
     );
     torrents[1].name = "Записи птиц — весна 2024".into();
     torrents[2].name = "coleção de fotos da região sul (revisão final) žluťoučký".into();
-    shoot("long-name", &torrents, &SIZES[..1], |janela| {
-        janela.state_mut().notices = vec!["erro de disco: não foi possível gravar em Downloads/gravacoes-de-campo, porque a pasta está protegida contra gravação".into()];
+    shoot("long-name", &torrents, &SIZES[..1], |window| {
+        window.state_mut().notices = vec!["erro de disco: não foi possível gravar em Downloads/gravacoes-de-campo, porque a pasta está protegida contra gravação".into()];
     });
 }
 
 #[test]
 fn filter_without_results() {
-    shoot("no-results", &session(), &SIZES[1..2], |janela| {
-        janela.key_press_modifiers(Modifiers::COMMAND, Key::F);
-        janela.run();
-        janela.event(Event::Text("orquestra".into()));
+    shoot("no-results", &session(), &SIZES[1..2], |window| {
+        window.key_press_modifiers(Modifiers::COMMAND, Key::F);
+        window.run();
+        window.event(Event::Text("orquestra".into()));
     });
 }
 
 #[test]
 fn confirm_removal() {
-    shoot("remove", &session(), &SIZES[1..2], |janela| {
-        select(janela, 0);
-        janela.key_press(Key::Delete);
+    shoot("remove", &session(), &SIZES[1..2], |window| {
+        select(window, 0);
+        window.key_press(Key::Delete);
     });
 }
 
 #[test]
 fn settings_dialog() {
-    shoot("settings", &session(), &SIZES[1..2], |janela| {
-        janela.key_press_modifiers(Modifiers::COMMAND, Key::Comma);
+    shoot("settings", &session(), &SIZES[1..2], |window| {
+        window.key_press_modifiers(Modifiers::COMMAND, Key::Comma);
     });
 }
 
 /// Seleciona a linha e entrega o detalhe dela, como o app faz.
-fn select(janela: &mut Window, row: usize) {
-    let torrent = janela.state().snapshot.torrents[row].clone();
-    janela.state_mut().details = Some((torrent.id, details(&torrent)));
+fn select(window: &mut Window, row: usize) {
+    let torrent = window.state().snapshot.torrents[row].clone();
+    window.state_mut().details = Some((torrent.id, details(&torrent)));
     for _ in 0..=row {
-        janela.key_press(Key::ArrowDown);
+        window.key_press(Key::ArrowDown);
     }
 }
 
@@ -152,14 +152,14 @@ fn details_in_each_state() {
             &format!("details-{name}"),
             &[torrent],
             &SIZES[..1],
-            |janela| select(janela, 0),
+            |window| select(window, 0),
         );
     }
 }
 
-fn open_dialog(janela: &mut Window, source: Source) {
-    janela.state_mut().screen.open([source]);
-    janela.run();
+fn open_dialog(window: &mut Window, source: Source) {
+    window.state_mut().screen.open([source]);
+    window.run();
 }
 
 fn source() -> Source {
@@ -168,16 +168,16 @@ fn source() -> Source {
 
 #[test]
 fn add_with_the_preview() {
-    shoot("add", &session(), &SIZES[..2], |janela| {
-        open_dialog(janela, source());
-        janela.state_mut().preview = Some(Ok(preview()));
+    shoot("add", &session(), &SIZES[..2], |window| {
+        open_dialog(window, source());
+        window.state_mut().preview = Some(Ok(preview()));
     });
 }
 
 #[test]
 fn add_with_many_files_and_long_names() {
-    shoot("add-many", &[], &SIZES[..1], |janela| {
-        open_dialog(janela, source());
+    shoot("add-many", &[], &SIZES[..1], |window| {
+        open_dialog(window, source());
         let mut large = preview();
         large.name = "gravacoes-de-campo-mata-atlantica-e-cerrado-".repeat(4);
         large.root = Some(large.name.clone());
@@ -192,21 +192,21 @@ fn add_with_many_files_and_long_names() {
             })
             .collect();
         large.total = 5_000 * (3 << 20);
-        janela.state_mut().preview = Some(Ok(large));
+        window.state_mut().preview = Some(Ok(large));
     });
 }
 
 #[test]
 fn add_with_files_that_already_exist() {
-    shoot("add-existing", &[], &SIZES[..1], |janela| {
-        open_dialog(janela, source());
-        janela.state_mut().preview = Some(Ok(preview()));
-        janela.run();
-        janela
+    shoot("add-existing", &[], &SIZES[..1], |window| {
+        open_dialog(window, source());
+        window.state_mut().preview = Some(Ok(preview()));
+        window.run();
+        window
             .get_by_role_and_label(Role::Button, "Adicionar")
             .click();
-        janela.run();
-        janela.state_mut().reply = Some(Err(Error::DestinationOccupied {
+        window.run();
+        window.state_mut().reply = Some(Err(Error::DestinationOccupied {
             existing: ["cachoeira.raw", "trilha.raw", "dia 2/mirante.raw"]
                 .map(|name| PathBuf::from("Downloads/fotos-da-serra").join(name))
                 .into(),
@@ -216,15 +216,15 @@ fn add_with_files_that_already_exist() {
 
 #[test]
 fn add_with_no_way_out() {
-    shoot("add-no-way-out", &[], &SIZES[..1], |janela| {
-        open_dialog(janela, source());
-        janela.state_mut().preview = Some(Ok(preview()));
-        janela.run();
-        janela
+    shoot("add-no-way-out", &[], &SIZES[..1], |window| {
+        open_dialog(window, source());
+        window.state_mut().preview = Some(Ok(preview()));
+        window.run();
+        window
             .get_by_role_and_label(Role::Button, "Adicionar")
             .click();
-        janela.run();
-        janela.state_mut().reply = Some(Err(Error::FileLarger {
+        window.run();
+        window.state_mut().reply = Some(Err(Error::FileLarger {
             path: PathBuf::from("Downloads/fotos-da-serra/trilha.raw"),
         }));
     });
@@ -232,17 +232,17 @@ fn add_with_no_way_out() {
 
 #[test]
 fn add_while_searching_for_the_list() {
-    shoot("add-searching", &[], &SIZES[..1], |janela| {
+    shoot("add-searching", &[], &SIZES[..1], |window| {
         let magnet = "magnet:?xt=urn:btih:9f2c4be01d7a5583e6b0a9c1f4d27e8830b1c6a5&dn=cartilha";
-        open_dialog(janela, Source::Magnet(magnet.into()));
+        open_dialog(window, Source::Magnet(magnet.into()));
     });
 }
 
 #[test]
 fn rejected_torrent() {
-    shoot("add-rejected", &[], &SIZES[..1], |janela| {
-        open_dialog(janela, source());
-        janela.state_mut().preview = Some(Err(Error::InvalidTorrent(
+    shoot("add-rejected", &[], &SIZES[..1], |window| {
+        open_dialog(window, source());
+        window.state_mut().preview = Some(Err(Error::InvalidTorrent(
             "o arquivo termina no meio de um número".into(),
         )));
     });
@@ -250,11 +250,11 @@ fn rejected_torrent() {
 
 #[test]
 fn remove_and_erase() {
-    shoot("remove-and-erase", &session(), &SIZES[..1], |janela| {
-        select(janela, 1);
-        janela.key_press(Key::Delete);
-        janela.run();
-        janela.get_by_label("Apagar também os arquivos").click();
+    shoot("remove-and-erase", &session(), &SIZES[..1], |window| {
+        select(window, 1);
+        window.key_press(Key::Delete);
+        window.run();
+        window.get_by_label("Apagar também os arquivos").click();
         let nine = |name: &str| {
             (1..=9)
                 .map(|number| {
@@ -262,7 +262,7 @@ fn remove_and_erase() {
                 })
                 .collect()
         };
-        janela.state_mut().preexisting = Some(Preexisting {
+        window.state_mut().preexisting = Some(Preexisting {
             erased: nine("roteiro"),
             kept: nine("notas"),
         });
@@ -271,7 +271,7 @@ fn remove_and_erase() {
 
 #[test]
 fn settings_at_the_smallest_size() {
-    shoot("settings", &session(), &SIZES[..1], |janela| {
-        janela.key_press_modifiers(Modifiers::COMMAND, Key::Comma);
+    shoot("settings", &session(), &SIZES[..1], |window| {
+        window.key_press_modifiers(Modifiers::COMMAND, Key::Comma);
     });
 }

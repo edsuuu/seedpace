@@ -18,15 +18,15 @@ pub struct Window<'a> {
 
 impl<'a> Window<'a> {
     pub fn new(
-        contexto: &egui::Context,
+        ctx: &egui::Context,
         bridge: &'a mut Bridge,
-        fontes: &[String],
+        sources: &[String],
         automation: Option<Automation>,
     ) -> Self {
-        bridge.connect(contexto);
+        bridge.connect(ctx);
         let mut screen = Screen::default();
         screen.home = std::env::home_dir().and_then(|home| seedpace_engine::real_path(&home).ok());
-        screen.open(fontes.iter().map(|text| parse_source(text)));
+        screen.open(sources.iter().map(|text| parse_source(text)));
         Self {
             screen,
             bridge,
@@ -34,17 +34,17 @@ impl<'a> Window<'a> {
         }
     }
 
-    fn atender(&mut self, pedido: Request) {
+    fn handle(&mut self, request: Request) {
         // Com roteiro não há quem responda a um diálogo do sistema.
         let unattended = self.automation.as_ref().is_some_and(Automation::unattended);
-        match pedido {
+        match request {
             Request::PickTorrents if !unattended => {
-                let escolhidos = rfd::FileDialog::new()
+                let picked = rfd::FileDialog::new()
                     .add_filter("Torrent", &["torrent"])
                     .pick_files()
                     .unwrap_or_default();
                 self.screen
-                    .open(escolhidos.into_iter().map(seedpace_core::Source::File));
+                    .open(picked.into_iter().map(seedpace_core::Source::File));
             }
             Request::PickFolder if !unattended => {
                 if let Some(dir) = rfd::FileDialog::new().pick_folder() {
@@ -52,38 +52,38 @@ impl<'a> Window<'a> {
                 }
             }
             Request::OpenFolder(dir) if !unattended => {
-                if let Err(error) = abrir_pasta(&dir) {
+                if let Err(error) = open_folder(&dir) {
                     self.bridge.notify(error);
                 }
             }
-            pedido => self.bridge.request(pedido),
+            request => self.bridge.request(request),
         }
     }
 }
 
 /// Mostra a pasta no gerenciador de arquivos.
-fn abrir_pasta(dir: &Path) -> Result<(), String> {
+fn open_folder(dir: &Path) -> Result<(), String> {
     if !dir.is_dir() {
         return Err(format!("a pasta {} não existe", dir.display()));
     }
-    let mut comando = if cfg!(target_os = "macos") {
-        let mut comando = Command::new("open");
+    let mut command = if cfg!(target_os = "macos") {
+        let mut command = Command::new("open");
         // O nome vem do torrent: uma pasta "x.app" seria executada. Com extensão, só é mostrada.
         if dir.extension().is_some() {
-            comando.arg("-R");
+            command.arg("-R");
         }
-        comando
+        command
     } else if cfg!(windows) {
         Command::new("explorer")
     } else {
         Command::new("xdg-open")
     };
-    let mut filho = comando
+    let mut child = command
         .arg(dir)
         .spawn()
         .map_err(|error| format!("não deu para abrir a pasta: {error}"))?;
     // Sem esperar aqui, para não travar a janela, e sem deixar o processo zumbi.
-    std::thread::spawn(move || filho.wait());
+    std::thread::spawn(move || child.wait());
     Ok(())
 }
 
@@ -109,8 +109,8 @@ impl eframe::App for Window<'_> {
             // O que a tela pediu pode ter mudado o que ela mostra.
             ui.ctx().request_repaint();
         }
-        for pedido in requests {
-            self.atender(pedido);
+        for request in requests {
+            self.handle(request);
         }
         if let Some(automation) = &mut self.automation {
             automation.frame(ui.ctx());

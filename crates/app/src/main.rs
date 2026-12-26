@@ -3,7 +3,7 @@
 
 mod automation;
 mod bridge;
-mod janela;
+mod window;
 
 use std::{path::PathBuf, process::ExitCode};
 
@@ -15,7 +15,7 @@ use seedpace_engine::{Engine, default_state_dir};
 use crate::{
     automation::{Automation, Recording, parse_script},
     bridge::Bridge,
-    janela::Window,
+    window::Window,
 };
 
 /// Janela do Seedpace.
@@ -79,17 +79,17 @@ fn run(options: Options) -> Result<(), Error> {
     let mut bridge = Bridge::new(engine?, runtime.handle());
     let outcome = automation.as_ref().map(Automation::outcome);
 
-    let janela = ViewportBuilder::default()
+    let window = ViewportBuilder::default()
         .with_inner_size([1280.0, 800.0])
         .with_min_inner_size([960.0, 600.0])
         // Em prova, não tira o foco de quem está usando a máquina.
         .with_active(!unattended);
     let native_options = eframe::NativeOptions {
-        viewport: janela,
+        viewport: window,
         ..Default::default()
     };
     let (window_bridge, sources) = (&mut bridge, &options.sources);
-    let janela = eframe::run_native(
+    let window = eframe::run_native(
         "Seedpace",
         native_options,
         Box::new(move |creation| {
@@ -102,7 +102,7 @@ fn run(options: Options) -> Result<(), Error> {
         }),
     );
     let closed = runtime.block_on(bridge.close());
-    janela.map_err(|error| Error::Engine(format!("a janela não abriu: {error}")))?;
+    window.map_err(|error| Error::Engine(format!("a janela não abriu: {error}")))?;
     closed?;
     outcome.map_or(Ok(()), |outcome| outcome.check())
 }

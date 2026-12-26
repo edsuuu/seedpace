@@ -224,7 +224,7 @@ impl Screen {
             .stroke((1.0, tokens.control_border))
             .corner_radius(theme::RADIUS)
             .inner_margin(24);
-        let janela = Modal::new(egui::Id::unique("dialog"))
+        let window = Modal::new(egui::Id::unique("dialog"))
             .backdrop_color(theme::BACKDROP)
             .frame(frame)
             .show(ui.ctx(), |ui| {
@@ -240,12 +240,12 @@ impl Screen {
                 }
             });
         // Quando o conteúdo muda de tamanho o egui só o recentraliza no quadro seguinte, e não o pede.
-        let size = janela.response.rect.size();
+        let size = window.response.rect.size();
         if size != self.dialog_size {
             self.dialog_size = size;
             ui.ctx().request_repaint();
         }
-        let closed = janela.inner || (!form && janela.should_close());
+        let closed = window.inner || (!form && window.should_close());
         if !closed {
             self.dialog = Some(dialog);
             return;
@@ -1044,13 +1044,13 @@ fn truncated_line(ui: &mut Ui, text: &str, font: egui::FontId, color: egui::Colo
 
 fn dialog_title(ui: &mut Ui, tokens: &Tokens, text: &str) {
     // O papel de diálogo é do egui, no nó de fora; faltam o nome e o aviso de que o resto espera.
-    let janela = ui
+    let window = ui
         .stack()
         .iter()
         .find(|layer| layer.kind() == Some(UiKind::Modal))
         .map(|layer| layer.unique_id);
-    if let Some(janela) = janela {
-        ui.ctx().accesskit_node_builder(janela, |node| {
+    if let Some(window) = window {
+        ui.ctx().accesskit_node_builder(window, |node| {
             node.set_label(text);
             node.set_modal();
         });

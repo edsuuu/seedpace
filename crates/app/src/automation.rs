@@ -249,13 +249,13 @@ impl Automation {
         let saved = Arc::new(AtomicBool::new(false));
         self.shot = Some(saved.clone());
         let outcome = self.outcome.clone();
-        let janela = ctx.clone();
+        let window = ctx.clone();
         // A foto sai no tamanho da interface: "960x600" tem 960 por 600, em qualquer tela.
         let scale = ctx.pixels_per_point();
         ctx.request_screenshot(move |image| {
             if let Err(error) = save(&image, &file, scale) {
                 outcome.set(Some(error));
-                janela.send_viewport_cmd(ViewportCommand::Close);
+                window.send_viewport_cmd(ViewportCommand::Close);
             }
             saved.store(true, Ordering::Release);
         });

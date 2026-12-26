@@ -258,7 +258,7 @@ pub fn open(torrents: Vec<Summary>, theme: Theme, size: [f32; 2], scale: f32) ->
         notices: vec![],
         requests: vec![],
     };
-    let mut janela = Harness::builder()
+    let mut window = Harness::builder()
         .with_size(size)
         .with_pixels_per_point(scale)
         .build_ui_state(
@@ -272,21 +272,21 @@ pub fn open(torrents: Vec<Summary>, theme: Theme, size: [f32; 2], scale: f32) ->
                     notices: &fixture.notices,
                 };
                 // O kittest deixa uma margem em volta; a janela de verdade não tem.
-                let janela = UiBuilder::new().max_rect(ui.ctx().content_rect());
-                ui.scope_builder(janela, |ui| {
+                let window = UiBuilder::new().max_rect(ui.ctx().content_rect());
+                ui.scope_builder(window, |ui| {
                     ui.set_clip_rect(ui.max_rect());
                     fixture.requests.extend(fixture.screen.draw(ui, &data));
                 });
             },
             fixture,
         );
-    janela.run();
-    janela
+    window.run();
+    window
 }
 
 /// Nome acessível das linhas à vista e se estão selecionadas.
-pub fn rows(janela: &Window) -> Vec<(String, bool)> {
-    janela
+pub fn rows(window: &Window) -> Vec<(String, bool)> {
+    window
         .query_all_by_role(Role::Row)
         .map(|row| {
             let node = row.accesskit_node();
@@ -298,8 +298,8 @@ pub fn rows(janela: &Window) -> Vec<(String, bool)> {
         .collect()
 }
 
-pub fn selected_names(janela: &Window) -> Vec<String> {
-    rows(janela)
+pub fn selected_names(window: &Window) -> Vec<String> {
+    rows(window)
         .into_iter()
         .filter(|(_, selected)| *selected)
         .map(|(name, _)| name.split(',').next().unwrap_or_default().to_owned())
@@ -307,8 +307,8 @@ pub fn selected_names(janela: &Window) -> Vec<String> {
 }
 
 /// O que foi pedido desde a última leitura. O pedido de detalhe segue a seleção e tem teste próprio.
-pub fn requests(janela: &mut Window) -> Vec<Request> {
-    let mut requests = std::mem::take(&mut janela.state_mut().requests);
+pub fn requests(window: &mut Window) -> Vec<Request> {
+    let mut requests = std::mem::take(&mut window.state_mut().requests);
     requests.retain(|request| !matches!(request, Request::ShowDetails(_)));
     requests
 }

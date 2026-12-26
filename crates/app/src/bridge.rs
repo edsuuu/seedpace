@@ -46,16 +46,16 @@ struct Lookup {
 #[derive(Clone)]
 struct Mailbox {
     events: mpsc::Sender<Event>,
-    janela: Arc<OnceLock<Context>>,
+    window: Arc<OnceLock<Context>>,
 }
 
 impl Mailbox {
     fn send(&self, event: Event) {
         // A janela fechando não lê mais nada.
         if self.events.send(event).is_ok()
-            && let Some(janela) = self.janela.get()
+            && let Some(window) = self.window.get()
         {
-            janela.request_repaint();
+            window.request_repaint();
         }
     }
 }
@@ -84,7 +84,7 @@ impl Bridge {
         let (sender, events) = mpsc::channel();
         let mailbox = Mailbox {
             events: sender,
-            janela: Arc::default(),
+            window: Arc::default(),
         };
         let (actions, pending_actions) = queue::unbounded_channel();
         let (target, selected) = watch::channel(None);
@@ -112,14 +112,14 @@ impl Bridge {
     }
 
     /// Daqui em diante, retrato novo e resposta redesenham a janela. Nada mais a acorda.
-    pub fn connect(&self, janela: &Context) {
-        if self.mailbox.janela.set(janela.clone()).is_err() {
+    pub fn connect(&self, window: &Context) {
+        if self.mailbox.window.set(window.clone()).is_err() {
             return;
         }
-        let (janela, mut snapshots) = (janela.clone(), self.engine.subscribe());
+        let (window, mut snapshots) = (window.clone(), self.engine.subscribe());
         self.runtime.spawn(async move {
             while snapshots.changed().await.is_ok() {
-                janela.request_repaint();
+                window.request_repaint();
             }
         });
     }

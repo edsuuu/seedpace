@@ -93,12 +93,12 @@ impl FileTree {
             .id_salt(base)
             .max_height(height)
             .auto_shrink([false, true])
-            .show_viewport(ui, |ui, janela| {
+            .show_viewport(ui, |ui, viewport| {
                 ui.set_height(total as f32 * ROW_HEIGHT);
                 let top = ui.max_rect().top();
                 // Uma linha a mais de cada lado, para o Tab ter para onde ir e a rolagem acompanhar.
-                let first = ((janela.min.y / ROW_HEIGHT) as usize).saturating_sub(1);
-                let last = ((janela.max.y / ROW_HEIGHT).ceil() as usize + 1).min(total);
+                let first = ((viewport.min.y / ROW_HEIGHT) as usize).saturating_sub(1);
+                let last = ((viewport.max.y / ROW_HEIGHT).ceil() as usize + 1).min(total);
                 for index in first..last {
                     let row = &self.rows[index];
                     let area = Rect::from_min_size(
