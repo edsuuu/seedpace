@@ -423,4 +423,6 @@ Segunda revisão, os dois achados reproduzidos antes de corrigir:
 
 Página `51887655483`, commit `538e9e2`: 114 casos passaram em Chromium, Firefox e WebKit. São 72 de largura, tema e movimento (320, 375, 768, 1024, 1440 e 1920 px), 18 de rolagem, 6 sem JavaScript, 6 de links, 6 do design system, 3 do vídeo e 3 de teclado. As fotos `site-*.png` de `docs/evidencias/design` são dessa execução, no Chromium.
 
+CI `51887655502`, no mesmo commit: Windows e dependências passaram de primeira. No Linux, `saved_request_rejected_by_the_destination_fails_and_accepts_another_dir` esperou 60 s pelos metadados do magnet e falhou; repetido sem mudar nada, passou. O motor e o teste são os mesmos da execução `51870366721`, que passou: é um teste intermitente, com causa ainda não investigada.
+
 Sem prova: leitor de tela ouvido, celular de verdade e a página publicada.
