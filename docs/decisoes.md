@@ -390,5 +390,15 @@ Segunda revisão, os dois achados reproduzidos antes de corrigir:
 - **`prova` virou `automation`, e `ponte` virou `bridge`.** `proof` e `test` diriam outra coisa: o módulo opera a janela por um roteiro.
 - **Tela, diálogos, lista, árvore, detalhe e componentes mudaram num commit só.** São um `impl Screen` repartido em arquivos, e pela metade não compila. Os outros módulos têm um commit cada.
 - **Opções do app:** `--fumaca`, `--roteiro` e `--filme` viraram `--smoke`, `--script` e `--record`, sem apelido para as antigas. Os passos do roteiro são `wait`, `frames`, `key`, `text`, `paste`, `theme`, `size`, `shot` e `quit`. `--record` grava `frame-NNNNN.png` e `frames.txt`.
-- **`scripts/fumaca.sh` e `scripts/evidencias.sh` já chamam as opções novas**, e os dois rodaram com a janela real. As `janela-*.png` da pasta de evidências continuam as antigas, com Bricolage: trocam de nome e de conteúdo junto com os scripts.
+- **`scripts/fumaca.sh` e `scripts/evidencias.sh` já chamam as opções novas**, e os dois rodaram com a janela real.
 - **Schibsted Grotesk 600 no lugar da Bricolage Grotesque**, do pacote npm `@fontsource-variable/schibsted-grotesk` 6.0.0, conferido com o `integrity` do registro. Recortes `latin` e `latin-ext`, eixo `wght`. Vale para o nome no detalhe, os títulos de diálogo e a tela vazia. O site ainda usa a Bricolage, com a cópia e a licença dele em `site/fontes/`.
+
+## 25/12/2026, scripts em inglês e imagens refeitas
+
+- **`fumaca.sh`, `evidencias.sh` e `licencas.py` viraram `smoke.sh`, `evidence.sh` e `licenses.py`.** Os textos para a pessoa continuam em português, e as opções `--confere` e `--textos` também. A saída de `--textos` é igual à de antes, byte a byte.
+- **`site-prints.sh` foi apagado:** abria o Chrome sem janela no Mac, o que está proibido. A foto da página vem do Playwright no GitHub. `site/dados.js` fica como está até a página ser refeita.
+- **`evidence.sh` não chama mais a fila `vez`.** Ela é da máquina de desenvolvimento, não do projeto: quem precisa roda o script inteiro dentro dela.
+- **`evidence.sh --video` regrava `site/midia/demo.mp4`.** O roteiro do vídeo anterior não estava guardado e teve de ser refeito. Grava com o binário `--release`, uma vaga na fila e 2 MiB/s de limite: 52 s, 515 quadros. Revisto em dois quadros por segundo.
+- **As cenas das imagens usam os nomes das imagens de teste:** `window-add-existing`, `window-add-many`, `window-add-rejected`. São 34, e as seis da página são cópia delas.
+- **O teste de higiene procura `$binaries/seedpace` nos scripts.** Com o nome antigo da variável ele não acharia chamada nenhuma e falharia.
+- **A página antiga só trocou o nome do produto, as imagens e os comandos de exemplo.** O desenho muda na etapa dela.
