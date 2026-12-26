@@ -1,13 +1,13 @@
 //! Interface do Correnteza: função do [`Snapshot`] que devolve [`Pedido`]s.
 
 mod arvore;
-pub mod canal;
 pub mod componentes;
 mod detalhe;
 mod dialogos;
 pub mod icons;
 mod lista;
 mod paths;
+pub mod piece_bar;
 pub mod theme;
 
 use std::{collections::VecDeque, path::PathBuf};
@@ -22,11 +22,11 @@ use seedpace_core::{
     format,
 };
 
-use canal::Canais;
 use componentes::{Peso, aba, aviso, botao, campo, em_ordem};
 use detalhe::Painel;
 use dialogos::{Ajustes, Dialogo};
 use lista::{Linha, Ordem, Selecao};
+use piece_bar::PieceBars;
 use theme::{CONTROL_HEIGHT, Tokens};
 
 /// Tudo que a tela mostra num quadro.
@@ -88,7 +88,7 @@ pub struct Tela {
     ordem: Ordem,
     selecao: Selecao,
     vista: Vista,
-    canais: Canais,
+    canais: PieceBars,
     rolagem: Rolagem,
     dialogo: Option<Dialogo>,
     /// O diálogo fechou e o foco ainda não voltou para a lista.
@@ -183,7 +183,7 @@ impl Tela {
         }
     }
 
-    pub fn desenhar(&mut self, ui: &mut Ui, entrada: &Entrada) -> Vec<Pedido> {
+    pub fn draw(&mut self, ui: &mut Ui, entrada: &Entrada) -> Vec<Pedido> {
         let config = match &self.dialogo {
             Some(Dialogo::Ajustes(ajustes)) => ajustes.config.clone(),
             _ => entrada.retrato.config.clone(),
@@ -673,7 +673,7 @@ impl Tela {
         let (ids, posicoes) = (&self.vista.ids, &self.vista.posicoes);
         let (selecao, canais) = (&mut self.selecao, &mut self.canais);
         let reduzir = self.vestida.is_some_and(|(_, reduzir)| reduzir);
-        canais.novo_quadro();
+        canais.begin_frame();
         let id_da_lista = ui.unique_id().with("grade");
         let mut voltar_ao_cursor = false;
         let saida = ui
@@ -943,8 +943,8 @@ fn meio(ui: &mut Ui, altura: f32, conteudo: impl FnOnce(&mut Ui)) {
 /// O canal antes da primeira água. Enfeite: não entra na árvore de acessibilidade.
 fn canal_seco(ui: &mut Ui, tokens: &Tokens) {
     let (area, _) = ui.allocate_exact_size(
-        Vec2::new(canal::CELULAS as f32 * 7.0 + 2.0, 32.0),
+        Vec2::new(piece_bar::CELLS as f32 * 7.0 + 2.0, 32.0),
         Sense::hover(),
     );
-    canal::desenhar_seco(ui.painter(), area, tokens);
+    piece_bar::draw_dry(ui.painter(), area, tokens);
 }

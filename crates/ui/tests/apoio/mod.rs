@@ -12,7 +12,7 @@ use seedpace_core::{
     Config, Details, Error, FileDetails, Id, Network, Preview, PreviewFile, Snapshot, State,
     Summary, Theme,
 };
-use seedpace_ui::{Entrada, JaExistiam, Pedido, Tela, canal::CELULAS};
+use seedpace_ui::{Entrada, JaExistiam, Pedido, Tela, piece_bar::CELLS};
 
 pub struct Caso {
     pub tela: Tela,
@@ -57,13 +57,13 @@ fn mapa(semente: u16, progress: f64) -> Vec<u8> {
     let mut sorteio = u32::from(semente).wrapping_mul(2_654_435_761) | 1;
     // Com a frente mais larga que o que já chegou, a água ficaria maior que a porcentagem.
     let frente = 0.25_f64.min(progress).min(1.0 - progress);
-    (0..CELULAS)
+    (0..CELLS)
         .map(|celula| {
             sorteio ^= sorteio << 13;
             sorteio ^= sorteio >> 17;
             sorteio ^= sorteio << 5;
             let sorte = f64::from(sorteio) / f64::from(u32::MAX);
-            let lugar = (celula as f64 + 0.5) / CELULAS as f64;
+            let lugar = (celula as f64 + 0.5) / CELLS as f64;
             let nivel = if lugar < progress - frente {
                 1.0
             } else if lugar < progress + frente {
@@ -90,10 +90,10 @@ fn vivo(
     (resumo.down_rate, resumo.up_rate) = (down_rate, up_rate);
     resumo.eta = (eta > 0).then(|| Duration::from_secs(eta));
     resumo.piece_bar = match state {
-        State::FetchingMetadata => vec![0; CELULAS],
+        State::FetchingMetadata => vec![0; CELLS],
         // Conferir anda do começo para o fim.
         State::Verifying => vec![],
-        _ if progress >= 1.0 => vec![255; CELULAS],
+        _ if progress >= 1.0 => vec![255; CELLS],
         _ => mapa(number, progress),
     };
     resumo
@@ -275,7 +275,7 @@ pub fn abrir(torrents: Vec<Summary>, theme: Theme, size: [f32; 2], escala: f32) 
                 let janela = UiBuilder::new().max_rect(ui.ctx().content_rect());
                 ui.scope_builder(janela, |ui| {
                     ui.set_clip_rect(ui.max_rect());
-                    caso.pedidos.extend(caso.tela.desenhar(ui, &entrada));
+                    caso.pedidos.extend(caso.tela.draw(ui, &entrada));
                 });
             },
             caso,

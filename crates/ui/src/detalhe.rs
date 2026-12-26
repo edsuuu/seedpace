@@ -11,11 +11,11 @@ use seedpace_core::{Details, FileDetails, Id, Snapshot, Source, State, Summary, 
 use crate::{
     Entrada, Pedido, Tela,
     arvore::Arvore,
-    canal::{Canais, celulas},
     componentes::{self, Peso, botao},
     icons,
     lista::{estado_mostrado, marca_do_estado, sem_pares},
     paths::shorten,
+    piece_bar::{PieceBars, cells},
     theme::{self, CONTROL_HEIGHT, Tokens},
 };
 
@@ -23,7 +23,7 @@ use crate::{
 #[derive(Debug, Default)]
 pub(crate) struct Painel {
     arvore: Option<(Id, usize, Arvore)>,
-    bar: Canais,
+    bar: PieceBars,
     /// Torrent cujo magnet acabou de ser copiado.
     copiado: Option<Id>,
 }
@@ -39,7 +39,7 @@ impl Tela {
         let topo = ui.max_rect();
         ui.painter()
             .hline(topo.x_range(), topo.top() - 8.0, (1.0, tokens.border));
-        self.detalhe.bar.novo_quadro();
+        self.detalhe.bar.begin_frame();
         let escolhidos = self.selecao.ids.len();
         let torrent = self
             .selecionados(entrada.retrato)
@@ -226,7 +226,7 @@ impl Tela {
             }
             // Conferindo, com erro ou sem metadados: o motor não tem o mapa.
             None => (
-                celulas(torrent),
+                cells(torrent),
                 if torrent.state == State::FetchingMetadata {
                     "sem a lista de pedaços".to_owned()
                 } else {
@@ -245,7 +245,7 @@ impl Tela {
         let reduzir = self.vestida.is_some_and(|(_, reduzir)| reduzir);
         self.detalhe
             .bar
-            .desenhar(ui.painter(), bar, torrent, &agua, tokens, reduzir);
+            .draw(ui.painter(), bar, torrent, &agua, tokens, reduzir);
         componentes::texto_centrado(
             ui,
             area.right() - rotulo.size().x,
@@ -444,13 +444,13 @@ fn nota(files: &[FileDetails], dentro: &[usize]) -> String {
 
 /// Com um valor por pedaço, a conta é exata; com o mapa reduzido, é a média das células.
 fn pedacos_no_disco(detalhe: &Details) -> u32 {
-    let celulas = detalhe.pieces.len();
-    if celulas == detalhe.piece_count as usize {
+    let cells = detalhe.pieces.len();
+    if cells == detalhe.piece_count as usize {
         let cheias = detalhe.pieces.iter().filter(|nivel| **nivel == 255);
         return cheias.count() as u32;
     }
     let agua: u64 = detalhe.pieces.iter().map(|nivel| u64::from(*nivel)).sum();
-    (agua * u64::from(detalhe.piece_count) / (celulas.max(1) as u64 * 255)) as u32
+    (agua * u64::from(detalhe.piece_count) / (cells.max(1) as u64 * 255)) as u32
 }
 
 /// Uma frase sobre o que está acontecendo e o que a pessoa pode fazer.

@@ -14,8 +14,8 @@ use egui::{
 use seedpace_core::{Id, State, Summary, format};
 
 use crate::{
-    canal::{CELULAS, Canais, celulas},
     componentes, icons,
+    piece_bar::{CELLS, PieceBars, cells},
     theme::{self, CONTROL_HEIGHT, Tokens},
 };
 
@@ -81,7 +81,7 @@ fn trilhos(area: Rect) -> [Rect; 8] {
         ..1250.0 => (16.0, 146.0, 3.0),
         _ => (24.0, 146.0, 4.0),
     };
-    let bar = CELULAS as f32 * pontos_por_celula + 2.0;
+    let bar = CELLS as f32 * pontos_por_celula + 2.0;
     let fixas = [
         0.0,
         state,
@@ -360,7 +360,7 @@ pub fn id_da_linha(id: Id) -> egui::Id {
 pub fn linha(
     ui: &mut Ui,
     tokens: &Tokens,
-    canais: &mut Canais,
+    canais: &mut PieceBars,
     dados: &Linha,
     reduce_motion: bool,
 ) -> Response {
@@ -425,8 +425,8 @@ pub fn linha(
         pos2(pieces.left(), pieces.center().y - 7.0),
         pos2(pieces.right() - LARGURA_DO_NUMERO, pieces.center().y + 7.0),
     );
-    let agua = celulas(torrent);
-    canais.desenhar(ui.painter(), bar, torrent, &agua, tokens, reduce_motion);
+    let agua = cells(torrent);
+    canais.draw(ui.painter(), bar, torrent, &agua, tokens, reduce_motion);
 
     let conhecido = torrent.state != State::FetchingMetadata;
     let number = |trilho: Rect, text: Option<String>| {

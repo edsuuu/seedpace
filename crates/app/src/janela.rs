@@ -96,7 +96,7 @@ impl eframe::App for Janela<'_> {
         if let Some(theme) = self.prova.as_ref().and_then(|prova| prova.theme) {
             Arc::make_mut(&mut retrato).config.theme = theme;
         }
-        let pedidos = self.tela.desenhar(ui, &self.ponte.entrada(&retrato));
+        let pedidos = self.tela.draw(ui, &self.ponte.entrada(&retrato));
         if !pedidos.is_empty() {
             // O que a tela pediu pode ter mudado o que ela mostra.
             ui.ctx().request_repaint();
