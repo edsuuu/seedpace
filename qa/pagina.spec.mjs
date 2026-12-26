@@ -9,7 +9,7 @@ test.beforeEach(async ({ context }) => {
   // Só http: os ícones do vídeo no WebKit são endereços blob: do navegador.
   await context.route(/^https?:/, (rota) => {
     const { hostname, pathname } = new URL(rota.request().url());
-    if (hostname !== "correnteza.test") return rota.abort();
+    if (hostname !== "seedpace.test") return rota.abort();
     return rota.fulfill({ path: fileURLToPath(new URL(`../site${pathname}`, import.meta.url)) });
   });
 });

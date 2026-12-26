@@ -1,5 +1,5 @@
 name: Ideia
-description: Algo que o Correnteza deveria fazer
+description: Algo que o Seedpace deveria fazer
 labels: [ideia]
 body:
   - type: textarea

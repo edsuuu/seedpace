@@ -1,4 +1,4 @@
-// Changed by the Correnteza project from librqbit-tracker-comms 9.1.0: see ONLY_LOOPBACK and ALTERACOES.md.
+// Changed by the Seedpace project from librqbit-tracker-comms 9.1.0: see ONLY_LOOPBACK and ALTERACOES.md.
 
 use std::{
     collections::{HashMap, hash_map::Entry},

@@ -1,4 +1,4 @@
-// Changed by the Correnteza project from librqbit-tracker-comms 9.1.0: the HTTP tracker response has a size cap,
+// Changed by the Seedpace project from librqbit-tracker-comms 9.1.0: the HTTP tracker response has a size cap,
 // each request has a deadline, the announce interval has a floor, each tracker has a quota of peer addresses and
 // a session can be kept inside this machine (ONLY_LOOPBACK). See ALTERACOES.md.
 

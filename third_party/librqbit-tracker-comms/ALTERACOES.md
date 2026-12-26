@@ -10,7 +10,7 @@ Mudaram `src/tracker_comms.rs`, `src/tracker_comms_udp.rs` e a feature `rt` do t
 - Cada pedido tem prazo de 30 segundos, da conexão até o último byte.
 - O tracker HTTP não é chamado de novo em menos de 1 segundo (o original já fazia o mesmo no UDP, com 5).
 - Cada tracker, HTTP ou UDP, entrega no máximo 1.000 endereços distintos a cada 10 minutos. Endereço repetido dentro da janela é descartado sem gastar cota: a sessão já o conhece.
-- Uma sessão aberta dentro de `ONLY_LOOPBACK.scope(true, ..)` só chama tracker com endereço `127.0.0.0/8` escrito na URL, sem proxy nem redirecionamento, e só entrega pares dessa faixa. O soquete do tracker UDP escuta em `127.0.0.1`. É o que `--so-local` usa.
+- Uma sessão aberta dentro de `ONLY_LOOPBACK.scope(true, ..)` só chama tracker com endereço `127.0.0.0/8` escrito na URL, sem proxy nem redirecionamento, e só entrega pares dessa faixa. O soquete do tracker UDP escuta em `127.0.0.1`. É o que `--local-only` usa.
 
 Depois da falha, a espera e a nova tentativa são as do código original. Os outros trackers do torrent não são afetados.
 
@@ -20,17 +20,17 @@ O original lê a resposta com `response.bytes().await`, sem teto, num cliente se
 
 O teto por resposta não basta: a sessão guarda todo endereço novo que recebe (`PeerStates`). Medido em 23/12/2026 com um tracker que manda 170 mil endereços inventados por resposta, sempre abaixo de 1 MiB: o processo passou de 21 MiB para 2,7 GiB em 20 segundos. Com a cota, chegou a 33 MiB.
 
-Medido no mesmo dia com um tracker que responde `interval 0`: 4.270 pedidos em 5 segundos. O teste é `tracker_que_pede_pressa_nao_e_chamado_sem_parar`, em `crates/motor/tests/hostil.rs`.
+Medido no mesmo dia com um tracker que responde `interval 0`: 4.270 pedidos em 5 segundos. O teste é `tracker_asking_for_haste_is_not_called_nonstop`, em `crates/engine/tests/hostile.rs`.
 
 A janela reabre porque a sessão descarta o par cujo recuo se esgotou e conta com o tracker para trazê-lo de volta. A cota é por tracker: um `.torrent` com centenas de trackers hostis ainda soma. PEX e DHT são outros caminhos de endereços e não passam por aqui.
 
-O modo só loopback existe porque a librqbit só deixa desligar todos os trackers ou nenhum, e porque ela conecta nos pares de um magnet sem olhar a própria lista de permitidos. Sem ele, um `.torrent` aberto com `--so-local` anunciava o endereço da pessoa ao tracker público. Os testes são `tracker_fora_de_127_0_0_1_nao_e_chamado`, em `crates/motor/tests/so_local.rs`, e `so_local_descarta_par_de_fora_venha_do_tracker_ou_de_outro_par`, em `crates/motor/src/rqbit.rs`.
+O modo só loopback existe porque a librqbit só deixa desligar todos os trackers ou nenhum, e porque ela conecta nos pares de um magnet sem olhar a própria lista de permitidos. Sem ele, um `.torrent` aberto com `--local-only` anunciava o endereço da pessoa ao tracker público. Os testes são `tracker_outside_127_0_0_1_is_not_called`, em `crates/engine/tests/local_only.rs`, e `local_only_drops_outside_peers_from_the_tracker_or_from_another_peer`, em `crates/engine/src/rqbit.rs`.
 
-Os testes da cota e do teto são `tracker_hostil_e_cortado_e_o_torrent_conclui_pelo_bom`, em `crates/motor/tests/regime.rs`, e os dois de `crates/cli/tests/hostil.rs`. A reabertura da janela de 10 minutos não tem teste.
+Os testes da cota e do teto são `hostile_tracker_is_cut_off_and_the_torrent_completes_through_the_good_one`, em `crates/engine/tests/steady.rs`, e os dois de `crates/cli/tests/hostile.rs`. A reabertura da janela de 10 minutos não tem teste.
 
 ## Para o `NOTICE`
 
-> Este produto inclui uma cópia alterada de librqbit-tracker-comms 9.1.0 (Apache-2.0), do projeto rqbit. A alteração limita o tamanho e o tempo da resposta do tracker HTTP e quantos endereços cada tracker entrega, e acrescenta um modo que só fala com esta máquina. Detalhes em `terceiros/librqbit-tracker-comms/ALTERACOES.md`.
+> Este produto inclui uma cópia alterada de librqbit-tracker-comms 9.1.0 (Apache-2.0), do projeto rqbit. A alteração limita o tamanho e o tempo da resposta do tracker HTTP e quantos endereços cada tracker entrega, e acrescenta um modo que só fala com esta máquina. Detalhes em `third_party/librqbit-tracker-comms/ALTERACOES.md`.
 
 ## Ao subir a versão da librqbit
 
@@ -52,7 +52,7 @@ Copie de novo o código publicado na versão nova e aplique o diff abaixo. Quand
 --- a/src/tracker_comms.rs
 +++ b/src/tracker_comms.rs
 @@ -1,9 +1,17 @@
-+// Changed by the Correnteza project from librqbit-tracker-comms 9.1.0: the HTTP tracker response has a size cap,
++// Changed by the Seedpace project from librqbit-tracker-comms 9.1.0: the HTTP tracker response has a size cap,
 +// each request has a deadline, the announce interval has a floor, each tracker has a quota of peer addresses and
 +// a session can be kept inside this machine (ONLY_LOOPBACK). See ALTERACOES.md.
 +
@@ -313,7 +313,7 @@ Copie de novo o código publicado na versão nova e aplique o diff abaixo. Quand
 --- a/src/tracker_comms_udp.rs
 +++ b/src/tracker_comms_udp.rs
 @@ -1,3 +1,5 @@
-+// Changed by the Correnteza project from librqbit-tracker-comms 9.1.0: see ONLY_LOOPBACK and ALTERACOES.md.
++// Changed by the Seedpace project from librqbit-tracker-comms 9.1.0: see ONLY_LOOPBACK and ALTERACOES.md.
 +
  use std::{
      collections::{HashMap, hash_map::Entry},

@@ -1,4 +1,4 @@
-# Correnteza
+# Seedpace
 
 A desktop torrent client written entirely in Rust. Each torrent shows what it is doing and which pieces have arrived. The same engine runs in the window and in the terminal. The interface is in Brazilian Portuguese only.
 
@@ -9,8 +9,8 @@ A desktop torrent client written entirely in Rust. Each torrent shows what it is
 Requires [Rust](https://rustup.rs) 1.97.1 or newer.
 
 ```sh
-git clone https://github.com/edsuuu/correnteza
-cd correnteza
+git clone https://github.com/edsuuu/seedpace
+cd seedpace
 cargo build --release --locked   # target/release/seedpace-app (window) and seedpace (CLI)
 ```
 

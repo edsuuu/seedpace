@@ -13,7 +13,7 @@ export default defineConfig({
   forbidOnly: Boolean(process.env.CI),
   workers: 2,
   reporter: [["list"], ["json", { outputFile: "resultados/results.json" }]],
-  use: { baseURL: "http://correnteza.test", locale: "pt-BR", screenshot: { mode: "on", fullPage: true } },
+  use: { baseURL: "http://seedpace.test", locale: "pt-BR", screenshot: { mode: "on", fullPage: true } },
   projects: [
     { name: "chromium", use: { browserName: "chromium" } },
     { name: "firefox", use: { browserName: "firefox", launchOptions: { env: { ...process.env, CFFIXED_USER_HOME: casaDoFirefox } } } },

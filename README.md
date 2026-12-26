@@ -1,10 +1,10 @@
-# Correnteza
+# Seedpace
 
 Cliente de torrent para desktop, todo em Rust. Cada torrent mostra o que está fazendo e quais pedaços já chegaram. O mesmo motor roda na janela e no terminal.
 
 [English](README.en.md)
 
-![Janela do Correnteza com cinco torrents em estados diferentes e o mapa de pedaços do selecionado](site/midia/janela-lista-escuro-1440x900.png)
+![Janela do Seedpace com cinco torrents em estados diferentes e o mapa de pedaços do selecionado](site/midia/window-list-dark-1440x900.png)
 
 ## O que faz
 
@@ -19,8 +19,8 @@ Cliente de torrent para desktop, todo em Rust. Cada torrent mostra o que está f
 Precisa do [Rust](https://rustup.rs) 1.97.1 ou mais novo.
 
 ```sh
-git clone https://github.com/edsuuu/correnteza
-cd correnteza
+git clone https://github.com/edsuuu/seedpace
+cd seedpace
 cargo build --release --locked
 ```
 
@@ -28,7 +28,7 @@ Saem dois programas em `target/release`: `seedpace-app` (janela) e `seedpace` (l
 
 ## Experimentar sem sair do computador
 
-O exemplo abre um tracker e um semeador em `127.0.0.1`, nas portas 4250 e 4251, com arquivos gerados na hora. Com `--local-only`, o Correnteza não usa DHT, descoberta local nem UPnP, não chama tracker de outro endereço e recusa pares de fora: nada vai para a internet.
+O exemplo abre um tracker e um semeador em `127.0.0.1`, nas portas 4250 e 4251, com arquivos gerados na hora. Com `--local-only`, o Seedpace não usa DHT, descoberta local nem UPnP, não chama tracker de outro endereço e recusa pares de fora: nada vai para a internet.
 
 Em um terminal, deixe o semeador rodando:
 
@@ -109,7 +109,7 @@ Todos os comandos, opções e códigos de saída estão em [docs/cli.md](docs/cl
 cargo fmt --check
 cargo clippy --workspace --locked -- -D warnings
 cargo test --workspace --locked
-python3 scripts/licencas.py --confere
+python3 scripts/licenses.py --confere
 ```
 
 Os testes com rede usam as portas 4250 a 4259 de `127.0.0.1`, um de cada vez. Veja [como contribuir](CONTRIBUTING.md), as [primeiras tarefas](docs/primeiras-tarefas.md) e a [arquitetura](docs/arquitetura.md).

@@ -1,5 +1,5 @@
 {
-  "name": "correnteza-qa",
+  "name": "seedpace-qa",
   "private": true,
   "description": "Teste da página de site/ no Playwright.",
   "type": "module",
