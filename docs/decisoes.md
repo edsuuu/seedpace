@@ -349,3 +349,14 @@ Segunda revisão, os dois achados reproduzidos antes de corrigir:
 - **As chaves e os estados do `--json` ficaram em inglês**, sem nome antigo ao lado. Estão todos em [cli.md](cli.md).
 - **O que a pessoa lê continua em português:** ajuda dos comandos, saída em texto, mensagens de erro e a janela. Nomes de código, testes, mensagens de teste e log são em inglês; comentários e documentos, em português.
 - **Conteúdo de exemplo não mudou** (`fotos-da-serra`, `disco-ao-vivo-flac`, `distribuicao-exemplo.iso`): é nome de arquivo inventado, como o de uma pessoa, não código.
+
+## 25/12/2026, CI na branch de trabalho
+
+- **O CI roda em `push` de `work/**`, além da `main` e dos PRs.** `workflow_dispatch` só vale com o arquivo na `main`, e esperar um PR deixaria a branch sem prova. O macOS só entra na `main`: conta dez vezes nos minutos do repositório privado e é onde o desenvolvimento já é testado. Um envio novo cancela a execução anterior da mesma branch.
+- **A página saiu para `page.yml`**, filtrado por `site/**` e `qa/**`. O `ci.yml` ignora essas pastas, `docs/**` e os `.md` da raiz. Consequência: um envio que só mude `licencas-terceiros.md` ou as imagens de `docs/evidencias/design`, que os testes leem, não roda o CI sozinho.
+- **O Playwright guarda foto de cada caso** e um `results.json` em `qa/resultados`, que sobem como o artefato `page-results`.
+- **RUSTSEC-2026-0293 (ringbuf 0.4.8) ignorado em `deny.toml`.** A correção está na 0.5.2, e a `librqbit-utp` 0.7.0, usada pela `librqbit` 9.1.0, exige `^0.4.7`. uTP não é uma feature da `librqbit`: não dá para tirar a crate da compilação. Conferido no código das duas:
+  - O erro libera a memória duas vezes quando o `Drop` de um elemento entra em pânico dentro de `skip` ou `clear`. A `librqbit-utp` chama `skip` em `stream_tx.rs`, mas o buffer é `SharedRb<Heap<u8>>`, os bytes a enviar. `u8` não tem `Drop`, então não há o que entrar em pânico.
+  - O Seedpace também não chega lá: a `librqbit` escuta em `ListenerMode::TcpOnly` por padrão, o motor não muda isso, e sem soquete uTP ela não conecta por uTP.
+  - Rever quando a `librqbit` atualizar, ou antes de ligar uTP. Falta uma linha sobre isso nos limites do README.
+- **O aviso `override toolchain ... musl is not installed` no log do `cargo-deny` não é a falha.** A action consulta o toolchain, não acha o do `rust-toolchain.toml`, instala e segue; quem reprovou foi o aviso do ringbuf.
