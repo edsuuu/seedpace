@@ -3,7 +3,7 @@
 # sistema, e a pasta da pessoa nos processos é temporária.
 # Uso: scripts/evidence.sh          imagens da janela em docs/evidencias/design e a saída de
 #                                   `seedpace --json download` em docs/evidencias/demo.jsonl
-#      scripts/evidence.sh --video  o vídeo site/midia/demo.mp4, com o binário --release e o ffmpeg
+#      scripts/evidence.sh --video  o vídeo site/media/demo.mp4, com o binário --release e o ffmpeg
 set -eu
 
 cd "$(dirname "$0")/.."
@@ -131,8 +131,8 @@ if [ "$profile" = release ]; then
         "$work_dir/disco-ao-vivo-flac.torrent" "$work_dir/distribuicao-exemplo.iso.torrent"
     ffmpeg -v error -y -f concat -i "$work_dir/frames/frames.txt" \
         -vf "scale=1280:800:flags=lanczos,fps=30,format=yuv420p" -c:v libx264 -crf 23 -preset slow \
-        -movflags +faststart -map_metadata -1 "$root/site/midia/demo.mp4"
-    echo "evidências: vídeo com $(grep -c '^file ' "$work_dir/frames/frames.txt") quadros em site/midia/demo.mp4"
+        -movflags +faststart -map_metadata -1 "$root/site/media/demo.mp4"
+    echo "evidências: vídeo com $(grep -c '^file ' "$work_dir/frames/frames.txt") quadros em site/media/demo.mp4"
     exit 0
 fi
 

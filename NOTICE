@@ -18,8 +18,8 @@ Interface: egui e eframe (MIT ou Apache-2.0), com as fontes de reserva do egui (
 License 1.0, Bitstream Vera e MIT).
 
 Fontes embutidas na janela, sob a SIL Open Font License 1.1: Schibsted Grotesk, Instrument Sans e JetBrains
-Mono. Textos em assets/fonts/. As da página, sob a mesma licença, têm os textos em site/fontes/.
+Mono. Textos em assets/fonts/. A página usa a Schibsted Grotesk, com o texto em site/fonts/.
 
-Ícones: Phosphor Icons (MIT). Texto em assets/icons/.
+Ícones: Phosphor Icons (MIT). Texto em assets/icons/ e, para a página, em site/icons/.
 
 Todas as dependências, com versão e licença, estão em licencas-terceiros.md.

@@ -4,7 +4,7 @@ Cliente de torrent para desktop, todo em Rust. Cada torrent mostra o que está f
 
 [English](README.en.md)
 
-![Janela do Seedpace com cinco torrents em estados diferentes e o mapa de pedaços do selecionado](site/midia/window-list-dark-1440x900.png)
+![Janela do Seedpace com cinco torrents em estados diferentes e o mapa de pedaços do selecionado](site/media/window-list-dark-1440x900.png)
 
 ## O que faz
 
