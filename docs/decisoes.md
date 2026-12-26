@@ -444,7 +444,7 @@ O que ficou de fora, em 26/12/2026.
 ### Depende do dono
 
 - Juntar a branch na `main`: só lá o CI roda no macOS e o Pages publica.
-- Tornar o repositório público e ligar o Pages. Até lá o `git clone` do README e o relato privado de falha do `SECURITY.md` não servem para ninguém de fora. Antes de publicar, decidir sobre três commits antigos com linha de coautoria de IA (`8dce5f7`, `05327f4`, `d20e2f5`): tirar exige reescrever o histórico.
+- Repositório público desde 26/12/2026. Os três commits antigos com linha de coautoria não estão no histórico enviado.
 - O primeiro download em rede pública, com DHT e tracker reais.
 - Ouvir a janela com o VoiceOver, que muda ajuste do Mac.
 - Abrir a janela em Windows e em Linux.
