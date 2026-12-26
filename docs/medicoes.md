@@ -1,10 +1,12 @@
 # Medições
 
+> Números de 23/12/2026, com os nomes que o projeto tinha então nos resultados. Os comandos foram atualizados para os nomes de hoje. A carga foi medida de novo em 26/12/2026: ver [validacao.md](validacao.md).
+
 T6, 23/12/2026. Máquina: Apple M2 (8 núcleos, 24 GB), macOS 27.2.1, rustc 1.97.1. Compilação de depuração, salvo onde está escrito `--release`. Outras equipes dividiam a máquina, então os tempos são indicação, não referência. Toda a rede foi em `127.0.0.1`.
 
 ## Memória contra tracker hostil (critério 14)
 
-RSS do binário `correnteza`, lido com `ps -o rss= -p` antes do ataque e a cada 100 ms durante. O teto do teste é crescer menos de 64 MiB, e o torrent tem de concluir pelo tracker bom.
+RSS do binário `seedpace`, lido com `ps -o rss= -p` antes do ataque e a cada 100 ms durante. O teto do teste é crescer menos de 64 MiB, e o torrent tem de concluir pelo tracker bom.
 
 | Ataque | Antes | Pico | Duração |
 | --- | --- | --- | --- |
@@ -16,7 +18,7 @@ RSS do binário `correnteza`, lido com `ps -o rss= -p` antes do ataque e a cada 
 Tracker que responde `interval 0`: 4.270 pedidos em 5 s antes da correção; depois, entre 2 e 8.
 
 ```
-CARGO_BUILD_JOBS=2 python3 ../programa/bin/vez pesado 3 cargo test -p correnteza-cli --locked --test hostil -- --nocapture --test-threads=1
+cargo test -p seedpace-cli --locked --test hostile -- --nocapture --test-threads=1
 ```
 
 ## Carga
@@ -29,7 +31,7 @@ CARGO_BUILD_JOBS=2 python3 ../programa/bin/vez pesado 3 cargo test -p correnteza
 | 600 arquivos, processo começando com limite de 256 abertos | conclui (antes: "Too many open files") |
 
 ```
-CARGO_BUILD_JOBS=2 python3 ../programa/bin/vez pesado 3 cargo test -p correnteza-motor --locked --test carga -- --ignored --nocapture --test-threads=1
+cargo test -p seedpace-engine --locked --test load -- --ignored --nocapture --test-threads=1
 ```
 
 ## Lista com 10.000 torrents
@@ -37,7 +39,7 @@ CARGO_BUILD_JOBS=2 python3 ../programa/bin/vez pesado 3 cargo test -p correnteza
 Em `--release`: 198 µs por quadro, 326 µs com tudo selecionado, 670 µs quando chega um retrato novo. O teto do critério 17 é 4 ms.
 
 ```
-CARGO_BUILD_JOBS=2 python3 ../programa/bin/vez pesado 3 cargo test -p correnteza-tela --release --locked --test lista dez_mil -- --nocapture
+cargo test -p seedpace-ui --release --locked --test list ten_thousand -- --nocapture
 ```
 
 ## Suíte
@@ -46,11 +48,11 @@ CARGO_BUILD_JOBS=2 python3 ../programa/bin/vez pesado 3 cargo test -p correnteza
 
 ## Windows
 
-`cargo check --workspace --tests --locked --target x86_64-pc-windows-msvc` para em `aws-lc-sys`, que pede os cabeçalhos do MSVC. O mesmo comando só com `-p correnteza-nucleo -p correnteza-tela` passa. Isso não prova que algo funciona no Windows.
+`cargo check --workspace --tests --locked --target x86_64-pc-windows-msvc` para em `aws-lc-sys`, que pede os cabeçalhos do MSVC. O mesmo comando só com `-p seedpace-core -p seedpace-ui` passava. A prova do Windows hoje é o CI, que compila e roda a suíte lá.
 
 ## Limites para o README
 
-A lista "Limites conhecidos" do README precisa de uma troca e de alguns acréscimos.
+Já levados ao README em 24/12/2026. O registro do que se pediu:
 
 **Trocar** o item "Muitos arquivos": o app agora pede ao sistema o limite máximo de arquivos abertos. Um torrent só falha com "Too many open files" se tiver mais arquivos do que esse máximo (testado: 600 arquivos partindo de 256; o máximo estourado não foi testado).
 

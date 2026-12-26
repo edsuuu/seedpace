@@ -1,133 +1,83 @@
-# Validação da v1
+# Validação
 
-QA, 24/12/2026, terceira passagem. Máquina: Apple M2 (8 núcleos, 24 GB), macOS 27.2.1, rustc 1.97.1. Clone local limpo do commit `d35015c` em pasta temporária, seguindo o README. Tudo abaixo foi executado nesta passagem, salvo onde está dito. A rede foi só `127.0.0.1`, com conteúdo gerado na hora.
+Passagem de 26/12/2026, na branch `work/english`, depois da passagem do código para o inglês, da fonte nova e da página nova. Máquina: Apple M2 (8 núcleos, 24 GB), macOS 27.2.1, rustc 1.97.1. Rede só em `127.0.0.1`, com conteúdo gerado na hora. Tudo abaixo foi executado nesta passagem, salvo onde está dito.
 
-**Resultado dos 25 critérios: 23 passaram, nenhum falhou, 2 não testados por inteiro (1 e 12).** Dos pedidos do dono fora dos critérios, a página passou, a janela no `appassert` não foi testada e a regra "código em inglês, uma linguagem por projeto" não é cumprida. Há um defeito novo, pequeno e aberto (D5).
+A passagem anterior, a única em que alguém operou a janela real critério por critério, está em [evidencias/validacao-2026-12-24.md](evidencias/validacao-2026-12-24.md).
 
-A tela do Mac estava bloqueada. Nenhuma tecla real chegou à janela e a árvore de acessibilidade da janela real não foi lida. A janela, compilada com `--release`, foi operada pelo próprio `--roteiro`, que injeta as teclas por dentro do app, e fotografada por ela mesma.
-
-## Comandos de base, no clone limpo
+## Comandos de base
 
 | Comando | Resultado |
-| --- | --- |
-| `cargo build --release --locked` | saída 0, 8 min 33 s |
-| `cargo build --workspace --locked` | saída 0, 3 min 16 s |
-| `cargo test --workspace --locked --no-fail-fast` | saída 0, 230 passaram, 0 falharam, 3 ignorados, 7 min 17 s |
-| `cargo test -p correnteza-motor --locked --test carga -- --ignored --nocapture --test-threads=1` | saída 0, 3 passaram (os 3 ignorados da linha de cima) |
-| `cargo test -p correnteza-cli --locked --test hostil -- --nocapture --test-threads=1` | saída 0, 2 passaram |
-| `cargo test -p correnteza-tela --release --locked --test lista dez_mil -- --nocapture` | saída 0 |
-| `cd qa && npm ci && npx playwright test` | saída 0, 87 passaram (Chromium, Firefox e WebKit), 1,7 min |
-| `cargo fmt --check` e `cargo clippy --workspace --locked -- -D warnings` | saída 0 |
-| `python3 scripts/licencas.py --confere` | 646 dependências, todas com licença permitida |
-| `scripts/evidencias.sh` e `scripts/site-prints.sh` | não rodados nesta passagem |
+|---|---|
+| `cargo test --workspace --locked -j 4` | saída 0: 232 passaram, 0 falharam, 3 ignorados (os de carga, na linha mais abaixo), em 8 min 37 s com a compilação |
+| `cargo fmt --check` | saída 0 |
+| `cargo clippy --workspace --locked -j 4 -- -D warnings` | saída 0, sem aviso |
+| `python3 scripts/licenses.py --confere` | saída 0: 646 dependências, todas com licença permitida. Regerado antes com `python3 scripts/licenses.py`, o arquivo não mudou |
+| `cargo build --workspace --examples --bins --locked -j 4` | saída 0 |
+| `scripts/smoke.sh` | saída 0: baixou o exemplo, comparou com a origem, abriu a janela, desenhou 60 quadros e gravou a imagem, que foi olhada |
+| `cargo test -p seedpace-engine --locked -j 4 --test load -- --ignored --nocapture --test-threads=1` | saída 0: 3 passaram, em 53 s |
+| `cargo build --release --locked -j 4` | saída 0 (só o que faltava compilar) |
 
-Os tempos são com outras equipes usando a máquina e `CARGO_BUILD_JOBS=2`.
+## No GitHub
 
-## Critérios
+| Execução | Commit | Job | Resultado |
+|---|---|---|---|
+| CI `51894667447` | `2e62def` | `code (ubuntu-latest)` | passou: 216 testes, 3 de carga ignorados, em 23 min |
+| | | `code (windows-latest)` | passou: 190 testes, 3 de carga ignorados, em 37 min |
+| | | `dependencies` | passou |
+| Page `51887655483` | `538e9e2` | `page` | passou: 114 casos em Chromium, Firefox e WebKit |
 
-| Nº | Critério | Estado | Evidência |
-| --- | --- | --- | --- |
-| 1 | Compila e testa | não testado | macOS ARM64: compilação e 230 testes passaram. O CI está escrito para os três sistemas e nunca rodou, então não há prova de Linux, de Windows nem dos `.exe`. |
-| 2 | Baixar por `.torrent` | passou | `correnteza baixar` dos três exemplos: saída 0 e SHA-256 de todos os arquivos igual ao da origem (4,6 s, 8,6 s e 16,6 s). |
-| 3 | Magnet | passou | CLI, com o semeador desligado: "buscando metadados" e nada escrito; `kill -9` e `rodar` mantém; `--pasta` e `--so 0,1` valeram quando o semeador subiu; `remover` durante a busca não deixa arquivo. Janela: Esc no diálogo cancela e a lista fica vazia; fechada durante a busca e reaberta, mostra "aguardando escolha" (conta em "Parados") com o botão "Escolher pasta e arquivos" e nada escrito; magnet com o semeador no ar baixou igual. O botão "Escolher pasta e arquivos" foi visto, não apertado; a suíte cobre o passo. |
-| 4 | Pasta e arquivos | passou | `arquivos` lista sem criar nada e o diálogo mostra "Vai para". 2 de 3: total 8.391.608 B, os dois iguais, o terceiro com 64 KiB em disco. Arquivo alheio sem confirmação, arquivo maior com `--usar-existentes` e destino de outro torrent: saída 1 e conteúdo intacto. Marcar o terceiro depois: pela suíte. Ver O4. |
-| 5 | Lista | passou | As oito colunas aparecem na janela. Com `--json`, 33 retratos: intervalo médio de 0,51 s e maior de 0,98 s. O atraso entre o motor e o pixel não foi medido à parte. |
-| 6 | Estados | passou | Suíte: `detalhe_em_cada_estado`, `cada_estado_diz_o_que_acontece_e_oferece_o_que_da_para_fazer`, `pausar_durante_a_conferencia_mostra_parado_e_retomar_volta_a_verificar`. Na janela real: baixando, semeando, parado, concluído, buscando metadados e aguardando escolha. Na linha de comando: verificando, na fila e com erro. |
-| 7 | Fila | passou | Suíte: `fila_respeita_o_maximo_a_ordem_e_a_pausa_da_pessoa`. Carga: 20 torrents com fila de 2, pico de 2, todos concluíram. CLI: pausado continuou parado depois de `rodar`. |
-| 8 | Limites | passou | Binário `--release`, 10 s com limite de 1 MiB/s: descida 1023,2 KiB/s, subida 1023,6 KiB/s (teto 1228,8). Ao vivo, pelos ajustes da janela: 3,0 MiB/s, 498,1 KiB/s com limite de 500K e de volta a 3,0 MiB/s sem reiniciar. |
-| 9 | Semeadura | passou | Outro cliente local baixou o arquivo inteiro do nosso, com SHA-256 igual. Com `--ate-ratio 1.0` parou em 20.971.520 B enviados (ratio 1,000), saiu com 0 e continuou "concluído", com o mesmo enviado, 7 s depois de reabrir. Pausar e retomar duas vezes não diminuiu o enviado; na carga, 20 vezes também não. |
-| 10 | Retomada | passou | `kill -9` no meio e 1 MiB zerado: "verificando", "baixando" de 45%, concluiu e o SHA-256 confere. Fechamento normal: reabriu em 0,5 s mesmo com 1 MiB zerado, ou seja, sem conferir tudo; `verificar` achou o estrago e o arquivo voltou a ser igual. |
-| 11 | Ações | passou | CLI: pausar no meio, retomar e concluir; id inexistente sai com 1; apagar poupa `notas.txt` e os não escolhidos; arquivo que não deu para apagar é listado, com saída 1. Pasta sumida: "com erro", e volta com `retomar`. Janela, pelo teclado: pausar, retomar, remover sem apagar (arquivos ficam) e remover apagando (somem). |
-| 12 | Importar | não testado | Por argumento passou, no CLI e na janela: três mais um repetido dão três linhas. O diálogo do sistema e o arrastar de verdade não foram usados; o arrastar só tem teste simulado (`soltar_na_janela_abre_os_torrents_e_diz_o_que_ficou_de_fora`). |
-| 13 | Caminho seguro | passou | `..`, `.`, nome vazio de caminho absoluto, barra no nome, nome do torrent com `../`, quebra de linha, NUL e link simbólico para fora: saída 1 e nada criado fora. `E.T.` com `cap: 1.txt` baixou igual. Regras do Windows só por parâmetro, nos testes do `nucleo`. |
-| 14 | Leitura limitada | passou | `.torrent` de 33 MiB: saída 1, com pico de 10,5 MiB de memória. Teste `hostil`: resposta gigante, lixo e sem fim levam o RSS de 22.336 a 27.488 KiB; enxurrada de endereços, de 22.224 a 31.952 KiB. O teto é crescer menos de 64 MiB, e o torrent concluiu pelo tracker bom. |
-| 15 | Teclado | passou | Janela real com teclas injetadas pelo app: adicionar, colar magnet, pausar, retomar, filtrar, trocar limite nos ajustes, remover e Esc, sempre com o foco à vista. No diálogo de remover com 9 arquivos, Tab chega à lista e End mostra os últimos (era o D1). Cmd+O abre o diálogo do sistema, que não foi testado. |
-| 16 | Leitor de tela | passou | Suíte: `nenhum_controle_fica_sem_nome_e_a_lista_diz_o_total` e `linha_diz_nome_estado_progresso_velocidade_e_tempo`. VoiceOver: não testado. Árvore da janela real: não testada (tela bloqueada). |
-| 17 | Lista longa | passou | `--release`, 10.000 linhas: 0,21 ms por quadro, 0,33 ms com tudo selecionado, 0,67 ms com retrato novo. Teclas: `setas_home_end_e_paginas_andam_e_mantem_a_linha_a_vista`. |
-| 18 | Tema | passou | `texto_passa_de_4_5_e_controle_foco_e_agua_passam_de_3`. Janela real fotografada em 960x600, 1024x640, 1280x800, 1440x900 e 1600x1000 nos dois temas, e olhada em 960, 1024, 1440 e 1600: sem corte, sobreposição nem rolagem horizontal. |
-| 19 | Telas completas | passou | `docs/evidencias/design/lista-*`: vazio, buscando, erro, concluído, nome longo e muitos dados, nos dois temas; seis delas olhadas. São desenhadas pelo teste, com dados inventados, e o teste `imagens` da suíte compara com elas. |
-| 20 | Uma instância | passou | Segundo CLI e segunda janela (em roteiro) saem com 3 e "já está aberto"; no CLI, `correnteza.json` ficou igual. O aviso em diálogo do sistema não foi visto. |
-| 21 | Limpeza | passou | Depois dos roteiros de QA e da suíte, `pgrep` e `lsof` voltaram vazios. |
-| 22 | Sem dados pessoais | passou | `git grep -nIE "/Users/[a-z]\|/home/[a-z]"` não acha nada. Prints e vídeo só têm nomes de exemplo e `~/Downloads`. |
-| 23 | README | passou | Clone local, compilar, `cargo run ... --example demo`, baixar pelo CLI (`.torrent` e magnet) e pela janela: SHA-256 igual. Na janela, o Enter veio do `--roteiro` e a pasta pessoal era temporária. O `git clone` do README ainda falha: o endereço no GitHub responde 404. |
-| 24 | Página | passou | 87 casos do Playwright. Olhada em 375, 768 e 1440 px: o canal e o vídeo estão na primeira dobra, e o vídeo tocou nas três larguras (1280 px, 53,9 s). |
-| 25 | Repositório | passou | `LICENSE` Apache-2.0, `NOTICE`, `licencas-terceiros.md`, guia, conduta, segurança, modelos de issue e PR, `ci.yml`, `pages.yml` e `docs/primeiras-tarefas.md`. Nenhum link relativo quebrado nos `.md` e `.html`. |
+O `ci.yml` não roda quando só mudam documentos, e o `page.yml` só roda quando muda a página. Nenhum arquivo de código mudou depois de `2e62def`, nem da página depois de `538e9e2`. Para conferir, os dois comandos não mostram nada:
+
+```sh
+git diff --stat 2e62def -- . ':!docs' ':!*.md'
+git diff --stat 538e9e2 -- site qa docs/design-system.html
+```
+
+## Os 25 critérios
+
+Os critérios estão em [objetivo.md](objetivo.md). "Suíte" é `cargo test --workspace --locked`; os nomes são de testes dela. Três estados: **passou** (refeito agora por inteiro), **não refeito** (vale a passagem de 24/12; a coluna diz o que foi conferido agora) e **não testado**.
+
+| Nº | Critério | Estado | Comando e prova desta passagem |
+|---|---|---|---|
+| 1 | Compila e testa | passou, menos o macOS no GitHub | Suíte no macOS e execução `51894667447` em Linux e Windows, com `seedpace.exe` e `seedpace-app.exe` no artefato. O job do macOS só roda na `main`. |
+| 2 | Baixar por `.torrent` | passou | Suíte: `creates_downloads_and_the_files_match`, que compara SHA-256. Exemplo do README com o binário `--release`: arquivos iguais aos da origem (`diff -r`). |
+| 3 | Magnet | passou | Suíte: os sete testes de `magnet.rs`, `magnet_killed_before_metadata_keeps_the_dir_and_the_files` e `canceling_a_magnet_search_abandons_it_and_leaving_it_searching_does_not`. Magnet do exemplo do README: arquivos iguais. |
+| 4 | Pasta e arquivos | passou | Suíte: `downloads_only_the_selected_files`, `selecting_one_more_file_downloads_what_was_missing`, `foreign_file_with_same_name_is_rejected_and_unchanged`, `larger_file_is_rejected_even_with_confirmation`, `destination_of_another_listed_torrent_is_rejected`. |
+| 5 | Lista | não refeito | Suíte: `row_tells_name_state_progress_speed_and_time` e `session_with_every_state` (as oito colunas). O tempo entre o motor mudar e a linha mudar não foi medido de novo. |
+| 6 | Estados | passou | Suíte: `details_in_each_state`, `each_state_tells_what_is_happening_and_offers_what_can_be_done`, `pausing_during_the_check_shows_stopped_and_resuming_verifies_again`. |
+| 7 | Fila | passou | Suíte: `queue_respects_the_maximum_the_order_and_the_users_pause`. Carga: 20 torrents com fila de 2, pico de 2 baixando, todos concluíram em 5,3 s. |
+| 8 | Limites | passou | Carga: com 1 MiB/s, 1023,9 KiB/s de descida e 1023,9 KiB/s de subida em 10 s. Suíte: `limits_change_while_the_download_runs`. |
+| 9 | Semeadura | passou | Suíte: `uploaded_never_resets_and_the_ratio_target_still_holds` e `until_ratio_stops_the_torrent_at_the_target`. Carga: 20 pausas sem o enviado diminuir, ratio 0,18 igual depois de reabrir. |
+| 10 | Retomada | passou | Suíte: `killed_midway_verifies_and_completes`, `killed_midway_with_a_zeroed_section_downloads_it_again`, `clean_close_reopens_without_a_full_check`. |
+| 11 | Ações | não refeito | Suíte: `removing_with_delete_takes_only_the_torrents_files_and_reports_what_stayed`, `unknown_id_is_an_error_in_every_action`, `verify_with_the_dir_missing_fails_and_resuming_recovers`, `requests_reach_the_engine_and_what_the_person_had_stays`. Faltou repetir pausar, retomar e remover na janela real. |
+| 12 | Importar | não testado | Por argumento passou, na janela do exemplo do README. O diálogo do sistema e o arrastar de verdade nunca foram usados; soltar só tem teste simulado (`dropping_on_the_window_opens_the_torrents_and_tells_what_was_left_out`). |
+| 13 | Caminho seguro | passou | Suíte: `every_form_of_dangerous_path_is_rejected_and_nothing_is_created`, `symlink_leading_outside_the_dir_is_rejected`, `dir_named_e_t_and_file_with_a_colon_download`, `windows_rules_apply_only_on_windows`. |
+| 14 | Leitura limitada | passou | Suíte: `torrent_of_33_mib_is_rejected_even_with_a_valid_start`, `huge_junk_and_endless_responses_do_not_bloat_the_process`, `swarm_of_addresses_does_not_bloat_the_process` (falham se o processo crescer 64 MiB). |
+| 15 | Teclado | não refeito | Suíte: `tab_visits_everything_and_the_list_takes_a_single_stop`, `buttons_shortcuts_and_settings_send_requests_to_the_app`, `remove_and_erase_shows_every_name_by_keyboard_alone`. Na janela real, só Enter no diálogo de adicionar. |
+| 16 | Leitor de tela | passou | Suíte: `no_control_is_unnamed_and_the_list_tells_the_total` e `screen_reader_that_focuses_a_row_acts_on_it`. VoiceOver: não testado. |
+| 17 | Lista longa | não refeito | Suíte: `arrows_home_end_and_pages_move_and_keep_the_row_in_view`. O teto de 4 ms só vale com `--release`, e `ten_thousand_rows_cost_less_than_4_ms_per_frame` não rodou assim agora. |
+| 18 | Tema | passou | Suíte: `text_passes_4_5_and_control_focus_and_water_pass_3` e as imagens de `snapshots.rs` em 960x600, 1280x800 e 1600x1000, nos dois temas. |
+| 19 | Telas completas | passou | Suíte: `snapshots.rs` compara com `docs/evidencias/design/list-*.png`: vazio, buscando, erro, concluído, nome longo e muitos dados, nos dois temas. |
+| 20 | Uma instância | passou | Suíte: `second_instance_is_rejected_and_the_state_is_untouched` e `changes_are_saved_and_the_second_instance_exits_with_3`. O aviso em diálogo do sistema não foi visto. |
+| 21 | Limpeza | passou | Depois de tudo, `pgrep -fl "target/(debug\|release)/(seedpace\|examples/demo)"` e `lsof -nP -iTCP:4250-4259 -sTCP:LISTEN` voltaram vazios. |
+| 22 | Sem dados pessoais | passou | `git grep -nIE "/Users/[a-z]\|/home/[a-z]"` não acha nada. As imagens abertas nesta passagem só têm conteúdo de exemplo e `~/Downloads`. |
+| 23 | README | passou, menos o `git clone` | Seguido com os binários `--release`: `.torrent` e magnet pela linha de comando e a imagem de disco pela janela, os três iguais à origem. Na janela, o Enter veio do `--script`, e a pasta pessoal era temporária. Foi na pasta de trabalho, não num clone limpo. O `git clone` por https não foi testado: o repositório é privado. |
+| 24 | Página | passou, com uma diferença | Execução `51887655483`: 114 casos em Chromium, Firefox e WebKit, de 320 a 1920 px, com e sem JavaScript e movimento reduzido. A diferença: o vídeo e o print ficam dentro da linha `compilar-e-usar`, não na primeira dobra, por decisão da ficha de design. |
+| 25 | Repositório | passou | `test -e` em `LICENSE`, `NOTICE`, `licencas-terceiros.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, `.github/` e `docs/primeiras-tarefas.md`, e um laço nos links relativos dos `.md`: nenhum quebrado. |
 
 ## Pedidos do dono fora dos 25 critérios
 
-De `programa/OBJETIVO.md`, que vale mais que o plano.
-
 | Pedido | Estado | Evidência |
-| --- | --- | --- |
-| Página testada no Playwright em Chromium, Firefox e WebKit, a 320, 375, 768, 1024, 1440 e 1920 px, com o teste no repositório e no CI | passou aqui; o CI nunca rodou | `qa/pagina.spec.mjs`: 87 casos, nos dois temas, com e sem movimento reduzido. |
-| Janela testada com o `appassert`, com escala de 100, 125 e 150% | não testado | Não há teste no repositório. Duas tentativas pararam em `app_unresponsive: a tela do Mac está bloqueada`. O `doctor` diz que a Acessibilidade está liberada e a Gravação de Tela não. |
-| Código em inglês e uma linguagem por projeto (regra de 23/12/2026) | não cumprido | Pastas, arquivos, tipos, comandos e opções estão em português (`crates/nucleo`, `baixar`, `--pasta`). Há ferramenta em Python (`scripts/licencas.py`) e em Node (dentro de `scripts/site-prints.sh`). A regra diz que projeto pronto entra nela quando for mexido. |
+|---|---|---|
+| Página testada em Chromium, Firefox e WebKit, com o teste no repositório e no CI | passou | `qa/page.spec.mjs`, no workflow `Page`, execução `51887655483`. |
+| Código em inglês | cumprido | Crates, scripts, página, testes, comandos, opções, JSON e nomes em disco. Texto de tela, comentário e documento em português. |
+| Uma linguagem por projeto | não cumprido | O aplicativo é todo em Rust. Ficam uma ferramenta em Python (`scripts/licenses.py`), uma em Swift (`assets/fonts/converter.swift`) e o teste da página em Node (`qa/`). |
+| Janela testada com o `appassert`, em 100, 125 e 150% | não testado | Não há teste no repositório. |
 
-## Defeito aberto
+## Defeito achado e corrigido
 
-### D5. `baixar <magnet> --parado` não sai enquanto não há pares
+**Teste intermitente do magnet.** Na execução `51887655502`, no Linux, `saved_request_rejected_by_the_destination_fails_and_accepts_another_dir` esperou 60 s pelos metadados e falhou; repetido, passou.
 
-1. Com nenhum semeador no ar, rodar `correnteza --estado PASTA --so-local 4252 baixar "magnet:?xt=urn:btih:abababababababababababababababababababab&dn=nada&tr=http://127.0.0.1:4259/announce" --parado --pasta DESTINO`.
+A causa estava em `start_seeder`, no apoio dos testes. Ele esperava o torrent ficar "concluído", e nesse instante a librqbit ainda o tem parado e recusa conexões ("torrent is not live"). Se o magnet chegasse ao semeador nessa janela, a única tentativa se perdia e a próxima só viria em 2 minutos. Com o estado impresso na volta da função antiga, ela devolveu "concluído" nas 5 vezes em que foi chamada em `magnet.rs`. Agora ela espera "semeando". A falha em si não foi reproduzida aqui: a ligação com ela vem da leitura do código das duas partes.
 
-Esperado: sair logo, como dizem a ajuda ("Adiciona parado e sai") e `docs/cli.md` ("adiciona sem baixar e sai"). Obtido: em 90 s não saiu; foi encerrado à força. O magnet ficou guardado e nada se perdeu. Com `.torrent`, o mesmo comando sai em 1,1 s. Corrigir o comando ou a documentação.
-
-## Defeitos achados e corrigidos
-
-Ficam aqui os passos que os mostravam. As decisões estão em `docs/decisoes.md`. O QA repetiu os cinco nesta passagem e nenhum voltou: D0 com um tracker em `192.0.2.1` e outro em `localhost`, 12 s olhando os sockets do processo, só `127.0.0.1` apareceu; D1 na janela real; D2 pela suíte, e na janela real só nos diálogos; D3 e D4 pelo Playwright.
-
-### D0. `--so-local` falava com a internet
-
-1. Abrir com `--so-local` um `.torrent` com um tracker fora de `127.0.0.1`.
-
-Esperado: nada sai do computador, como dizem o README e a ajuda. Obtido: o tracker era chamado e pares de qualquer endereço eram aceitos.
-
-**Corrigido.** Testes: `tracker_fora_de_127_0_0_1_nao_e_chamado` (falhava antes) e `so_local_descarta_par_de_fora_venha_do_tracker_ou_de_outro_par`.
-
-### D1. Lista do diálogo de remover não rola pelo teclado (critério 15)
-
-1. Criar um torrent de uma pasta com 9 arquivos e adicionar com `--usar-existentes --parado`.
-2. Abrir a janela, selecionar, `Delete`, marcar "Apagar também os arquivos".
-3. Tentar ler a lista com Tab, setas, PageDown e End.
-
-Esperado: chegar aos 9 nomes. Obtido: ficam sempre os mesmos 4; o foco só passa pela caixa e pelos dois botões.
-
-**Corrigido.** Quatro testes em `crates/tela/tests/dialogos.rs`, um por lista.
-
-### D2. Foco anda da direita para a esquerda nos grupos alinhados à direita
-
-1. Abrir a janela com um torrent na lista e selecioná-lo.
-2. Apertar Tab várias vezes.
-
-Esperado: ordem de leitura. Obtido: engrenagem antes do filtro; no detalhe, "Abrir pasta" antes de "Verificar de novo"; nos diálogos, "Adicionar" antes de "Cancelar". Os ajustes abrem com o foco em "Escolher...", não em "Pasta padrão".
-
-**Corrigido.** Teste: `tab_segue_a_ordem_de_leitura_nos_grupos_a_direita`.
-
-### D3. A página não mostra o vídeo (critério 24)
-
-1. Abrir `site/index.html`.
-
-Esperado: vídeo do app real na página. Obtido: só o canal e as imagens; não há `<video>` no HTML. O arquivo está pronto em `site/midia/demo.mp4`.
-
-**Corrigido.** Conferido por `scripts/site-prints.sh` e por `qa/pagina.spec.mjs`.
-
-### D4. Falta o teste da página nos três navegadores
-
-1. Procurar `playwright` no repositório e em `.github/workflows/`.
-
-Esperado: teste da página no repositório, rodando no CI. Obtido: nenhum. Ao escrevê-lo, os links do rodapé vão reprovar pela altura. No macOS, o Firefox do Playwright só abriu com `CFFIXED_USER_HOME` apontando para uma pasta temporária.
-
-**Corrigido** em `qa/`, com os links do rodapé em 24 px ou mais.
-
-## Observações
-
-- **O1.** `--ate-ratio 1.0` pode passar um pouco do alvo, porque o ratio é conferido a cada volta do laço: 1,000 nesta passagem, com subida de 1 MiB/s; 1,038 na segunda; 1,67 na primeira, sem limite de subida.
-- **O2.** Com vaga livre, o torrent novo aparece por um instante como "na fila" antes de "baixando".
-- **O3.** `correnteza criar` guarda os arquivos na ordem do disco, sem ordenar. `arquivos`, os índices de `--so` e o diálogo de remover seguem essa ordem.
-- **O4.** "Destino de outro torrent" é conferido por arquivo, como diz a arquitetura. Dois torrents com o mesmo nome de pasta e arquivos diferentes dividem a pasta (visto na segunda passagem).
-- **O5.** Nos ajustes, Enter dentro de um campo não salva; é preciso chegar a "Salvar" (visto na segunda passagem).
-
-## Prints e vídeo
-
-- `site/midia/janela-*.png`: seis imagens da janela real. Cinco aparecem na página; `janela-lista-escuro-960x600.png` não é usada nem na página nem no README.
-- `site/midia/demo.mp4`: 54 s, 1280x800, H.264, gravado do app real na primeira passagem com `--filme`. Revisto agora em folha de contato: escolher arquivos, canal enchendo, pausar, fila andando e semeando. Está na primeira dobra da página.
-- Nada foi regravado nesta passagem: as mídias existem, são do produto e as da página continuam iguais à tela de hoje. `docs/evidencias/design/janela-ajustes-*.png` é da primeira passagem, de antes de o foco inicial mudar para "Pasta padrão".
+O defeito era do teste, não do aplicativo. O que ele mostra do aplicativo está nas [pendências](decisoes.md#pendências).

@@ -1,0 +1,36 @@
+name: Page
+
+on:
+  push:
+    branches: [main, "work/**"]
+    paths: ["site/**", "qa/**", "docs/design-system.html", ".github/workflows/page.yml"]
+  pull_request:
+    paths: ["site/**", "qa/**", "docs/design-system.html", ".github/workflows/page.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: page-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  page:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: qa
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+      - run: npm ci
+      - run: npx playwright install --with-deps
+      - run: npx playwright test
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: page-results
+          path: qa/results
+          if-no-files-found: error

@@ -3,141 +3,269 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Correnteza, cliente de torrent para desktop em Rust</title>
+  <title>seedpace, cliente de torrent para desktop em Rust</title>
   <meta name="description" content="Baixa e semeia torrents com uma janela que mostra quais pedaços já chegaram. Todo em Rust, com linha de comando sobre o mesmo motor.">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%230f1317'/%3E%3Cpath fill='%232dd4bf' d='M2 3h3v10H2zM6.5 7h3v6h-3zM11 10h3v3h-3z'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="estilo.css">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#12171c">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#eff1f0">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='%2312171c' d='M0 0h16v16H0z'/%3E%3Cpath fill='%2327313a' d='M6 1h4v4H6zM1 6h4v4H1zM11 11h4v4h-4z'/%3E%3Cpath fill='%232dd4bf' d='M1 1h4v4H1zM11 1h4v4h-4zM6 6h4v4H6zM11 6h4v4h-4zM1 11h4v4H1zM6 11h4v4H6z'/%3E%3C/svg%3E">
+  <link rel="preload" href="fonts/schibsted-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <a class="pular" href="#conteudo">Pular para o conteúdo</a>
-  <header class="coluna">
-    <nav aria-label="Principal">
-      <a href="#usar">Compilar</a>
-      <a href="https://github.com/edsuuu/correnteza#limites-conhecidos">Limites</a>
-      <a href="https://github.com/edsuuu/correnteza">GitHub</a>
-    </nav>
-  </header>
+  <!-- Phosphor Icons, MIT: icons/LICENSE-phosphor.txt -->
+  <svg hidden>
+    <symbol id="i-downloading" viewBox="0 0 256 256"><path d="M205.66,149.66l-72,72a8,8,0,0,1-11.32,0l-72-72a8,8,0,0,1,11.32-11.32L120,196.69V40a8,8,0,0,1,16,0V196.69l58.34-58.35a8,8,0,0,1,11.32,11.32Z"/></symbol>
+    <symbol id="i-seeding" viewBox="0 0 256 256"><path d="M205.66,117.66a8,8,0,0,1-11.32,0L136,59.31V216a8,8,0,0,1-16,0V59.31L61.66,117.66a8,8,0,0,1-11.32-11.32l72-72a8,8,0,0,1,11.32,0l72,72A8,8,0,0,1,205.66,117.66Z"/></symbol>
+    <symbol id="i-searching" viewBox="0 0 256 256"><path d="M237.2,151.87v0a47.1,47.1,0,0,0-2.35-5.45L193.26,51.8a7.82,7.82,0,0,0-1.66-2.44,32,32,0,0,0-45.26,0A8,8,0,0,0,144,55V80H112V55a8,8,0,0,0-2.34-5.66,32,32,0,0,0-45.26,0,7.82,7.82,0,0,0-1.66,2.44L21.15,146.4a47.1,47.1,0,0,0-2.35,5.45v0A48,48,0,1,0,112,168V96h32v72a48,48,0,1,0,93.2-16.13ZM76.71,59.75a16,16,0,0,1,19.29-1v73.51a47.9,47.9,0,0,0-46.79-9.92ZM64,200a32,32,0,1,1,32-32A32,32,0,0,1,64,200ZM160,58.74a16,16,0,0,1,19.29,1l27.5,62.58A47.9,47.9,0,0,0,160,132.25ZM192,200a32,32,0,1,1,32-32A32,32,0,0,1,192,200Z"/></symbol>
+    <symbol id="i-completed" viewBox="0 0 256 256"><path d="M173.66,98.34a8,8,0,0,1,0,11.32l-56,56a8,8,0,0,1-11.32,0l-24-24a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35A8,8,0,0,1,173.66,98.34ZM232,128A104,104,0,1,1,128,24,104.11,104.11,0,0,1,232,128Zm-16,0a88,88,0,1,0-88,88A88.1,88.1,0,0,0,216,128Z"/></symbol>
+    <symbol id="i-queued" viewBox="0 0 256 256"><path d="M200,75.64V40a16,16,0,0,0-16-16H72A16,16,0,0,0,56,40V76a16.07,16.07,0,0,0,6.4,12.8L114.67,128,62.4,167.2A16.07,16.07,0,0,0,56,180v36a16,16,0,0,0,16,16H184a16,16,0,0,0,16-16V180.36a16.09,16.09,0,0,0-6.35-12.77L141.27,128l52.38-39.6A16.05,16.05,0,0,0,200,75.64ZM72,40H184V75.64L178.23,80H77.33L72,76Zm56,78L98.67,96h58.4Zm56,98H72V180l48-36v24a8,8,0,0,0,16,0V144.08l48,36.28Z"/></symbol>
+    <symbol id="i-stopped" viewBox="0 0 256 256"><path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm0,192a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216ZM112,96v64a8,8,0,0,1-16,0V96a8,8,0,0,1,16,0Zm48,0v64a8,8,0,0,1-16,0V96a8,8,0,0,1,16,0Z"/></symbol>
+    <symbol id="i-no-peers" viewBox="0 0 256 256"><path d="M149.66,138.34a8,8,0,0,0-11.32,0L120,156.69,99.31,136l18.35-18.34a8,8,0,0,0-11.32-11.32L88,124.69,69.66,106.34a8,8,0,0,0-11.32,11.32L64.69,124,41.37,147.31a32,32,0,0,0,0,45.26l5.38,5.37-28.41,28.4a8,8,0,0,0,11.32,11.32l28.4-28.41,5.37,5.38a32,32,0,0,0,45.26,0L132,191.31l6.34,6.35a8,8,0,0,0,11.32-11.32L131.31,168l18.35-18.34A8,8,0,0,0,149.66,138.34Zm-52.29,65a16,16,0,0,1-22.62,0L52.69,181.25a16,16,0,0,1,0-22.62L76,135.31,120.69,180Zm140.29-185a8,8,0,0,0-11.32,0l-28.4,28.41-5.37-5.38a32.05,32.05,0,0,0-45.26,0L124,64.69l-6.34-6.35a8,8,0,0,0-11.32,11.32l80,80a8,8,0,0,0,11.32-11.32L191.31,132l23.32-23.31a32,32,0,0,0,0-45.26l-5.38-5.37,28.41-28.4A8,8,0,0,0,237.66,18.34Zm-34.35,79L180,120.69,135.31,76l23.32-23.31a16,16,0,0,1,22.62,0l22.06,22A16,16,0,0,1,203.31,97.37Z"/></symbol>
+    <symbol id="i-verifying" viewBox="0 0 256 256"><path d="M208,40H48A16,16,0,0,0,32,56v56c0,52.72,25.52,84.67,46.93,102.19,23.06,18.86,46,25.26,47,25.53a8,8,0,0,0,4.2,0c1-.27,23.91-6.67,47-25.53C198.48,196.67,224,164.72,224,112V56A16,16,0,0,0,208,40Zm0,72c0,37.07-13.66,67.16-40.6,89.42A129.3,129.3,0,0,1,128,223.62a128.25,128.25,0,0,1-38.92-21.81C61.82,179.51,48,149.3,48,112l0-56,160,0ZM82.34,141.66a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35a8,8,0,0,1,11.32,11.32l-56,56a8,8,0,0,1-11.32,0Z"/></symbol>
+    <symbol id="i-failed" viewBox="0 0 256 256"><path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm0,192a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216Zm-8-80V80a8,8,0,0,1,16,0v56a8,8,0,0,1-16,0Zm20,36a12,12,0,1,1-12-12A12,12,0,0,1,140,172Z"/></symbol>
+    <symbol id="i-caret" viewBox="0 0 256 256"><path d="M181.66,133.66l-80,80a8,8,0,0,1-11.32-11.32L164.69,128,90.34,53.66a8,8,0,0,1,11.32-11.32l80,80A8,8,0,0,1,181.66,133.66Z"/></symbol>
+  </svg>
+  <a class="skip button primary" href="#conteudo">Pular para o conteúdo</a>
 
-  <main id="conteudo" class="coluna">
-    <div class="topo">
-      <h1>Correnteza</h1>
-      <p>Cliente de torrent para desktop, todo em Rust. Cada torrent mostra o que está fazendo e quais pedaços já chegaram.</p>
-    </div>
+  <div class="page">
+    <header class="bar">
+      <h1>seedpace</h1>
+      <nav aria-label="Principal">
+        <a class="button primary" href="#compilar-e-usar">Compilar</a>
+        <a class="button" href="#limites">Limites</a>
+        <a class="button" href="https://github.com/edsuuu/seedpace">GitHub</a>
+      </nav>
+      <p class="counter">
+        <span class="state" data-state role="status"><svg aria-hidden="true"><use href="#i-seeding"/></svg><span>semeando</span></span>
+        <span><span data-count>768</span> de 768<span class="unit"> pedaços</span>, <span data-percent>100</span>%</span>
+      </p>
+    </header>
 
-    <figure class="fluxo estado-semeando" data-fluxo>
-      <dl>
-        <div><dt>Nome</dt><dd>fotos-da-serra</dd></div>
-        <div><dt>Estado</dt><dd class="estado" data-campo="estado">semeando</dd></div>
-        <div><dt>Baixado</dt><dd data-campo="baixado">12,0 de 12,0 MiB</dd></div>
-        <div><dt>Descida</dt><dd data-campo="descida">–</dd></div>
-        <div><dt>Resta</dt><dd data-campo="resta">–</dd></div>
-      </dl>
-      <div class="canal" role="progressbar" aria-label="Pedaços de fotos-da-serra" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
-      <figcaption>
-        <span>Um download de verdade, de um torrent de exemplo, refeito a partir do que <code>correnteza --json baixar</code> registrou.</span>
-        <button type="button" class="botao" hidden>Repetir</button>
-      </figcaption>
-    </figure>
-
-    <figure class="janela">
-      <video src="midia/demo.mp4" poster="midia/janela-lista-escuro-1440x900.png" width="1280" height="800" controls muted playsinline preload="none" aria-label="A janela do Correnteza baixando três torrents de exemplo" aria-describedby="sobre-o-video"></video>
-      <figcaption id="sobre-o-video">Vídeo de 54 segundos, sem som, gravado do app. Três torrents são adicionados e o primeiro vai só com dois dos três arquivos. Um baixa por vez: o segundo é pausado no meio, o terceiro ocupa a vaga, e ao retomar ele volta a baixar. No fim os três semeiam. <a href="midia/janela-lista-escuro-1440x900.png">Ver a janela em tamanho real</a></figcaption>
-    </figure>
-
-    <section aria-labelledby="t-estados">
-      <h2 id="t-estados">Uma cor de água para cada estado</h2>
-      <ul class="estados">
-          <li class="estado-metadados">
-            <span class="mini" aria-hidden="true" style="--cheio: 0%"></span>
-            <b>Buscando metadados</b>
-            <p>Você colou um magnet e o Correnteza está pedindo aos pares o nome e os arquivos.</p>
-          </li>
-          <li class="estado-fila">
-            <span class="mini" aria-hidden="true" style="--cheio: 18%"></span>
-            <b>Na fila</b>
-            <p>Espera uma vaga. Quantos baixam ao mesmo tempo, e em que ordem, é você quem decide.</p>
-          </li>
-          <li class="estado-baixando">
-            <span class="mini" aria-hidden="true" style="--trechos: linear-gradient(90deg, var(--canal) 30%, var(--agua) 0 62%, var(--canal) 0 90%, var(--agua) 0)"></span>
-            <b>Baixando</b>
-            <p>Pedaços chegando, com velocidade e tempo restante. Sem ninguém do outro lado, a linha diz “sem pares”.</p>
-          </li>
-          <li class="estado-verificando">
-            <span class="mini" aria-hidden="true" style="--cheio: 55%"></span>
-            <b>Verificando</b>
-            <p>Conferindo, pedaço por pedaço, o que já está no disco.</p>
-          </li>
-          <li class="estado-parado">
-            <span class="mini" aria-hidden="true" style="--cheio: 40%"></span>
-            <b>Parado</b>
-            <p>Você pausou, ou adicionou parado. A fila não inicia sozinha.</p>
-          </li>
-          <li class="estado-semeando">
-            <span class="mini" aria-hidden="true"></span>
-            <b>Semeando</b>
-            <p>Completo e enviando para outras pessoas, até você parar ou chegar ao ratio escolhido.</p>
-          </li>
-          <li class="estado-concluido">
-            <span class="mini" aria-hidden="true"></span>
-            <b>Concluído</b>
-            <p>Completo e sem semear.</p>
-          </li>
-          <li class="estado-erro">
-            <span class="mini" aria-hidden="true" style="--cheio: 27%"></span>
-            <b>Com erro</b>
-            <p>A linha diz o motivo, como pasta que sumiu, e “Tentar de novo” repete.</p>
-          </li>
-      </ul>
-      <figure class="janela">
-        <picture>
-          <source media="(max-width: 40rem)" srcset="midia/janela-lista-claro-960x600.png" width="960" height="600">
-          <img src="midia/janela-lista-claro-1440x900.png" width="1440" height="900" loading="lazy" alt="Janela do Correnteza no tema claro com cinco torrents: um semeando, dois baixando, um concluído e um magnet buscando metadados. Embaixo, o detalhe do selecionado, com o mapa de pedaços.">
-        </picture>
-        <figcaption>Quatro desses estados na lista, no tema claro.</figcaption>
-      </figure>
-    </section>
-
-    <section class="avisos" aria-labelledby="t-arquivos">
-      <div>
-        <h2 id="t-arquivos">Se o arquivo já existe, ele pergunta</h2>
-        <ul>
-          <li>Antes de escrever, você vê os arquivos, o tamanho e a pasta final, e escolhe o que baixar.</li>
-          <li>Com arquivo de mesmo nome no destino, só continua se você mandar usar o que está lá. Aí cada pedaço é conferido, e o que não bater é baixado por cima.</li>
-          <li>Arquivo maior que o do torrent é recusado, para não ser cortado.</li>
-          <li>Ao remover apagando, a janela lista antes o que já estava na pasta e sai junto, e o que fica.</li>
-        </ul>
+    <main>
+      <!-- 768 pedaços em ordem de leitura. pieces.js apaga e acende. -->
+      <div class="pieces map" role="progressbar" aria-label="Pedaços do torrent de exemplo" aria-valuemin="0" aria-valuemax="768" aria-valuenow="768" aria-valuetext="768 de 768 pedaços">
+        <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+        <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+        <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+        <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+        <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+        <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+        <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+        <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+        <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+        <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+        <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+        <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+        <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+        <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+        <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+        <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
       </div>
-      <figure>
-        <picture>
-          <source media="(prefers-color-scheme: light)" srcset="midia/janela-existentes-claro-960x600.png">
-          <img src="midia/janela-existentes-escuro-960x600.png" width="960" height="600" alt="Diálogo de adicionar avisando que já existem três arquivos com esses nomes no destino, com a caixa “Usar os arquivos que já estão aqui” desmarcada e o botão Adicionar desligado.">
-        </picture>
-      </figure>
-    </section>
 
-    <section id="usar" class="usar" aria-labelledby="t-usar">
-      <h2 id="t-usar">Compilar e usar</h2>
-      <p>Com o Rust 1.97.1 ou mais novo, saem a janela, <code>correnteza-app</code>, e a linha de comando, <code>correnteza</code>. As duas usam o mesmo motor e a mesma lista.</p>
-      <pre><code>git clone https://github.com/edsuuu/correnteza
-cd correnteza
+      <div id="conteudo">
+        <details class="torrent" id="o-que-e-o-seedpace">
+          <summary>
+            <svg class="caret" aria-hidden="true"><use href="#i-caret"/></svg>
+            <span class="name">o-que-e-o-seedpace</span>
+            <span class="state" data-state><svg aria-hidden="true"><use href="#i-seeding"/></svg><span>semeando</span></span>
+            <span class="traffic" data-traffic></span>
+          </summary>
+          <div class="content columns">
+            <div>
+              <h2>O que é o seedpace</h2>
+              <p>Um cliente de torrent para desktop, todo em Rust. Cada torrent mostra o que está fazendo e quais pedaços já chegaram.</p>
+              <p>A janela e a linha de comando usam o mesmo motor e a mesma lista.</p>
+            </div>
+            <div>
+              <h3>O que ele faz</h3>
+              <ul class="bullets">
+                <li>Abre <code>.torrent</code> e magnet.</li>
+                <li>Tem fila, limites globais de velocidade e meta de ratio.</li>
+                <li>Retoma de onde parou. Se o processo morrer, confere os arquivos antes de continuar.</li>
+              </ul>
+            </div>
+            <div>
+              <h3>O mapa desta página</h3>
+              <p>Num torrent, os pedaços chegam fora de ordem, de várias pessoas. O mapa do alto mostra isso com 768 pedaços, como os do torrent de exemplo do projeto, de 48 MiB. Ele enche enquanto você lê.</p>
+              <p>A velocidade desta linha é a que a janela mostrou ao baixar o exemplo, com o limite em 600 KiB/s. O tempo é a conta do que falta nessa velocidade.</p>
+            </div>
+          </div>
+        </details>
+        <details class="torrent" id="cada-estado-da-lista">
+          <summary>
+            <svg class="caret" aria-hidden="true"><use href="#i-caret"/></svg>
+            <span class="name">cada-estado-da-lista</span>
+            <span class="state"><svg aria-hidden="true"><use href="#i-queued"/></svg><span>na fila</span></span>
+          </summary>
+          <div class="content">
+            <div class="stack">
+              <h2>Cada estado da lista tem ícone e palavra</h2>
+              <dl class="states">
+              <div>
+                <dt><span class="state"><svg aria-hidden="true"><use href="#i-searching"/></svg><span>buscando metadados</span></span></dt>
+                <dd class="pieces" aria-hidden="true"><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i></dd>
+                <dd>Você colou um magnet, e o seedpace está pedindo aos pares o nome e os arquivos.</dd>
+              </div>
+              <div>
+                <dt><span class="state"><svg aria-hidden="true"><use href="#i-queued"/></svg><span>na fila</span></span></dt>
+                <dd class="pieces" aria-hidden="true"><i></i><i></i><i class="missing"></i><i class="missing"></i><i></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i></dd>
+                <dd>Espera uma vaga. Quantos baixam ao mesmo tempo, e em que ordem, é você quem decide.</dd>
+              </div>
+              <div>
+                <dt><span class="state"><svg aria-hidden="true"><use href="#i-downloading"/></svg><span>baixando</span></span></dt>
+                <dd class="pieces" aria-hidden="true"><i></i><i></i><i></i><i class="missing"></i><i></i><i></i><i class="verifying"></i><i class="arriving"></i><i class="missing"></i><i></i><i class="missing"></i><i class="arriving"></i><i class="arriving"></i><i class="missing"></i><i class="missing"></i><i></i></dd>
+                <dd>Pedaços chegando, com velocidade e tempo restante.</dd>
+              </div>
+              <div>
+                <dt><span class="state"><svg aria-hidden="true"><use href="#i-no-peers"/></svg><span>sem pares</span></span></dt>
+                <dd class="pieces" aria-hidden="true"><i></i><i></i><i></i><i></i><i class="missing"></i><i></i><i class="missing"></i><i class="missing"></i><i></i><i></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i></dd>
+                <dd>Ninguém conectado. O torrent segura a vaga da fila até você mover ou pausar.</dd>
+              </div>
+              <div>
+                <dt><span class="state"><svg aria-hidden="true"><use href="#i-verifying"/></svg><span>verificando</span></span></dt>
+                <dd class="pieces" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i class="verifying"></i><i class="verifying"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i></dd>
+                <dd>Conferindo, pedaço por pedaço, o que já está no disco.</dd>
+              </div>
+              <div>
+                <dt><span class="state"><svg aria-hidden="true"><use href="#i-stopped"/></svg><span>parado</span></span></dt>
+                <dd class="pieces" aria-hidden="true"><i></i><i class="missing"></i><i></i><i></i><i></i><i class="missing"></i><i class="missing"></i><i></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i></dd>
+                <dd>Você pausou, ou adicionou parado. A fila não inicia sozinha.</dd>
+              </div>
+              <div>
+                <dt><span class="state"><svg aria-hidden="true"><use href="#i-seeding"/></svg><span>semeando</span></span></dt>
+                <dd class="pieces" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></dd>
+                <dd>Completo e enviando para outras pessoas, até você parar ou chegar ao ratio escolhido.</dd>
+              </div>
+              <div>
+                <dt><span class="state"><svg aria-hidden="true"><use href="#i-completed"/></svg><span>concluído</span></span></dt>
+                <dd class="pieces" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></dd>
+                <dd>Completo e sem semear.</dd>
+              </div>
+              <div>
+                <dt><span class="state"><svg aria-hidden="true"><use href="#i-failed"/></svg><span>com erro</span></span></dt>
+                <dd class="pieces" aria-hidden="true"><i></i><i></i><i class="missing"></i><i></i><i class="failed"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="failed"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i><i class="missing"></i></dd>
+                <dd>A linha diz o motivo, como pasta que sumiu, e “Tentar de novo” repete.</dd>
+              </div>
+              </dl>
+            </div>
+            <div class="stack">
+              <h3>Cada quadrado do mapa é um pedaço</h3>
+              <div class="legend">
+                <div><span class="pieces" aria-hidden="true"><i class="missing"></i></span><p><strong>falta</strong><br>Ainda não chegou.</p></div>
+                <div><span class="pieces" aria-hidden="true"><i class="arriving"></i></span><p><strong>chegando</strong><br>Está sendo baixado agora.</p></div>
+                <div><span class="pieces" aria-hidden="true"><i class="verifying"></i></span><p><strong>verificando</strong><br>Chegou, e o conteúdo está sendo conferido com o do torrent.</p></div>
+                <div><span class="pieces" aria-hidden="true"><i></i></span><p><strong>tem</strong><br>Conferido e gravado no disco.</p></div>
+                <div><span class="pieces" aria-hidden="true"><i class="failed"></i></span><p><strong>com erro</strong><br>Não bateu com o torrent. É baixado de novo.</p></div>
+              </div>
+            </div>
+          </div>
+        </details>
+        <details class="torrent" id="escolher-pasta-e-arqs">
+          <summary>
+            <svg class="caret" aria-hidden="true"><use href="#i-caret"/></svg>
+            <span class="name">escolher-pasta-e-arqs</span>
+            <span class="state"><svg aria-hidden="true"><use href="#i-verifying"/></svg><span>verificando</span></span>
+          </summary>
+          <figure class="content files">
+            <figcaption class="stack">
+              <h2>Você escolhe a pasta e os arquivos antes de baixar</h2>
+              <ul class="bullets">
+                <li>Abra o <code>.torrent</code> pelo diálogo, arraste para a janela, passe como argumento ou cole o magnet.</li>
+                <li>Antes de escrever, você vê os arquivos, o tamanho e a pasta final, e marca o que baixar.</li>
+                <li>Se já existe arquivo de mesmo nome no destino, só continua se você mandar usar o que está lá. Cada pedaço é conferido, e o que não bater é baixado por cima.</li>
+                <li>Arquivo maior que o do torrent é recusado, para não ser cortado.</li>
+                <li>Ao remover apagando, a janela lista antes o que já estava na pasta e sai junto, e o que fica.</li>
+              </ul>
+              <h3>Na linha de comando</h3>
+              <pre class="commands"><code><span># os arquivos, com o índice de cada um</span>
+./seedpace files arquivo.torrent
+<span># só o primeiro e o terceiro</span>
+./seedpace download arquivo.torrent --only 0,2
+<span># em outra pasta, que já existe</span>
+./seedpace download arquivo.torrent --dir ~/Fotos</code></pre>
+            </figcaption>
+            <picture>
+              <source media="(prefers-color-scheme: light)" srcset="media/window-add-existing-light-960x600.png">
+              <img class="shot" src="media/window-add-existing-dark-960x600.png" width="960" height="600" loading="lazy" alt="Diálogo de adicionar avisando que já existem três arquivos com esses nomes no destino, com a caixa “Usar os arquivos que já estão aqui” desmarcada e o botão Adicionar desligado.">
+            </picture>
+          </figure>
+        </details>
+        <details class="torrent" id="compilar-e-usar" open>
+          <summary>
+            <svg class="caret" aria-hidden="true"><use href="#i-caret"/></svg>
+            <span class="name">compilar-e-usar</span>
+            <span class="state"><svg aria-hidden="true"><use href="#i-stopped"/></svg><span>parado</span></span>
+          </summary>
+          <div class="content">
+            <div class="columns">
+              <div>
+                <h2>Compilar e usar</h2>
+                <p>O seedpace é um cliente de torrent para desktop, todo em Rust. Ainda não tem instalador: você compila com o Rust 1.97.1 ou mais novo.</p>
+                <p>Saem a janela, <code>seedpace-app</code>, e a linha de comando, <code>seedpace</code>.</p>
+                <p><a class="link" href="https://rustup.rs">Instalar o Rust</a></p>
+              </div>
+              <div>
+                <h3>Compilar</h3>
+                <pre class="commands"><code>git clone https://github.com/edsuuu/seedpace
+cd seedpace
 cargo build --release --locked
-cd target/release
-
-<span># a janela</span>
-./correnteza-app
-
+cd target/release</code></pre>
+              </div>
+              <div>
+                <h3>Usar</h3>
+                <pre class="commands"><code><span># a janela</span>
+./seedpace-app
 <span># a linha de comando</span>
-./correnteza baixar arquivo.torrent
-./correnteza lista
-./correnteza limite --descida 2M</code></pre>
-    </section>
-  </main>
+./seedpace download arquivo.torrent
+./seedpace list
+./seedpace limit --down 2M</code></pre>
+              </div>
+            </div>
 
-  <footer class="coluna">
-    <p>Licença Apache-2.0. <a href="https://github.com/edsuuu/correnteza#limites-conhecidos">O que ele ainda não faz</a>. Fontes <a href="fontes/OFL-bricolage-grotesque.txt">Bricolage Grotesque</a> e <a href="fontes/OFL-instrument-sans.txt">Instrument Sans</a>, sob a OFL.</p>
-  </footer>
+            <figure class="demo">
+              <video class="shot" src="media/demo.mp4" poster="media/window-list-dark-1440x900.png" width="1280" height="800" controls muted playsinline preload="none" aria-label="A janela do seedpace baixando três torrents de exemplo" aria-describedby="about-video"></video>
+              <figcaption class="stack">
+                <h3>A janela de verdade, com três torrents</h3>
+                <p id="about-video">Vídeo de 52 segundos, sem som, gravado do app. Três torrents são adicionados, e o primeiro vai só com dois dos três arquivos. Um baixa por vez: o segundo é pausado no meio, o terceiro ocupa a vaga, e ao retomar ele volta a baixar. No fim os três semeiam.</p>
+                <h3>Atalhos</h3>
+                <dl class="keys">
+                  <div><dt>Cmd/Ctrl+O</dt><dd>abrir <code>.torrent</code></dd></div>
+                  <div><dt>Cmd/Ctrl+V</dt><dd>colar magnet</dd></div>
+                  <div><dt>Cmd/Ctrl+F</dt><dd>filtrar por nome</dd></div>
+                  <div><dt>Cmd/Ctrl+,</dt><dd>ajustes</dd></div>
+                  <div><dt>Espaço</dt><dd>pausar ou retomar</dd></div>
+                  <div><dt>Delete ou Backspace</dt><dd>remover, com confirmação</dd></div>
+                </dl>
+              </figcaption>
+            </figure>
 
-  <script src="dados.js"></script>
-  <script src="canal.js"></script>
+            <section class="stack" id="limites" aria-labelledby="limits-title">
+              <h2 id="limits-title">Limites conhecidos</h2>
+              <ul class="limits">
+                <li><strong>Sistemas.</strong> O desenvolvimento é no macOS em Apple Silicon. No Windows e no Linux o código compila e passa nos testes, mas a janela ainda não foi aberta neles.</li>
+                <li><strong>Rede pública.</strong> Todos os testes ficam no próprio computador. Nenhum download por DHT ou tracker público foi feito.</li>
+                <li><strong>Protocolo.</strong> Sem criptografia de protocolo (MSE), sem torrents só v2, sem limite de velocidade por torrent, sem <code>.torrent</code> por URL.</li>
+                <li><strong>Depois de queda</strong>, todos os torrents são conferidos por inteiro. Em torrents grandes leva minutos.</li>
+                <li><strong>Arquivo editado</strong> conta como pedaço ruim e é baixado por cima, sem perguntar. Para editar, copie o arquivo ou tire o torrent da lista antes.</li>
+                <li><strong>Remover apagando</strong> também apaga os arquivos escolhidos que já estavam na pasta. A janela lista quais antes; a linha de comando não pergunta.</li>
+                <li><strong>Texto.</strong> Nomes em chinês, japonês e coreano aparecem como quadrados.</li>
+                <li><strong>Leitor de tela.</strong> A árvore de acessibilidade é testada, mas nenhum leitor foi ouvido.</li>
+                <li><strong>Distribuição.</strong> Não há instalador nem binário assinado.</li>
+              </ul>
+              <p><a class="link" href="https://github.com/edsuuu/seedpace#limites-conhecidos">Todos os limites, no README</a></p>
+            </section>
+          </div>
+        </details>
+      </div>
+    </main>
+
+    <footer>
+      <a class="link" href="https://github.com/edsuuu/seedpace/blob/main/LICENSE">Licença Apache-2.0</a>
+      <a class="link" href="fonts/OFL-schibsted-grotesk.txt">Fonte Schibsted Grotesk, OFL</a>
+      <a class="link" href="icons/LICENSE-phosphor.txt">Ícones Phosphor, MIT</a>
+    </footer>
+  </div>
+
+  <script src="pieces.js"></script>
 </body>
 </html>

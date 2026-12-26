@@ -342,3 +342,135 @@ Segunda revisão, os dois achados reproduzidos antes de corrigir:
 - **Vídeo na primeira dobra** no lugar da imagem parada, que virou a capa dele. Não toca sozinho e só é baixado quando a pessoa manda. A janela no tema claro foi para a seção dos estados.
 - **Teste da página em `qa/`**, com `@playwright/test` 1.66.1 travado. Fica fora de `site/`, que é publicado inteiro. Os arquivos saem do disco pelo próprio teste, sem servidor nem porta: com `python3 -m http.server`, 1 dos 87 casos caiu por conexão recusada, não pela página.
 - **Não testado:** PEX com um par real de fora (só a lista de permitidos foi conferida), o job novo do CI, VoiceOver.
+
+## 24/12/2026, código em inglês e nome Seedpace
+
+- **O estado gravado pelo Correnteza não é lido (mudança declarada).** Os nomes no disco mudaram junto com o código: pasta padrão `Seedpace`, `seedpace.json` e `.bak`, `snapshot.json`, `lock`, `.corrupt`, `librqbit/session.json.previous` e `librqbit/local-only.txt`. As chaves dentro deles também. Ler o formato antigo pediria um leitor só para isso, e não há versão lançada. Os arquivos antigos não são mudados nem apagados. Com `--state` na pasta antiga, os torrents voltam parados pela lista da librqbit, que não mudou de nome, e são conferidos por inteiro. Coberto por `old_format_state_is_left_untouched`.
+- **As chaves e os estados do `--json` ficaram em inglês**, sem nome antigo ao lado. Estão todos em [cli.md](cli.md).
+- **O que a pessoa lê continua em português:** ajuda dos comandos, saída em texto, mensagens de erro e a janela. Nomes de código, testes, mensagens de teste e log são em inglês; comentários e documentos, em português.
+- **Conteúdo de exemplo não mudou** (`fotos-da-serra`, `disco-ao-vivo-flac`, `distribuicao-exemplo.iso`): é nome de arquivo inventado, como o de uma pessoa, não código.
+
+## 25/12/2026, CI na branch de trabalho
+
+- **O CI roda em `push` de `work/**`, além da `main` e dos PRs.** `workflow_dispatch` só vale com o arquivo na `main`, e esperar um PR deixaria a branch sem prova. O macOS só entra na `main`: conta dez vezes nos minutos do repositório privado e é onde o desenvolvimento já é testado. Um envio novo cancela a execução anterior da mesma branch.
+- **A página saiu para `page.yml`**, filtrado por `site/**` e `qa/**`. O `ci.yml` ignora essas pastas, `docs/**` e os `.md` da raiz. Consequência: um envio que só mude `licencas-terceiros.md` ou as imagens de `docs/evidencias/design`, que os testes leem, não roda o CI sozinho.
+- **O Playwright guarda foto de cada caso** e um `results.json` em `qa/resultados`, que sobem como o artefato `page-results`.
+- **RUSTSEC-2026-0293 (ringbuf 0.4.8) ignorado em `deny.toml`.** A correção está na 0.5.2, e a `librqbit-utp` 0.7.0, usada pela `librqbit` 9.1.0, exige `^0.4.7`. uTP não é uma feature da `librqbit`: não dá para tirar a crate da compilação. Conferido no código das duas:
+  - O erro libera a memória duas vezes quando o `Drop` de um elemento entra em pânico dentro de `skip` ou `clear`. A `librqbit-utp` chama `skip` em `stream_tx.rs`, mas o buffer é `SharedRb<Heap<u8>>`, os bytes a enviar. `u8` não tem `Drop`, então não há o que entrar em pânico.
+  - O Seedpace também não chega lá: a `librqbit` escuta em `ListenerMode::TcpOnly` por padrão, o motor não muda isso, e sem soquete uTP ela não conecta por uTP.
+  - Rever quando a `librqbit` atualizar, ou antes de ligar uTP.
+- **O aviso `override toolchain ... musl is not installed` no log do `cargo-deny` não é a falha.** A action consulta o toolchain, não acha o do `rust-toolchain.toml`, instala e segue; quem reprovou foi o aviso do ringbuf.
+- **`cargo test` no CI usa `--no-fail-fast`.** Sem isso ele para na primeira suíte que falha, e o Windows nunca tinha chegado às últimas.
+
+### O que o CI provou na branch
+
+| Execução | Commit | Job | Resultado |
+|---|---|---|---|
+| CI `51867806138` | `c08b041` | `code (ubuntu-latest)` | falhou: 1 teste esperava em inglês uma mensagem que continua em português |
+| | | `code (windows-latest)` | falhou: 1 teste da janela esperava o caminho com `\\?\` |
+| | | `dependencies` | passou |
+| Page `51867806201` | `c08b041` | `page` | passou: 87 casos nos três navegadores, com 87 fotos em `page-results` |
+| CI `51870366721` | `5c78144` | `code (ubuntu-latest)` | passou: 216 testes, 3 de carga ignorados, em 28 min |
+| | | `code (windows-latest)` | passou: 190 testes, 3 de carga ignorados, em 32 min |
+| | | `dependencies` | passou |
+
+- **As duas falhas do motor no Windows tinham duas causas.** O prefixo `\\?\` já estava corrigido no motor. Faltava o nome curto: no GitHub, o `TEMP` é `C:\Users\RUNNER~1\...`, e o motor devolve o nome inteiro. O `temp_dir` dos testes agora entrega o caminho já resolvido.
+- **O artefato `seedpace-Windows-X64` tem `seedpace.exe` e `seedpace-app.exe`**, com as licenças. Baixado e conferido.
+
+### Ainda sem prova
+
+- macOS no GitHub com o código em inglês: fica para a `main`. Aqui, no macOS, passaram os testes do motor e do aplicativo.
+- A janela aberta em Windows e Linux: o CI compila e roda os testes, mas não abre o programa.
+- O que só roda em Unix (links simbólicos, permissões, limite de arquivos abertos) não tem teste no Windows, e por isso lá são menos testes. As imagens da janela só são comparadas no macOS.
+
+## 25/12/2026, janela em inglês e Schibsted Grotesk
+
+- **Testes de `seedpace-ui` e `seedpace-app`: 71 antes, 71 depois.** Antes passavam 55. As 16 falhas eram os testes de imagem: o tema já se chamava `dark` e `light` no código, e os arquivos ainda eram `escuro` e `claro`. As 60 imagens geradas eram iguais às guardadas, byte a byte; bastou renomear. Depois passam as 71.
+- **A renomeação não mudou a tela.** Com a fonte antiga, 54 das 60 imagens bateram com as de antes. As outras 6 (`settings` e `add-no-way-out`) diferem só na palavra "Correnteza", que virou "Seedpace".
+- **`prova` virou `automation`, e `ponte` virou `bridge`.** `proof` e `test` diriam outra coisa: o módulo opera a janela por um roteiro.
+- **Tela, diálogos, lista, árvore, detalhe e componentes mudaram num commit só.** São um `impl Screen` repartido em arquivos, e pela metade não compila. Os outros módulos têm um commit cada.
+- **Opções do app:** `--fumaca`, `--roteiro` e `--filme` viraram `--smoke`, `--script` e `--record`, sem apelido para as antigas. Os passos do roteiro são `wait`, `frames`, `key`, `text`, `paste`, `theme`, `size`, `shot` e `quit`. `--record` grava `frame-NNNNN.png` e `frames.txt`.
+- **`scripts/fumaca.sh` e `scripts/evidencias.sh` já chamam as opções novas**, e os dois rodaram com a janela real.
+- **Schibsted Grotesk 600 no lugar da Bricolage Grotesque**, do pacote npm `@fontsource-variable/schibsted-grotesk` 6.0.0, conferido com o `integrity` do registro. Recortes `latin` e `latin-ext`, eixo `wght`. Vale para o nome no detalhe, os títulos de diálogo e a tela vazia. O site ainda usa a Bricolage, com a cópia e a licença dele em `site/fontes/`.
+
+## 25/12/2026, scripts em inglês e imagens refeitas
+
+- **`fumaca.sh`, `evidencias.sh` e `licencas.py` viraram `smoke.sh`, `evidence.sh` e `licenses.py`.** Os textos para a pessoa continuam em português, e as opções `--confere` e `--textos` também. A saída de `--textos` é igual à de antes, byte a byte.
+- **`site-prints.sh` foi apagado:** abria o Chrome sem janela no Mac, o que está proibido. A foto da página vem do Playwright no GitHub. `site/dados.js` fica como está até a página ser refeita.
+- **`evidence.sh` não chama mais a fila `vez`.** Ela é da máquina de desenvolvimento, não do projeto: quem precisa roda o script inteiro dentro dela.
+- **`evidence.sh --video` regrava `site/midia/demo.mp4`.** O roteiro do vídeo anterior não estava guardado e teve de ser refeito. Grava com o binário `--release`, uma vaga na fila e 2 MiB/s de limite: 52 s, 515 quadros. Revisto em dois quadros por segundo.
+- **As cenas das imagens usam os nomes das imagens de teste:** `window-add-existing`, `window-add-many`, `window-add-rejected`. São 34, e as seis da página são cópia delas.
+- **O teste de higiene procura `$binaries/seedpace` nos scripts.** Com o nome antigo da variável ele não acharia chamada nenhuma e falharia.
+- **A página antiga só trocou o nome do produto, as imagens e os comandos de exemplo.** O desenho muda na etapa dela.
+
+## 26/12/2026, página nova
+
+- **Ideia: ler a página é baixar o torrent.** Num torrent os pedaços chegam fora de ordem, de várias pessoas. A dobra é o mapa de 768 pedaços e quatro linhas de torrent, que são as seções. Referências: a própria janela do seedpace (barra de botões, linha de 28 px, ícone e palavra por estado) e o mapa de pedaços do detalhe. Nada veio de site de terceiro. O desenho segue a ficha de design do projeto: Schibsted Grotesk na página inteira, grafite e turquesa, sem cartão.
+- **Tamanho do pedaço pela largura.** Grade CSS com `aspect-ratio: 1` e 1 px de vão: 28 px em 1440, 13 px em 375 e 11 px em 320. As colunas mudam com a forma da tela, para o mapa passar da metade da dobra: 48 x 16 em tela deitada, 32 x 24 em tela em pé a partir de 600 px, 24 x 32 abaixo disso. A ficha pedia 48 colunas já em 768 px, mas em pé isso dava um quarto da dobra.
+- **Em 1024 x 768 o mapa fica com 42% da dobra**, não com mais da metade. Com 768 pedaços quadrados, a outra divisão possível (32 x 24) tomaria a tela toda e esconderia as quatro linhas.
+- **O mapa preso não muda de tamanho.** Ele é `position: sticky` com o alto negativo: rola até sobrarem as duas últimas fileiras abaixo da barra. Só CSS, sem medir nada por JavaScript.
+- **Os pedaços vêm em grupos de 1 a 6**, sorteados com semente fixa. Um a um, o mapa virava chuvisco. A conta começa em 312, vai com a rolagem e não volta: pedaço que chegou não se apaga.
+- **`compilar-e-usar` já vem aberta.** Com as quatro fechadas a página cabia na tela, não havia o que rolar e o mapa nunca enchia. Sendo a última, as quatro linhas continuam na dobra, e a primeira frase dela diz o que é o seedpace.
+- **O vídeo está dentro dessa linha**, com `preload="none"` e controles. O critério 24 do objetivo o pedia na primeira dobra; a ficha põe o mapa lá.
+- **Os limites também estão nela**, para o botão "Limites" funcionar sem JavaScript.
+- **Os números da primeira linha são medidos.** 343,1 KiB/s é o que a janela mostrou baixando `distribuicao-exemplo.iso` (768 pedaços de 64 KiB), com o limite em 600 KiB/s; está na imagem que serve de capa do vídeo. O tempo é a conta do que falta nessa velocidade.
+- **Linha de 28 px só com mouse.** No celular, ou com `pointer: coarse`, 44 px. Botões e links têm 44 px sempre.
+- **Algarismo de largura fixa só no contador.** Na Schibsted, `tabular-nums` também alarga vírgula e ponto, e o texto ficava com espaços sobrando.
+- **Saiu:** o título gigante, o parágrafo ao lado dele, a janela na dobra, o download gravado em `dados.js`, a janela no tema claro, a Bricolage e a Instrument Sans. Três imagens que a página não usa mais foram apagadas de `site/`; as originais seguem em `docs/evidencias/design`.
+- **Ícones Phosphor em SVG dentro do HTML**, os mesmos da janela, com a licença em `site/icons/`.
+
+### Prova
+
+Página `51887655483`, commit `538e9e2`: 114 casos passaram em Chromium, Firefox e WebKit. São 72 de largura, tema e movimento (320, 375, 768, 1024, 1440 e 1920 px), 18 de rolagem, 6 sem JavaScript, 6 de links, 6 do design system, 3 do vídeo e 3 de teclado. As fotos `site-*.png` de `docs/evidencias/design` são dessa execução, no Chromium.
+
+CI `51887655502`, no mesmo commit: Windows e dependências passaram de primeira. No Linux, `saved_request_rejected_by_the_destination_fails_and_accepts_another_dir` esperou 60 s pelos metadados do magnet e falhou; repetido sem mudar nada, passou. O motor e o teste são os mesmos da execução `51870366721`, que passou: é um teste intermitente. A causa está na seção seguinte.
+
+Sem prova: leitor de tela ouvido, celular de verdade e a página publicada.
+
+## 26/12/2026, documentos e validação
+
+- **O teste intermitente do magnet era corrida no apoio dos testes.** `start_seeder` voltava com o torrent "concluído", ainda parado na librqbit, que recusa conexão de torrent parado. A busca do magnet tenta cada par uma vez a cada 2 minutos, e o teste espera 60 s. Agora `start_seeder` espera "semeando". Vale para os testes do motor e da linha de comando, que usam a mesma função.
+- **`docs/plano.md` e `docs/objetivo.md` não foram reescritos.** São o que foi aprovado em 23/12. O plano ganhou uma nota com a tabela de nomes antigos e novos, e o objetivo aponta para ela.
+- **`docs/arquitetura.md` descreve o código de hoje:** módulos, contrato, opções e dependências foram conferidos com o código, e a linha "Porta ocupada" dizia que o app sorteia outra, o que ele nunca fez.
+- **A validação de 24/12 foi para `docs/evidencias/`**, como registro. `docs/validacao.md` tem só o que rodou agora, e critério sem repetição não vira "passou" por herança.
+- **A abertura do README usa a imagem de `docs/evidencias/design`**, não a de `site/media`, que é a capa do vídeo da página.
+- **`converter.swift` passou para o inglês.** A conversão da Schibsted com o antigo e com o novo sai igual, byte a byte.
+- **O id da execução do CI fica escrito nos READMEs e na validação.** Gravar o id muda só `.md`, que o `ci.yml` ignora: o commit que o CI provou tem o mesmo código do último.
+
+## Pendências
+
+O que ficou de fora, em 26/12/2026.
+
+### Depende do dono
+
+- Juntar a branch na `main`: só lá o CI roda no macOS e o Pages publica.
+- Tornar o repositório público e ligar o Pages. Até lá o `git clone` do README e o relato privado de falha do `SECURITY.md` não servem para ninguém de fora. Antes de publicar, decidir sobre três commits antigos com linha de coautoria de IA (`8dce5f7`, `05327f4`, `d20e2f5`): tirar exige reescrever o histórico.
+- O primeiro download em rede pública, com DHT e tracker reais.
+- Ouvir a janela com o VoiceOver, que muda ajuste do Mac.
+- Abrir a janela em Windows e em Linux.
+- Assinatura e notarização para macOS e Windows.
+- Enviar ao projeto `rqbit` a correção do tracker. O diff está em `third_party/librqbit-tracker-comms/ALTERACOES.md`.
+- Vídeo na primeira dobra: o critério 24 pede, a ficha de design tirou. Vale a ficha.
+- Uma linguagem por projeto: `licenses.py` (Python), `converter.swift` e `qa/` (Node) continuam.
+
+### Parece errado e não foi mexido
+
+- **Magnet com um par só demora 2 minutos para tentar de novo.** Se a primeira conexão falhar, a librqbit não repete o par na mesma busca, e o motor recomeça a cada 120 s (`FETCH_TIMEOUT`, em `crates/engine/src/rqbit.rs`). Com vários pares quase não aparece. Diminuir o prazo muda o comportamento da busca.
+- **`--until-ratio` pode passar um pouco do alvo**, porque o ratio é conferido a cada volta do laço.
+- **`seedpace create` guarda os arquivos na ordem do disco**, sem ordenar, e os índices de `--only` seguem essa ordem.
+- **Dois torrents com o mesmo nome de pasta e arquivos diferentes dividem a pasta.** A conferência é por arquivo.
+- **Nos ajustes, Enter dentro de um campo não salva.**
+- **Porta ocupada impede de abrir**, `--dir` que não existe dá "No such file or directory" e `SIGTERM` conta como queda. Os três estão em `docs/primeiras-tarefas.md`.
+- **RUSTSEC-2026-0293 na `ringbuf`** está ignorado em `deny.toml`. Rever quando a `librqbit` atualizar, ou antes de ligar uTP.
+- **Em 1024 x 768 o mapa da página ocupa 42% da dobra**, não mais da metade.
+- **`docs/plano.md` cita `../programa`**, pasta que não existe para quem clona. Ficou porque o plano não é reescrito.
+
+### Sem teste
+
+- Diálogos do sistema, arrastar arquivos de verdade, área de transferência real e "Abrir pasta".
+- Os critérios marcados "não refeito" em `docs/validacao.md`: o tempo de atualização da lista, as ações e o teclado na janela real e o custo do quadro com 10.000 linhas em `--release`.
+- No Windows, o que só tem teste em Unix: links simbólicos, permissões e limite de arquivos abertos.
+- Disco cheio, falta de energia de verdade, torrent com mais arquivos que o máximo do sistema.
+- Memória com PEX ou DHT hostil e com muitos trackers hostis no mesmo `.torrent`.
+- A janela no `appassert`, com escala de 100, 125 e 150%.
+- A página em celular de verdade, com leitor de tela ouvido e publicada.

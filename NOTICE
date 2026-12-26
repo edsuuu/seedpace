@@ -1,5 +1,5 @@
-Correnteza
-Copyright 2026 contribuidores do Correnteza
+Seedpace
+Copyright 2026 contribuidores do Seedpace
 
 Licenciado sob a Apache License, Version 2.0 (arquivo LICENSE).
 
@@ -9,7 +9,7 @@ Este produto inclui uma cópia alterada de librqbit-tracker-comms 9.1.0 (Apache-
 (https://github.com/ikatson/rqbit). A alteração põe limites no que se aceita de um tracker, a começar pelo
 tamanho e pelo tempo da resposta HTTP, e acrescenta um modo que só fala com a própria máquina. Mudaram os
 arquivos src/tracker_comms.rs e src/tracker_comms_udp.rs, com aviso no cabeçalho, e o Cargo.toml. O que mudou
-está em terceiros/librqbit-tracker-comms/ALTERACOES.md.
+está em third_party/librqbit-tracker-comms/ALTERACOES.md.
 
 == Componentes de terceiros ==
 
@@ -17,9 +17,9 @@ Motor de torrent: librqbit, do projeto rqbit (Apache-2.0).
 Interface: egui e eframe (MIT ou Apache-2.0), com as fontes de reserva do egui (OFL-1.1, Ubuntu Font
 License 1.0, Bitstream Vera e MIT).
 
-Fontes embutidas na janela e na página, sob a SIL Open Font License 1.1: Bricolage Grotesque, Instrument Sans e
-JetBrains Mono. Textos em assets/fontes/.
+Fontes embutidas na janela, sob a SIL Open Font License 1.1: Schibsted Grotesk, Instrument Sans e JetBrains
+Mono. Textos em assets/fonts/. A página usa a Schibsted Grotesk, com o texto em site/fonts/.
 
-Ícones: Phosphor Icons (MIT). Texto em assets/icones/.
+Ícones: Phosphor Icons (MIT). Texto em assets/icons/ e, para a página, em site/icons/.
 
 Todas as dependências, com versão e licença, estão em licencas-terceiros.md.

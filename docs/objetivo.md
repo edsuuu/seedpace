@@ -1,5 +1,7 @@
 # Correnteza: objetivo
 
+> Escrito em 23/12/2026, com os nomes da época. O projeto hoje se chama Seedpace; a tabela de nomes antigos e novos está no alto de [plano.md](plano.md).
+
 Cliente de torrent para desktop, todo em Rust, no lugar do qBittorrent. Nome provisório até a publicação.
 
 ## Para quem

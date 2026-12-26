@@ -12,12 +12,12 @@ body:
     id: passos
     attributes:
       label: Passos para reproduzir
-      description: Se der, com um torrent criado por `correnteza criar`. Não cole magnet com chave pessoal de tracker.
+      description: Se der, com um torrent criado por `seedpace create`. Não cole magnet com chave pessoal de tracker.
     validations:
       required: true
   - type: input
     id: ambiente
     attributes:
-      label: Sistema, versão do Correnteza e se foi na janela ou na linha de comando
+      label: Sistema, versão do Seedpace e se foi na janela ou na linha de comando
     validations:
       required: true

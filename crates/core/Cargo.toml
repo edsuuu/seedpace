@@ -1,0 +1,15 @@
+[package]
+name = "seedpace-core"
+description = "Domínio do Seedpace: contrato, estados, fila, caminhos e formatos. Sem rede, disco ou relógio."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+icu_normalizer.workspace = true
+serde.workspace = true
+
+[lints]
+workspace = true

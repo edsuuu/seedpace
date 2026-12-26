@@ -1,15 +1,15 @@
 # Licenças de terceiros
 
-Gerado por `python3 scripts/licencas.py` a partir do `cargo metadata`; não editar à mão. Inclui o que só é usado em teste e em outros sistemas.
+Gerado por `python3 scripts/licenses.py` a partir do `cargo metadata`; não editar à mão. Inclui o que só é usado em teste e em outros sistemas.
 
 ## Fontes e ícones embutidos
 
 | Item | Licença | Texto |
 |---|---|---|
-| Bricolage Grotesque | OFL-1.1 | `assets/fontes/OFL-bricolage-grotesque.txt` |
-| Instrument Sans | OFL-1.1 | `assets/fontes/OFL-instrument-sans.txt` |
-| JetBrains Mono | OFL-1.1 | `assets/fontes/OFL-jetbrains-mono.txt` |
-| Phosphor Icons | MIT | `assets/icones/LICENSE-phosphor.txt` |
+| Schibsted Grotesk | OFL-1.1 | `assets/fonts/OFL-schibsted-grotesk.txt` |
+| Instrument Sans | OFL-1.1 | `assets/fonts/OFL-instrument-sans.txt` |
+| JetBrains Mono | OFL-1.1 | `assets/fonts/OFL-jetbrains-mono.txt` |
+| Phosphor Icons | MIT | `assets/icons/LICENSE-phosphor.txt` |
 
 ## Crates
 

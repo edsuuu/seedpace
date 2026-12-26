@@ -1,119 +1,123 @@
 // No Windows, sem isto, a janela abre junto com um terminal.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod janela;
-mod ponte;
-mod prova;
+mod automation;
+mod bridge;
+mod window;
 
 use std::{path::PathBuf, process::ExitCode};
 
 use clap::Parser;
-use correnteza_motor::{Motor, pasta_estado_padrao};
-use correnteza_nucleo::{Erro, Rede};
 use eframe::egui::ViewportBuilder;
+use seedpace_core::{Error, Network};
+use seedpace_engine::{Engine, default_state_dir};
 
 use crate::{
-    janela::Janela,
-    ponte::Ponte,
-    prova::{Filme, Prova, ler_roteiro},
+    automation::{Automation, Recording, parse_script},
+    bridge::Bridge,
+    window::Window,
 };
 
-/// Janela do Correnteza.
+/// Janela do Seedpace.
 #[derive(Parser)]
-#[command(name = "correnteza-app", version)]
-struct Opcoes {
+#[command(name = "seedpace-app", version)]
+struct Options {
     /// Arquivos .torrent ou magnets para adicionar ao abrir
     #[arg(value_name = "TORRENT")]
-    fontes: Vec<String>,
-    /// Pasta onde o Correnteza guarda a lista de torrents
-    #[arg(long, value_name = "PASTA")]
-    estado: Option<PathBuf>,
+    sources: Vec<String>,
+    /// Pasta onde o Seedpace guarda a lista de torrents
+    #[arg(long, value_name = "DIR")]
+    state: Option<PathBuf>,
     /// Usa só 127.0.0.1 nesta porta, sem DHT, LSD nem UPnP
-    #[arg(long, value_name = "PORTA")]
-    so_local: Option<u16>,
+    #[arg(long, value_name = "PORT")]
+    local_only: Option<u16>,
     /// Desenha 60 quadros e sai
-    #[arg(long, conflicts_with = "roteiro")]
-    fumaca: bool,
+    #[arg(long, conflicts_with = "script")]
+    smoke: bool,
     /// Grava uma imagem da própria janela e sai
-    #[arg(long, value_name = "ARQUIVO.PNG", conflicts_with = "roteiro")]
+    #[arg(long, value_name = "FILE.PNG", conflicts_with = "script")]
     print: Option<PathBuf>,
-    /// Opera a janela sozinho: passos como "tecla Delete; espera 1; foto a.png"
-    #[arg(long, value_name = "PASSOS")]
-    roteiro: Option<String>,
+    /// Opera a janela sozinho: passos como "key Delete; wait 1; shot a.png"
+    #[arg(long, value_name = "STEPS")]
+    script: Option<String>,
     /// Grava a própria janela, quadro a quadro, nesta pasta
-    #[arg(long, value_name = "PASTA")]
-    filme: Option<PathBuf>,
+    #[arg(long, value_name = "DIR")]
+    record: Option<PathBuf>,
 }
 
 fn main() -> ExitCode {
-    let Err(erro) = rodar(Opcoes::parse()) else {
+    let Err(error) = run(Options::parse()) else {
         return ExitCode::SUCCESS;
     };
-    eprintln!("correnteza-app: {erro}");
-    match erro {
-        Erro::EstadoEmUso => ExitCode::from(3),
+    eprintln!("seedpace-app: {error}");
+    match error {
+        Error::StateInUse => ExitCode::from(3),
         _ => ExitCode::FAILURE,
     }
 }
 
-fn rodar(opcoes: Opcoes) -> Result<(), Erro> {
-    let prova = montar_prova(&opcoes).map_err(Erro::Motor)?;
-    let sozinha = prova.as_ref().is_some_and(Prova::sozinha);
-    let estado = match opcoes.estado {
-        Some(estado) => estado,
-        None => pasta_estado_padrao()?,
+fn run(options: Options) -> Result<(), Error> {
+    let automation = build_automation(&options).map_err(Error::Engine)?;
+    let unattended = automation.as_ref().is_some_and(Automation::unattended);
+    let state = match options.state {
+        Some(state) => state,
+        None => default_state_dir()?,
     };
-    let runtime = tokio::runtime::Runtime::new().map_err(|erro| Erro::Motor(erro.to_string()))?;
-    let motor = runtime.block_on(Motor::abrir(&estado, opcoes.so_local.map(Rede::so_local)));
-    if matches!(motor, Err(Erro::EstadoEmUso)) && !sozinha {
+    let runtime =
+        tokio::runtime::Runtime::new().map_err(|error| Error::Engine(error.to_string()))?;
+    let engine = runtime.block_on(Engine::open(
+        &state,
+        options.local_only.map(Network::local_only),
+    ));
+    if matches!(engine, Err(Error::StateInUse)) && !unattended {
         // Quem abriu pelo ícone não vê o terminal.
         rfd::MessageDialog::new()
-            .set_title("Correnteza")
-            .set_description("O Correnteza já está aberto.")
+            .set_title("Seedpace")
+            .set_description("O Seedpace já está aberto.")
             .show();
     }
-    let mut ponte = Ponte::nova(motor?, runtime.handle());
-    let resultado_da_prova = prova.as_ref().map(Prova::resultado);
+    let mut bridge = Bridge::new(engine?, runtime.handle());
+    let outcome = automation.as_ref().map(Automation::outcome);
 
-    let janela = ViewportBuilder::default()
+    let window = ViewportBuilder::default()
         .with_inner_size([1280.0, 800.0])
         .with_min_inner_size([960.0, 600.0])
         // Em prova, não tira o foco de quem está usando a máquina.
-        .with_active(!sozinha);
-    let nativas = eframe::NativeOptions {
-        viewport: janela,
+        .with_active(!unattended);
+    let native_options = eframe::NativeOptions {
+        viewport: window,
         ..Default::default()
     };
-    let (da_janela, fontes) = (&mut ponte, &opcoes.fontes);
-    let janela = eframe::run_native(
-        "Correnteza",
-        nativas,
-        Box::new(move |criacao| {
-            Ok(Box::new(Janela::nova(
-                &criacao.egui_ctx,
-                da_janela,
-                fontes,
-                prova,
+    let (window_bridge, sources) = (&mut bridge, &options.sources);
+    let window = eframe::run_native(
+        "Seedpace",
+        native_options,
+        Box::new(move |creation| {
+            Ok(Box::new(Window::new(
+                &creation.egui_ctx,
+                window_bridge,
+                sources,
+                automation,
             )))
         }),
     );
-    let fechado = runtime.block_on(ponte.fechar());
-    janela.map_err(|erro| Erro::Motor(format!("a janela não abriu: {erro}")))?;
-    fechado?;
-    resultado_da_prova.map_or(Ok(()), |resultado| resultado.conferir())
+    let closed = runtime.block_on(bridge.close());
+    window.map_err(|error| Error::Engine(format!("a janela não abriu: {error}")))?;
+    closed?;
+    outcome.map_or(Ok(()), |outcome| outcome.check())
 }
 
-fn montar_prova(opcoes: &Opcoes) -> Result<Option<Prova>, String> {
-    let fumaca = opcoes.fumaca.then(|| "quadros 60".to_owned());
-    let foto = opcoes.print.as_ref().map(|arquivo| {
+fn build_automation(options: &Options) -> Result<Option<Automation>, String> {
+    let smoke = options.smoke.then(|| "frames 60".to_owned());
+    let shot = options.print.as_ref().map(|file| {
         // Dá tempo de a janela ter o tamanho final, as fontes prontas e o detalhe lido.
-        format!("espera 1;foto {}", arquivo.display())
+        format!("wait 1;shot {}", file.display())
     });
-    // `--fumaca` e `--print` juntos são um roteiro só.
-    let passos: Vec<String> = [fumaca, foto].into_iter().flatten().collect();
-    let prontos = (!passos.is_empty()).then(|| passos.join(";"));
-    let roteiro = prontos.or_else(|| opcoes.roteiro.clone());
-    let roteiro = roteiro.as_deref().map(ler_roteiro).transpose()?;
-    let filme = opcoes.filme.as_deref().map(Filme::novo).transpose()?;
-    Ok(Prova::nova(roteiro, filme))
+    // `--smoke` e `--print` juntos são um roteiro só.
+    let steps: Vec<String> = [smoke, shot].into_iter().flatten().collect();
+    let preset = (!steps.is_empty()).then(|| steps.join(";"));
+    let script = preset.or_else(|| options.script.clone());
+    let script = script.as_deref().map(parse_script).transpose()?;
+    let recording = options.record.as_deref().map(Recording::new).transpose()?;
+    Ok(Automation::new(script, recording))
 }
