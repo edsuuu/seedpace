@@ -179,8 +179,10 @@
               <h3>Na linha de comando</h3>
               <pre class="commands"><code><span># os arquivos, com o índice de cada um</span>
 ./seedpace files arquivo.torrent
-<span># só o primeiro e o terceiro, em outra pasta</span>
-./seedpace download arquivo.torrent --only 0,2 --dir ~/Videos</code></pre>
+<span># só o primeiro e o terceiro</span>
+./seedpace download arquivo.torrent --only 0,2
+<span># em outra pasta, que já existe</span>
+./seedpace download arquivo.torrent --dir ~/Fotos</code></pre>
             </figcaption>
             <picture>
               <source media="(prefers-color-scheme: light)" srcset="media/window-add-existing-light-960x600.png">

@@ -3,9 +3,9 @@ name: Page
 on:
   push:
     branches: [main, "work/**"]
-    paths: ["site/**", "qa/**", ".github/workflows/page.yml"]
+    paths: ["site/**", "qa/**", "docs/design-system.html", ".github/workflows/page.yml"]
   pull_request:
-    paths: ["site/**", "qa/**", ".github/workflows/page.yml"]
+    paths: ["site/**", "qa/**", "docs/design-system.html", ".github/workflows/page.yml"]
 
 permissions:
   contents: read

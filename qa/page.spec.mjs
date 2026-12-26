@@ -12,7 +12,9 @@ test.beforeEach(async ({ context }) => {
   await context.route(/^https?:/, (route) => {
     const { hostname, pathname } = new URL(route.request().url());
     if (hostname !== "seedpace.test") return route.abort();
-    return route.fulfill({ path: fileURLToPath(new URL(`../site${pathname}`, import.meta.url)) });
+    // O design system mora em docs/ e usa o CSS e o JavaScript de site/.
+    const file = /^\/(docs|site)\//.test(pathname) ? `..${pathname}` : `../site${pathname}`;
+    return route.fulfill({ path: fileURLToPath(new URL(file, import.meta.url)) });
   });
 });
 
@@ -202,6 +204,20 @@ for (const [width, height] of [[375, 812], [1440, 900]]) {
       await expect.poll(async () => (await page.locator(".map").boundingBox()).y).toBeGreaterThan(0);
       await shoot(page, "open", true);
     });
+  });
+}
+
+for (const width of [375, 1440]) {
+  test(`design system, ${width} px`, async ({ page }) => {
+    const errors = watch(page);
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/docs/design-system.html");
+    await expect(page.locator(".counter")).toHaveText(/312 de 768/);
+    expect(await page.evaluate(inspect)).toEqual([]);
+    await shoot(page, "design-system", true);
+    await page.getByRole("button", { name: "Claro" }).click();
+    expect(await page.evaluate(inspect)).toEqual([]);
+    expect(errors).toEqual([]);
   });
 }
 
