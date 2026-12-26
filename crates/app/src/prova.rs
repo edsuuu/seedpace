@@ -33,7 +33,7 @@ pub enum Passo {
     Texto(String),
     Colar(String),
     Theme(Theme),
-    Tamanho(Vec2),
+    Size(Vec2),
     Foto(PathBuf),
     Sair,
 }
@@ -43,15 +43,15 @@ pub enum Passo {
 pub fn ler_roteiro(text: &str) -> Result<VecDeque<Passo>, String> {
     text.split([';', '\n'])
         .map(str::trim)
-        .filter(|linha| !linha.is_empty() && !linha.starts_with('#'))
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
         .map(ler_passo)
         .collect()
 }
 
-fn ler_passo(linha: &str) -> Result<Passo, String> {
-    let (name, resto) = linha.split_once(' ').unwrap_or((linha, ""));
+fn ler_passo(line: &str) -> Result<Passo, String> {
+    let (name, resto) = line.split_once(' ').unwrap_or((line, ""));
     let resto = resto.trim();
-    let ruim = || format!("passo do roteiro não entendido: \"{linha}\"");
+    let ruim = || format!("passo do roteiro não entendido: \"{line}\"");
     let passo = match name {
         "espera" => {
             let segundos: f64 = resto.parse().map_err(|_| ruim())?;
@@ -79,7 +79,7 @@ fn ler_passo(linha: &str) -> Result<Passo, String> {
             let (largura, altura) = resto.split_once('x').ok_or_else(ruim)?;
             let largura: u16 = largura.parse().map_err(|_| ruim())?;
             let altura: u16 = altura.parse().map_err(|_| ruim())?;
-            Passo::Tamanho(Vec2::new(largura.into(), altura.into()))
+            Passo::Size(Vec2::new(largura.into(), altura.into()))
         }
         "foto" if !resto.is_empty() => Passo::Foto(resto.into()),
         "sair" if resto.is_empty() => Passo::Sair,
@@ -106,7 +106,7 @@ impl Resultado {
 
     /// # Errors
     /// `Engine` com o motivo, inclusive quando a janela fechou antes do fim.
-    pub fn conferir(&self) -> Result<(), Error> {
+    pub fn check(&self) -> Result<(), Error> {
         self.falta()
             .map_or(Ok(()), |falta| Err(Error::Engine(falta)))
     }
@@ -116,7 +116,7 @@ pub struct Prova {
     /// `None` é só o filme: a pessoa usa a janela e fecha quando quiser.
     roteiro: Option<VecDeque<Passo>>,
     /// Entrada que o próximo quadro recebe como se viesse do teclado.
-    entrada: Vec<Event>,
+    input: Vec<Event>,
     /// O tema do roteiro vale só nesta janela; o guardado não muda.
     pub theme: Option<Theme>,
     ate: Option<Instant>,
@@ -140,7 +140,7 @@ impl Prova {
         }
         Some(Self {
             roteiro,
-            entrada: Vec::new(),
+            input: Vec::new(),
             theme: None,
             ate: None,
             quadros: 0,
@@ -160,10 +160,10 @@ impl Prova {
         self.roteiro.is_some()
     }
 
-    pub fn entrada(&mut self, entrada: &mut RawInput) {
+    pub fn input(&mut self, input: &mut RawInput) {
         // Sem roubar o foco de ninguém, a janela da prova se desenha como se o tivesse.
-        entrada.focused |= self.sozinha();
-        entrada.events.append(&mut self.entrada);
+        input.focused |= self.sozinha();
+        input.events.append(&mut self.input);
     }
 
     /// Chamado depois de desenhar cada quadro.
@@ -199,17 +199,17 @@ impl Prova {
                     repeat: false,
                     modifiers: modificadores,
                 };
-                self.entrada.extend([
+                self.input.extend([
                     Event::ModifiersChanged(modificadores),
                     apertar(true),
                     apertar(false),
                     Event::ModifiersChanged(Modifiers::NONE),
                 ]);
             }
-            Passo::Texto(text) => self.entrada.push(Event::Text(text)),
-            Passo::Colar(text) => self.entrada.push(Event::Paste(text)),
+            Passo::Texto(text) => self.input.push(Event::Text(text)),
+            Passo::Colar(text) => self.input.push(Event::Paste(text)),
             Passo::Theme(theme) => self.theme = Some(theme),
-            Passo::Tamanho(size) => self.redimensionar(contexto, size),
+            Passo::Size(size) => self.redimensionar(contexto, size),
             Passo::Foto(arquivo) => self.fotografar(contexto, arquivo),
             Passo::Sair => self.sair(contexto),
         }
@@ -290,7 +290,7 @@ pub struct Filme {
 impl Filme {
     /// # Errors
     /// A pasta que não deu para criar.
-    pub fn novo(dir: &Path) -> Result<Self, String> {
+    pub fn new(dir: &Path) -> Result<Self, String> {
         fs::create_dir_all(dir).map_err(|error| format!("{}: {error}", dir.display()))?;
         let (fotos, chegam) = mpsc::channel::<(Instant, Arc<ColorImage>)>();
         let dir = dir.to_owned();
@@ -343,18 +343,18 @@ fn gravar_filme(
         gravar(&imagem, &dir.join(&name), 1.0)?;
         quadros.push((quando, name));
     }
-    let mut lista = String::from("ffconcat version 1.0\n");
-    for (posicao, (quando, name)) in quadros.iter().enumerate() {
+    let mut list = String::from("ffconcat version 1.0\n");
+    for (position, (quando, name)) in quadros.iter().enumerate() {
         let dura = quadros
-            .get(posicao + 1)
+            .get(position + 1)
             .map_or(PASSO_DO_FILME, |(depois, _)| depois.duration_since(*quando));
-        lista.push_str(&format!(
+        list.push_str(&format!(
             "file {name}\nduration {:.3}\n",
             dura.as_secs_f64()
         ));
     }
     let arquivo = dir.join("quadros.txt");
-    fs::write(&arquivo, lista).map_err(|error| format!("{}: {error}", arquivo.display()))
+    fs::write(&arquivo, list).map_err(|error| format!("{}: {error}", arquivo.display()))
 }
 
 /// `escala` é quantos pontos da imagem viram um no arquivo.
@@ -388,7 +388,7 @@ mod tests {
             "# começo\ntamanho 960x600; tema claro\n tecla cmd+Comma ;espera 0.5;foto a b.png;sair",
         );
         let esperado = [
-            Passo::Tamanho(Vec2::new(960.0, 600.0)),
+            Passo::Size(Vec2::new(960.0, 600.0)),
             Passo::Theme(Theme::Light),
             Passo::Tecla(Modifiers::COMMAND, Key::Comma),
             Passo::Espera(Duration::from_millis(500)),

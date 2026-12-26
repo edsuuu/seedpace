@@ -3,7 +3,7 @@
 use std::{path::Path, process::Command, sync::Arc};
 
 use eframe::egui;
-use seedpace_ui::{Pedido, Tela};
+use seedpace_ui::{Request, Screen};
 
 use crate::{
     ponte::{Ponte, fonte},
@@ -11,7 +11,7 @@ use crate::{
 };
 
 pub struct Janela<'a> {
-    tela: Tela,
+    tela: Screen,
     ponte: &'a mut Ponte,
     prova: Option<Prova>,
 }
@@ -24,30 +24,30 @@ impl<'a> Janela<'a> {
         prova: Option<Prova>,
     ) -> Self {
         ponte.ligar(contexto);
-        let mut tela = Tela::default();
-        tela.casa = std::env::home_dir().and_then(|casa| seedpace_engine::real_path(&casa).ok());
-        tela.abrir(fontes.iter().map(|text| fonte(text)));
+        let mut tela = Screen::default();
+        tela.home = std::env::home_dir().and_then(|home| seedpace_engine::real_path(&home).ok());
+        tela.open(fontes.iter().map(|text| fonte(text)));
         Self { tela, ponte, prova }
     }
 
-    fn atender(&mut self, pedido: Pedido) {
+    fn atender(&mut self, pedido: Request) {
         // Com roteiro não há quem responda a um diálogo do sistema.
         let sozinha = self.prova.as_ref().is_some_and(Prova::sozinha);
         match pedido {
-            Pedido::EscolherTorrents if !sozinha => {
+            Request::PickTorrents if !sozinha => {
                 let escolhidos = rfd::FileDialog::new()
                     .add_filter("Torrent", &["torrent"])
                     .pick_files()
                     .unwrap_or_default();
                 self.tela
-                    .abrir(escolhidos.into_iter().map(seedpace_core::Source::File));
+                    .open(escolhidos.into_iter().map(seedpace_core::Source::File));
             }
-            Pedido::EscolherPasta if !sozinha => {
+            Request::PickFolder if !sozinha => {
                 if let Some(dir) = rfd::FileDialog::new().pick_folder() {
-                    self.tela.escolher_pasta(dir);
+                    self.tela.folder_picked(dir);
                 }
             }
-            Pedido::AbrirPasta(dir) if !sozinha => {
+            Request::OpenFolder(dir) if !sozinha => {
                 if let Err(error) = abrir_pasta(&dir) {
                     self.ponte.avisar(error);
                 }
@@ -84,19 +84,19 @@ fn abrir_pasta(dir: &Path) -> Result<(), String> {
 }
 
 impl eframe::App for Janela<'_> {
-    fn raw_input_hook(&mut self, _: &egui::Context, entrada: &mut egui::RawInput) {
+    fn raw_input_hook(&mut self, _: &egui::Context, input: &mut egui::RawInput) {
         if let Some(prova) = &mut self.prova {
-            prova.entrada(entrada);
+            prova.input(input);
         }
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
         self.ponte.receber();
-        let mut retrato = self.ponte.retrato();
+        let mut snapshot = self.ponte.snapshot();
         if let Some(theme) = self.prova.as_ref().and_then(|prova| prova.theme) {
-            Arc::make_mut(&mut retrato).config.theme = theme;
+            Arc::make_mut(&mut snapshot).config.theme = theme;
         }
-        let pedidos = self.tela.draw(ui, &self.ponte.entrada(&retrato));
+        let pedidos = self.tela.draw(ui, &self.ponte.frame_data(&snapshot));
         if !pedidos.is_empty() {
             // O que a tela pediu pode ter mudado o que ela mostra.
             ui.ctx().request_repaint();

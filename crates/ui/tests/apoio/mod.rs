@@ -12,18 +12,18 @@ use seedpace_core::{
     Config, Details, Error, FileDetails, Id, Network, Preview, PreviewFile, Snapshot, State,
     Summary, Theme,
 };
-use seedpace_ui::{Entrada, JaExistiam, Pedido, Tela, piece_bar::CELLS};
+use seedpace_ui::{FrameData, Preexisting, Request, Screen, piece_bar::CELLS};
 
 pub struct Caso {
-    pub tela: Tela,
-    pub retrato: Snapshot,
-    pub detalhe: Option<(Id, Details)>,
-    pub previa: Option<Result<Preview, Error>>,
-    pub resposta: Option<Result<(), Error>>,
-    pub ja_existiam: Option<JaExistiam>,
-    pub avisos: Vec<String>,
+    pub tela: Screen,
+    pub snapshot: Snapshot,
+    pub details: Option<(Id, Details)>,
+    pub preview: Option<Result<Preview, Error>>,
+    pub reply: Option<Result<(), Error>>,
+    pub preexisting: Option<Preexisting>,
+    pub notices: Vec<String>,
     /// Tudo que a tela pediu desde a última leitura.
-    pub pedidos: Vec<Pedido>,
+    pub pedidos: Vec<Request>,
 }
 
 pub type Janela = Harness<'static, Caso>;
@@ -234,7 +234,7 @@ pub fn muitos(quantos: u16) -> Vec<Summary> {
         .collect()
 }
 
-pub fn retrato(torrents: Vec<Summary>, theme: Theme) -> Snapshot {
+pub fn snapshot(torrents: Vec<Summary>, theme: Theme) -> Snapshot {
     let mut config = Config::new(PathBuf::from("Downloads"), Network::local_only(4252));
     config.theme = theme;
     config.up_limit = Some(4 << 20);
@@ -247,15 +247,15 @@ pub fn retrato(torrents: Vec<Summary>, theme: Theme) -> Snapshot {
     }
 }
 
-pub fn abrir(torrents: Vec<Summary>, theme: Theme, size: [f32; 2], escala: f32) -> Janela {
+pub fn open(torrents: Vec<Summary>, theme: Theme, size: [f32; 2], escala: f32) -> Janela {
     let caso = Caso {
-        tela: Tela::default(),
-        retrato: retrato(torrents, theme),
-        detalhe: None,
-        previa: None,
-        resposta: None,
-        ja_existiam: None,
-        avisos: vec![],
+        tela: Screen::default(),
+        snapshot: snapshot(torrents, theme),
+        details: None,
+        preview: None,
+        reply: None,
+        preexisting: None,
+        notices: vec![],
         pedidos: vec![],
     };
     let mut janela = Harness::builder()
@@ -263,19 +263,19 @@ pub fn abrir(torrents: Vec<Summary>, theme: Theme, size: [f32; 2], escala: f32) 
         .with_pixels_per_point(escala)
         .build_ui_state(
             |ui, caso: &mut Caso| {
-                let entrada = Entrada {
-                    retrato: &caso.retrato,
-                    detalhe: caso.detalhe.as_ref(),
-                    previa: caso.previa.as_ref(),
-                    resposta: caso.resposta.as_ref(),
-                    ja_existiam: caso.ja_existiam.as_ref(),
-                    avisos: &caso.avisos,
+                let data = FrameData {
+                    snapshot: &caso.snapshot,
+                    details: caso.details.as_ref(),
+                    preview: caso.preview.as_ref(),
+                    reply: caso.reply.as_ref(),
+                    preexisting: caso.preexisting.as_ref(),
+                    notices: &caso.notices,
                 };
                 // O kittest deixa uma margem em volta; a janela de verdade não tem.
                 let janela = UiBuilder::new().max_rect(ui.ctx().content_rect());
                 ui.scope_builder(janela, |ui| {
                     ui.set_clip_rect(ui.max_rect());
-                    caso.pedidos.extend(caso.tela.draw(ui, &entrada));
+                    caso.pedidos.extend(caso.tela.draw(ui, &data));
                 });
             },
             caso,
@@ -288,8 +288,8 @@ pub fn abrir(torrents: Vec<Summary>, theme: Theme, size: [f32; 2], escala: f32) 
 pub fn linhas(janela: &Janela) -> Vec<(String, bool)> {
     janela
         .query_all_by_role(Role::Row)
-        .map(|linha| {
-            let no = linha.accesskit_node();
+        .map(|row| {
+            let no = row.accesskit_node();
             (
                 no.label().unwrap_or_default(),
                 no.is_selected().unwrap_or_default(),
@@ -301,20 +301,20 @@ pub fn linhas(janela: &Janela) -> Vec<(String, bool)> {
 pub fn selecionadas(janela: &Janela) -> Vec<String> {
     linhas(janela)
         .into_iter()
-        .filter(|(_, selecionada)| *selecionada)
+        .filter(|(_, selected)| *selected)
         .map(|(name, _)| name.split(',').next().unwrap_or_default().to_owned())
         .collect()
 }
 
 /// O que foi pedido desde a última leitura. O pedido de detalhe segue a seleção e tem teste próprio.
-pub fn pedidos(janela: &mut Janela) -> Vec<Pedido> {
+pub fn pedidos(janela: &mut Janela) -> Vec<Request> {
     let mut pedidos = std::mem::take(&mut janela.state_mut().pedidos);
-    pedidos.retain(|pedido| !matches!(pedido, Pedido::Detalhar(_)));
+    pedidos.retain(|pedido| !matches!(pedido, Request::ShowDetails(_)));
     pedidos
 }
 
 /// Três arquivos, um deles dentro de uma pasta.
-pub fn previa() -> Preview {
+pub fn preview() -> Preview {
     let arquivo = |index, path: &str| PreviewFile {
         index,
         path: PathBuf::from(path),
@@ -333,12 +333,12 @@ pub fn previa() -> Preview {
     }
 }
 
-/// Os arquivos de [`previa`] e um mapa de 160 pedaços, cheio até onde o torrent chegou.
-pub fn detalhe(torrent: &Summary) -> Details {
+/// Os arquivos de [`preview`] e um mapa de 160 pedaços, cheio até onde o torrent chegou.
+pub fn details(torrent: &Summary) -> Details {
     let sem_lista = torrent.state == State::FetchingMetadata;
     let sem_mapa = sem_lista || matches!(torrent.state, State::Verifying | State::Failed);
     let completo = matches!(torrent.state, State::Seeding | State::Completed);
-    let files = previa().files.into_iter().map(|arquivo| FileDetails {
+    let files = preview().files.into_iter().map(|arquivo| FileDetails {
         index: arquivo.index,
         path: arquivo.path,
         size: arquivo.size,

@@ -1,14 +1,14 @@
-//! Interface do Correnteza: função do [`Snapshot`] que devolve [`Pedido`]s.
+//! Interface do Seedpace: função do [`Snapshot`] que devolve [`Request`]s.
 
-mod arvore;
-pub mod componentes;
-mod detalhe;
-mod dialogos;
+pub mod components;
+mod details;
+mod dialogs;
 pub mod icons;
-mod lista;
+mod list;
 mod paths;
 pub mod piece_bar;
 pub mod theme;
+mod tree;
 
 use std::{collections::VecDeque, path::PathBuf};
 
@@ -22,117 +22,117 @@ use seedpace_core::{
     format,
 };
 
-use componentes::{Peso, aba, aviso, botao, campo, em_ordem};
-use detalhe::Painel;
-use dialogos::{Ajustes, Dialogo};
-use lista::{Linha, Ordem, Selecao};
+use components::{Emphasis, button, filter_input, in_order, notice, tab};
+use details::DetailsPanel;
+use dialogs::{Dialog, SettingsDialog};
+use list::{Row, Selection, SortOrder};
 use piece_bar::PieceBars;
 use theme::{CONTROL_HEIGHT, Tokens};
 
 /// Tudo que a tela mostra num quadro.
-pub struct Entrada<'a> {
-    pub retrato: &'a Snapshot,
-    /// Do torrent pedido por `Pedido::Detalhar`.
-    pub detalhe: Option<&'a (Id, Details)>,
-    /// Resposta do último `Pedido::Preview`. `None` enquanto não chega.
-    pub previa: Option<&'a Result<Preview, Error>>,
-    /// Resposta do último `Pedido::Adicionar` ou `Pedido::Configurar`. `None` enquanto não chega.
-    pub resposta: Option<&'a Result<(), Error>>,
-    /// Resposta do último `Pedido::ConferirRemocao`. `None` enquanto não chega.
-    pub ja_existiam: Option<&'a JaExistiam>,
-    pub avisos: &'a [String],
+pub struct FrameData<'a> {
+    pub snapshot: &'a Snapshot,
+    /// Do torrent pedido por `Request::ShowDetails`.
+    pub details: Option<&'a (Id, Details)>,
+    /// Resposta do último `Request::Preview`. `None` enquanto não chega.
+    pub preview: Option<&'a Result<Preview, Error>>,
+    /// Resposta do último `Request::Add` ou `Request::Configure`. `None` enquanto não chega.
+    pub reply: Option<&'a Result<(), Error>>,
+    /// Resposta do último `Request::CheckRemoval`. `None` enquanto não chega.
+    pub preexisting: Option<&'a Preexisting>,
+    pub notices: &'a [String],
 }
 
 /// Arquivos dos torrents a remover que já estavam na pasta, pelo que "remover apagando" faz com eles.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct JaExistiam {
+pub struct Preexisting {
     /// Escolhidos: são apagados junto com o resto.
-    pub saem: Vec<PathBuf>,
+    pub erased: Vec<PathBuf>,
     /// Fora da escolha: continuam no disco.
-    pub ficam: Vec<PathBuf>,
+    pub kept: Vec<PathBuf>,
 }
 
 /// O que a pessoa pediu. Quem atende é o `app`.
 #[derive(Clone, Debug, PartialEq)]
-pub enum Pedido {
+pub enum Request {
     Preview(Source),
     /// A pessoa cancelou o que pediu em `Preview`: um magnet novo sai da lista.
-    Desistir(Source),
-    Adicionar(Id, AddOptions),
-    Pausar(Id),
-    Retomar(Id),
+    Abandon(Source),
+    Add(Id, AddOptions),
+    Pause(Id),
+    Resume(Id),
     /// Verdadeiro apaga também os arquivos.
-    Remover(Id, bool),
-    ConferirRemocao(Vec<Id>),
-    LimparAvisos,
-    EscolherArquivos(Id, Vec<usize>),
-    Verificar(Id),
-    MoverNaFila(Id, u32),
-    Configurar(Config),
-    Detalhar(Option<Id>),
-    EscolherPasta,
-    EscolherTorrents,
-    AbrirPasta(PathBuf),
+    Remove(Id, bool),
+    CheckRemoval(Vec<Id>),
+    ClearNotices,
+    SelectFiles(Id, Vec<usize>),
+    Verify(Id),
+    MoveInQueue(Id, u32),
+    Configure(Config),
+    ShowDetails(Option<Id>),
+    PickFolder,
+    PickTorrents,
+    OpenFolder(PathBuf),
 }
 
 /// Só o que é da interface: seleção, ordenação, filtro e diálogo aberto.
 #[derive(Debug, Default)]
-pub struct Tela {
+pub struct Screen {
     /// Pasta da pessoa, mostrada e aceita como `~`.
-    pub casa: Option<PathBuf>,
-    fontes_prontas: bool,
+    pub home: Option<PathBuf>,
+    fonts_ready: bool,
     /// Tema e "reduzir movimento" já aplicados ao egui.
-    vestida: Option<(Theme, bool)>,
-    filtro: String,
+    applied: Option<(Theme, bool)>,
+    filter: String,
     state: Option<State>,
-    ordem: Ordem,
-    selecao: Selecao,
-    vista: Vista,
-    canais: PieceBars,
-    rolagem: Rolagem,
-    dialogo: Option<Dialogo>,
+    sort: SortOrder,
+    selection: Selection,
+    view: ListView,
+    bars: PieceBars,
+    scroll: Scroll,
+    dialog: Option<Dialog>,
     /// O diálogo fechou e o foco ainda não voltou para a lista.
-    dialogo_fechou: bool,
-    tamanho_do_dialogo: Vec2,
+    dialog_closed: bool,
+    dialog_size: Vec2,
     /// Recado da própria tela, até a próxima ação.
-    recado: Option<String>,
+    message: Option<String>,
     /// Torrents à espera do diálogo de adicionar, um de cada vez.
-    fila: VecDeque<Source>,
+    queue: VecDeque<Source>,
     /// Qual está aberto e quantos vieram juntos.
-    lote: (usize, usize),
+    batch: (usize, usize),
     /// A última pasta escolhida vale para o próximo.
-    pasta_usada: Option<String>,
-    /// O último `Pedido::Detalhar`.
-    detalhado: Option<Id>,
-    detalhe: Painel,
+    last_dir: Option<String>,
+    /// O último `Request::ShowDetails`.
+    detailed: Option<Id>,
+    details: DetailsPanel,
 }
 
 /// Lista filtrada e ordenada. Só é refeita quando a chave muda: ordenar 10.000 nomes a cada
 /// quadro custaria mais que desenhar.
 #[derive(Debug, Default)]
-struct Vista {
-    chave: Option<(u64, usize, String, Option<State>, Ordem)>,
-    posicoes: Vec<usize>,
+struct ListView {
+    key: Option<(u64, usize, String, Option<State>, SortOrder)>,
+    positions: Vec<usize>,
     ids: Vec<Id>,
     /// Quantos torrents em cada aba, sem o filtro por nome.
-    contas: [usize; ABAS.len()],
+    counts: [usize; TABS.len()],
 }
 
 #[derive(Debug, Default)]
-struct Rolagem {
-    atual: f32,
-    altura: f32,
+struct Scroll {
+    offset: f32,
+    height: f32,
     /// Linha que o teclado levou para fora da vista.
-    mostrar: Option<usize>,
+    reveal: Option<usize>,
 }
 
 /// Abaixo disto o painel de detalhe não cabe junto com a lista.
-const JANELA_BAIXA: f32 = 420.0;
+const SHORT_WINDOW: f32 = 420.0;
 
 /// Abaixo disto a lateral mostra só ícone e conta, para o nome do torrent caber.
-const JANELA_LARGA: f32 = 1100.0;
+const WIDE_WINDOW: f32 = 1100.0;
 
-const ABAS: [(&str, Option<State>); 9] = [
+const TABS: [(&str, Option<State>); 9] = [
     ("Todos", None),
     ("Baixando", Some(State::Downloading)),
     ("Semeando", Some(State::Seeding)),
@@ -144,112 +144,112 @@ const ABAS: [(&str, Option<State>); 9] = [
     ("Com erro", Some(State::Failed)),
 ];
 
-fn id_do_filtro() -> egui::Id {
-    egui::Id::unique("filtro-da-lista")
+fn filter_id() -> egui::Id {
+    egui::Id::unique("list-filter")
 }
 
-fn pode_pausar(state: State) -> bool {
+fn is_pausable(state: State) -> bool {
     matches!(
         state,
         State::Downloading | State::Seeding | State::Verifying | State::Queued
     )
 }
 
-fn pode_retomar(torrent: &Summary) -> bool {
+fn is_resumable(torrent: &Summary) -> bool {
     matches!(
         torrent.state,
         State::Stopped | State::Completed | State::Failed
     ) && !torrent.awaiting_choice
 }
 
-impl Tela {
+impl Screen {
     /// Põe na fila do diálogo de adicionar: arquivos escolhidos, soltos, colados ou passados ao abrir.
-    pub fn abrir(&mut self, fontes: impl IntoIterator<Item = Source>) {
-        for fonte in fontes {
-            if !self.fila.contains(&fonte) {
-                self.fila.push_back(fonte);
-                self.lote.1 += 1;
+    pub fn open(&mut self, sources: impl IntoIterator<Item = Source>) {
+        for source in sources {
+            if !self.queue.contains(&source) {
+                self.queue.push_back(source);
+                self.batch.1 += 1;
             }
         }
     }
 
-    /// A resposta de `Pedido::EscolherPasta`.
-    pub fn escolher_pasta(&mut self, dir: PathBuf) {
-        let dir = paths::shorten(self.casa.as_deref(), &dir);
-        match &mut self.dialogo {
-            Some(Dialogo::Adicionar(dialogo)) => dialogo.escolher_pasta(dir),
-            Some(Dialogo::Ajustes(dialogo)) => dialogo.escolher_pasta(dir),
+    /// A resposta de `Request::PickFolder`.
+    pub fn folder_picked(&mut self, dir: PathBuf) {
+        let dir = paths::shorten(self.home.as_deref(), &dir);
+        match &mut self.dialog {
+            Some(Dialog::Add(dialog)) => dialog.folder_picked(dir),
+            Some(Dialog::Settings(dialog)) => dialog.folder_picked(dir),
             _ => {}
         }
     }
 
-    pub fn draw(&mut self, ui: &mut Ui, entrada: &Entrada) -> Vec<Pedido> {
-        let config = match &self.dialogo {
-            Some(Dialogo::Ajustes(ajustes)) => ajustes.config.clone(),
-            _ => entrada.retrato.config.clone(),
+    pub fn draw(&mut self, ui: &mut Ui, data: &FrameData) -> Vec<Request> {
+        let config = match &self.dialog {
+            Some(Dialog::Settings(settings)) => settings.config.clone(),
+            _ => data.snapshot.config.clone(),
         };
-        let vestida = (config.theme, config.reduce_motion);
-        if self.vestida != Some(vestida) {
-            theme::apply(ui.ctx(), vestida.0, vestida.1);
-            self.vestida = Some(vestida);
-            ui.ctx().request_discard("tema novo");
+        let applied = (config.theme, config.reduce_motion);
+        if self.applied != Some(applied) {
+            theme::apply(ui.ctx(), applied.0, applied.1);
+            self.applied = Some(applied);
+            ui.ctx().request_discard("new theme");
         }
-        if !self.fontes_prontas {
+        if !self.fonts_ready {
             // As famílias só existem no próximo passo; texto com elas agora seria pânico.
             theme::install_fonts(ui.ctx());
-            self.fontes_prontas = true;
-            ui.ctx().request_discard("fontes novas");
+            self.fonts_ready = true;
+            ui.ctx().request_discard("new fonts");
             return Vec::new();
         }
 
         let tokens = theme::tokens(config.theme);
-        let mut pedidos = Vec::new();
-        self.receber_soltos(ui);
-        self.atualizar_vista(entrada.retrato);
+        let mut requests = Vec::new();
+        self.receive_drops(ui);
+        self.refresh_view(data.snapshot);
         // O egui só libera o foco atrás do diálogo um quadro depois de ele sumir.
-        if self.dialogo_fechou && ui.ctx().memory(|m| m.top_modal_layer().is_none()) {
-            self.dialogo_fechou = false;
+        if self.dialog_closed && ui.ctx().memory(|m| m.top_modal_layer().is_none()) {
+            self.dialog_closed = false;
             // Com a seleção vazia, focar selecionaria o vizinho de quem acabou de ser removido.
-            if !self.selecao.ids.is_empty() {
-                self.voltar_ao_cursor(ui.ctx());
+            if !self.selection.ids.is_empty() {
+                self.return_to_cursor(ui.ctx());
             }
         }
-        if self.dialogo.is_none() {
-            self.teclado(ui, entrada.retrato, &mut pedidos);
+        if self.dialog.is_none() {
+            self.keyboard(ui, data.snapshot, &mut requests);
         }
         let area = ui.max_rect();
         ui.painter().rect_filled(area, 0.0, tokens.background);
         ui.spacing_mut().item_spacing = Vec2::ZERO;
 
-        let faixa = |altura: f32, vertical: i8| {
+        let strip = |height: f32, vertical: i8| {
             (
-                altura,
+                height,
                 Frame::new()
                     .fill(tokens.background)
                     .inner_margin(theme::margin(12, vertical)),
             )
         };
-        let (altura, moldura) = faixa(48.0, 10);
-        Panel::top("acoes")
-            .exact_size(altura)
+        let (height, frame) = strip(48.0, 10);
+        Panel::top("toolbar")
+            .exact_size(height)
             .resizable(false)
-            .frame(moldura)
-            .show(ui, |ui| self.acoes(ui, tokens, entrada, &mut pedidos));
-        let (altura, moldura) = faixa(32.0, 0);
-        Panel::bottom("rodape")
-            .exact_size(altura)
+            .frame(frame)
+            .show(ui, |ui| self.toolbar(ui, tokens, data, &mut requests));
+        let (height, frame) = strip(32.0, 0);
+        Panel::bottom("status-bar")
+            .exact_size(height)
             .resizable(false)
-            .frame(moldura)
-            .show(ui, |ui| self.rodape(ui, tokens, entrada));
-        let larga = area.width() >= JANELA_LARGA;
-        Panel::left("estados")
-            .exact_size(if larga { 188.0 } else { 72.0 })
+            .frame(frame)
+            .show(ui, |ui| self.status_bar(ui, tokens, data));
+        let wide = area.width() >= WIDE_WINDOW;
+        Panel::left("states")
+            .exact_size(if wide { 188.0 } else { 72.0 })
             .resizable(false)
             .frame(Frame::new().fill(tokens.background).inner_margin(8))
-            .show(ui, |ui| self.lateral(ui, tokens, !larga));
+            .show(ui, |ui| self.sidebar(ui, tokens, !wide));
         // Sempre presente com a lista cheia, para ela não pular de tamanho a cada seleção.
-        if !entrada.retrato.torrents.is_empty() && area.height() >= JANELA_BAIXA {
-            Panel::bottom("detalhe")
+        if !data.snapshot.torrents.is_empty() && area.height() >= SHORT_WINDOW {
+            Panel::bottom("details")
                 .exact_size((area.height() * 0.38).clamp(248.0, 304.0))
                 .resizable(false)
                 .show_separator_line(false)
@@ -258,488 +258,495 @@ impl Tela {
                         .fill(tokens.background)
                         .inner_margin(theme::margin(12, 8)),
                 )
-                .show(ui, |ui| self.painel(ui, tokens, entrada, &mut pedidos));
+                .show(ui, |ui| self.details_panel(ui, tokens, data, &mut requests));
         }
         egui::CentralPanel::default()
             .frame(Frame::new().fill(tokens.surface))
-            .show(ui, |ui| self.centro(ui, tokens, entrada, &mut pedidos));
+            .show(ui, |ui| self.central(ui, tokens, data, &mut requests));
 
-        self.dialogos(ui, tokens, entrada, &mut pedidos);
-        self.pedir_detalhe(&mut pedidos);
-        mostrar_onde_soltar(ui, tokens);
-        pedidos
+        self.show_dialogs(ui, tokens, data, &mut requests);
+        self.request_details(&mut requests);
+        show_drop_hint(ui, tokens);
+        requests
     }
 
-    fn pedir_detalhe(&mut self, pedidos: &mut Vec<Pedido>) {
-        let um = self.selecao.ids.iter().next().copied();
-        let alvo = um.filter(|_| self.selecao.ids.len() == 1);
-        if alvo != self.detalhado {
-            self.detalhado = alvo;
-            pedidos.push(Pedido::Detalhar(alvo));
+    fn request_details(&mut self, requests: &mut Vec<Request>) {
+        let only = self.selection.ids.iter().next().copied();
+        let target = only.filter(|_| self.selection.ids.len() == 1);
+        if target != self.detailed {
+            self.detailed = target;
+            requests.push(Request::ShowDetails(target));
         }
     }
 
-    fn receber_soltos(&mut self, ui: &Ui) {
-        let soltos: Vec<PathBuf> = ui.input(|i| {
+    fn receive_drops(&mut self, ui: &Ui) {
+        let dropped: Vec<PathBuf> = ui.input(|i| {
             i.raw
                 .dropped_files
                 .iter()
-                .map(|arquivo| arquivo.path().to_owned())
+                .map(|file| file.path().to_owned())
                 .collect()
         });
-        if soltos.is_empty() {
+        if dropped.is_empty() {
             return;
         }
-        let (torrents, outros): (Vec<_>, Vec<_>) = soltos.into_iter().partition(|path| {
+        let (torrents, others): (Vec<_>, Vec<_>) = dropped.into_iter().partition(|path| {
             path.extension()
-                .is_some_and(|extensao| extensao.eq_ignore_ascii_case("torrent"))
+                .is_some_and(|extension| extension.eq_ignore_ascii_case("torrent"))
         });
-        self.recado = outros.first().map(|path| {
+        self.message = others.first().map(|path| {
             let name = path.file_name().unwrap_or_default().to_string_lossy();
             format!("“{name}” não é um arquivo .torrent e ficou de fora.")
         });
-        self.abrir(torrents.into_iter().map(Source::File));
+        self.open(torrents.into_iter().map(Source::File));
     }
 
-    fn atualizar_vista(&mut self, retrato: &Snapshot) {
-        let chave = Some((
-            retrato.serial,
-            retrato.torrents.len(),
-            self.filtro.clone(),
+    fn refresh_view(&mut self, snapshot: &Snapshot) {
+        let key = Some((
+            snapshot.serial,
+            snapshot.torrents.len(),
+            self.filter.clone(),
             self.state,
-            self.ordem,
+            self.sort,
         ));
-        if self.vista.chave == chave {
+        if self.view.key == key {
             return;
         }
-        let posicoes = lista::vista(&retrato.torrents, &self.filtro, self.state, self.ordem);
-        let ids: Vec<Id> = posicoes
+        let positions = list::arrange(&snapshot.torrents, &self.filter, self.state, self.sort);
+        let ids: Vec<Id> = positions
             .iter()
-            .map(|posicao| retrato.torrents[*posicao].id)
+            .map(|position| snapshot.torrents[*position].id)
             .collect();
-        let mut contas = [0; ABAS.len()];
-        for torrent in &retrato.torrents {
-            for (conta, (_, state)) in contas.iter_mut().zip(ABAS) {
-                *conta += usize::from(state.is_none_or(|state| state == torrent.state));
+        let mut counts = [0; TABS.len()];
+        for torrent in &snapshot.torrents {
+            for (count, (_, state)) in counts.iter_mut().zip(TABS) {
+                *count += usize::from(state.is_none_or(|state| state == torrent.state));
             }
         }
-        self.selecao.conferir(&self.vista.ids, &ids);
-        self.vista = Vista {
-            chave,
-            posicoes,
+        self.selection.reconcile(&self.view.ids, &ids);
+        self.view = ListView {
+            key,
+            positions,
             ids,
-            contas,
+            counts,
         };
     }
 
-    fn teclado(&mut self, ui: &Ui, retrato: &Snapshot, pedidos: &mut Vec<Pedido>) {
-        let contexto = ui.ctx();
-        let comando = |tecla| contexto.input_mut(|i| i.consume_key(Modifiers::COMMAND, tecla));
-        if comando(Key::O) {
-            pedidos.push(Pedido::EscolherTorrents);
+    fn keyboard(&mut self, ui: &Ui, snapshot: &Snapshot, requests: &mut Vec<Request>) {
+        let ctx = ui.ctx();
+        let command = |key| ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, key));
+        if command(Key::O) {
+            requests.push(Request::PickTorrents);
         }
-        if comando(Key::Comma) {
-            self.abrir_ajustes(retrato);
+        if command(Key::Comma) {
+            self.open_settings(snapshot);
             return;
         }
-        if comando(Key::F) {
-            contexto.memory_mut(|memoria| memoria.request_focus(id_do_filtro()));
+        if command(Key::F) {
+            ctx.memory_mut(|memory| memory.request_focus(filter_id()));
             return;
         }
-        if contexto.text_edit_focused() {
+        if ctx.text_edit_focused() {
             return;
         }
-        let colado = contexto.input(|i| {
-            i.events.iter().find_map(|evento| match evento {
+        let pasted = ctx.input(|i| {
+            i.events.iter().find_map(|event| match event {
                 Event::Paste(text) => Some(text.clone()),
                 _ => None,
             })
         });
-        if let Some(text) = colado {
-            self.colar(&text);
+        if let Some(text) = pasted {
+            self.paste(&text);
         }
-        if comando(Key::A) {
-            self.selecao.tudo(&self.vista.ids);
+        if command(Key::A) {
+            self.selection.all(&self.view.ids);
         }
-        let apagar = contexto.input_mut(|i| {
+        let erase = ctx.input_mut(|i| {
             i.consume_key(Modifiers::NONE, Key::Delete)
                 || i.consume_key(Modifiers::NONE, Key::Backspace)
         });
-        if apagar && !self.selecao.ids.is_empty() {
-            self.confirmar_remover();
+        if erase && !self.selection.ids.is_empty() {
+            self.ask_removal();
             return;
         }
         // Com o foco num botão, espaço e setas são dele.
-        let foco = contexto.memory(|memoria| memoria.focused());
-        let foco_na_lista = foco.is_none_or(|foco| {
-            let na_linha = |id: &Id| lista::id_da_linha(*id) == foco;
-            self.selecao.cursor.as_ref().is_some_and(na_linha)
-                || self.vista.ids.iter().any(na_linha)
+        let focused = ctx.memory(|memory| memory.focused());
+        let list_focused = focused.is_none_or(|focused| {
+            let on_row = |id: &Id| list::row_id(*id) == focused;
+            self.selection.cursor.as_ref().is_some_and(on_row) || self.view.ids.iter().any(on_row)
         });
-        if foco_na_lista {
-            self.andar(ui, retrato, pedidos);
+        if list_focused {
+            self.move_cursor(ui, snapshot, requests);
         }
     }
 
-    fn andar(&mut self, ui: &Ui, retrato: &Snapshot, pedidos: &mut Vec<Pedido>) {
-        let contexto = ui.ctx();
-        if contexto.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Space)) {
-            self.pausar_ou_retomar(retrato, pedidos);
+    fn move_cursor(&mut self, ui: &Ui, snapshot: &Snapshot, requests: &mut Vec<Request>) {
+        let ctx = ui.ctx();
+        if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Space)) {
+            self.toggle_pause(snapshot, requests);
         }
-        let Some(ultima) = self.vista.ids.len().checked_sub(1) else {
+        let Some(last) = self.view.ids.len().checked_sub(1) else {
             return;
         };
-        let pagina = ((self.rolagem.altura / CONTROL_HEIGHT) as usize)
+        let page = ((self.scroll.height / CONTROL_HEIGHT) as usize)
             .saturating_sub(1)
             .max(1);
-        let atual = self
-            .selecao
+        let current = self
+            .selection
             .cursor
-            .and_then(|cursor| self.vista.ids.iter().position(|id| *id == cursor));
-        let stopped = atual.unwrap_or(0);
-        let mut alvo = None;
-        let estender = contexto.input_mut(|i| {
-            let mut vezes = |tecla| i.count_and_consume_key(Modifiers::NONE, tecla);
+            .and_then(|cursor| self.view.ids.iter().position(|id| *id == cursor));
+        let from = current.unwrap_or(0);
+        let mut target = None;
+        let extend = ctx.input_mut(|i| {
+            let mut times = |key| i.count_and_consume_key(Modifiers::NONE, key);
             // Sem nada selecionado, a primeira seta seleciona onde o cursor já está.
-            let abaixo = vezes(Key::ArrowDown);
-            let acima = vezes(Key::ArrowUp);
-            if abaixo + acima > 0 {
-                alvo = Some(if self.selecao.ids.is_empty() {
-                    stopped
+            let down = times(Key::ArrowDown);
+            let up = times(Key::ArrowUp);
+            if down + up > 0 {
+                target = Some(if self.selection.ids.is_empty() {
+                    from
                 } else {
-                    (stopped + abaixo).saturating_sub(acima)
+                    (from + down).saturating_sub(up)
                 });
             }
-            for (tecla, destination) in [
-                (Key::PageDown, stopped + pagina),
-                (Key::PageUp, stopped.saturating_sub(pagina)),
+            for (key, destination) in [
+                (Key::PageDown, from + page),
+                (Key::PageUp, from.saturating_sub(page)),
                 (Key::Home, 0),
-                (Key::End, ultima),
+                (Key::End, last),
             ] {
-                if vezes(tecla) > 0 {
-                    alvo = Some(destination);
+                if times(key) > 0 {
+                    target = Some(destination);
                 }
             }
             i.modifiers.shift
         });
-        let Some(alvo) = alvo.map(|alvo| alvo.min(ultima)) else {
+        let Some(target) = target.map(|target| target.min(last)) else {
             return;
         };
-        let id = self.vista.ids[alvo];
-        if estender {
-            self.selecao.estender(id, &self.vista.ids);
+        let id = self.view.ids[target];
+        if extend {
+            self.selection.extend(id, &self.view.ids);
         } else {
-            self.selecao.so(id);
+            self.selection.only(id);
         }
-        self.voltar_ao_cursor(contexto);
+        self.return_to_cursor(ctx);
     }
 
     /// Linha fora da vista não é desenhada, e o egui tira o foco de quem não foi desenhado.
-    fn voltar_ao_cursor(&mut self, contexto: &egui::Context) {
-        let cursor = self.selecao.cursor;
-        self.rolagem.mostrar = self.vista.ids.iter().position(|id| Some(*id) == cursor);
-        contexto.memory_mut(|memoria| {
+    fn return_to_cursor(&mut self, ctx: &egui::Context) {
+        let cursor = self.selection.cursor;
+        self.scroll.reveal = self.view.ids.iter().position(|id| Some(*id) == cursor);
+        ctx.memory_mut(|memory| {
             // A seta já foi usada aqui: sem isto o egui também moveria o foco por ela.
-            memoria.move_focus(Default::default());
-            if let Some(cursor) = self.selecao.cursor {
-                memoria.request_focus(lista::id_da_linha(cursor));
-            } else if let Some(foco) = memoria.focused() {
-                memoria.surrender_focus(foco);
+            memory.move_focus(Default::default());
+            if let Some(cursor) = self.selection.cursor {
+                memory.request_focus(list::row_id(cursor));
+            } else if let Some(focused) = memory.focused() {
+                memory.surrender_focus(focused);
             }
         });
     }
 
-    fn colar(&mut self, text: &str) {
+    fn paste(&mut self, text: &str) {
         let magnets: Vec<Source> = text
             .lines()
             .map(str::trim)
-            .filter(|linha| {
-                linha
-                    .get(..8)
-                    .is_some_and(|inicio| inicio.eq_ignore_ascii_case("magnet:?"))
+            .filter(|line| {
+                line.get(..8)
+                    .is_some_and(|start| start.eq_ignore_ascii_case("magnet:?"))
             })
             .map(|magnet| Source::Magnet(magnet.to_owned()))
             .collect();
-        self.recado = magnets
+        self.message = magnets
             .is_empty()
             .then(|| "O que está copiado não é um magnet. Copie o link e tente de novo.".into());
-        self.abrir(magnets);
+        self.open(magnets);
     }
 
-    fn abrir_ajustes(&mut self, retrato: &Snapshot) {
-        let ajustes = Ajustes::novo(&retrato.config, self.casa.as_deref());
-        self.dialogo = Some(Dialogo::Ajustes(Box::new(ajustes)));
+    fn open_settings(&mut self, snapshot: &Snapshot) {
+        let settings = SettingsDialog::new(&snapshot.config, self.home.as_deref());
+        self.dialog = Some(Dialog::Settings(Box::new(settings)));
     }
 
-    fn confirmar_remover(&mut self) {
-        self.dialogo = Some(Dialogo::Remover { apagar: false });
+    fn ask_removal(&mut self) {
+        self.dialog = Some(Dialog::Remove { erase: false });
     }
 
-    fn selecionados<'a>(&'a self, retrato: &'a Snapshot) -> impl Iterator<Item = &'a Summary> {
+    fn selected_torrents<'a>(
+        &'a self,
+        snapshot: &'a Snapshot,
+    ) -> impl Iterator<Item = &'a Summary> {
         // Pela vista, para os pedidos saírem na ordem que a pessoa vê.
-        self.vista
-            .posicoes
+        self.view
+            .positions
             .iter()
-            .filter_map(|posicao| retrato.torrents.get(*posicao))
-            .filter(|torrent| self.selecao.ids.contains(&torrent.id))
+            .filter_map(|position| snapshot.torrents.get(*position))
+            .filter(|torrent| self.selection.ids.contains(&torrent.id))
     }
 
-    fn pausar(&mut self, retrato: &Snapshot, pedidos: &mut Vec<Pedido>) {
-        self.recado = None;
-        pedidos.extend(
-            self.selecionados(retrato)
-                .filter(|torrent| pode_pausar(torrent.state))
-                .map(|torrent| Pedido::Pausar(torrent.id)),
+    fn pause(&mut self, snapshot: &Snapshot, requests: &mut Vec<Request>) {
+        self.message = None;
+        requests.extend(
+            self.selected_torrents(snapshot)
+                .filter(|torrent| is_pausable(torrent.state))
+                .map(|torrent| Request::Pause(torrent.id)),
         );
     }
 
-    fn retomar(&mut self, retrato: &Snapshot, pedidos: &mut Vec<Pedido>) {
-        self.recado = None;
-        pedidos.extend(
-            self.selecionados(retrato)
-                .filter(|torrent| pode_retomar(torrent))
-                .map(|torrent| Pedido::Retomar(torrent.id)),
+    fn resume(&mut self, snapshot: &Snapshot, requests: &mut Vec<Request>) {
+        self.message = None;
+        requests.extend(
+            self.selected_torrents(snapshot)
+                .filter(|torrent| is_resumable(torrent))
+                .map(|torrent| Request::Resume(torrent.id)),
         );
     }
 
     /// Espaço: se algum anda, para todos; se nenhum anda, retoma todos.
-    fn pausar_ou_retomar(&mut self, retrato: &Snapshot, pedidos: &mut Vec<Pedido>) {
-        let algum_anda = self
-            .selecionados(retrato)
-            .any(|torrent| pode_pausar(torrent.state));
-        if algum_anda {
-            self.pausar(retrato, pedidos);
+    fn toggle_pause(&mut self, snapshot: &Snapshot, requests: &mut Vec<Request>) {
+        let any_active = self
+            .selected_torrents(snapshot)
+            .any(|torrent| is_pausable(torrent.state));
+        if any_active {
+            self.pause(snapshot, requests);
         } else {
-            self.retomar(retrato, pedidos);
+            self.resume(snapshot, requests);
         }
     }
 
-    fn acoes(
+    fn toolbar(
         &mut self,
         ui: &mut Ui,
         tokens: &Tokens,
-        entrada: &Entrada,
-        pedidos: &mut Vec<Pedido>,
+        data: &FrameData,
+        requests: &mut Vec<Request>,
     ) {
-        let retrato = entrada.retrato;
-        let mut pausaveis = false;
-        let mut retomaveis = false;
-        if !self.selecao.ids.is_empty() {
-            for torrent in self.selecionados(retrato) {
-                pausaveis |= pode_pausar(torrent.state);
-                retomaveis |= pode_retomar(torrent);
+        let snapshot = data.snapshot;
+        let mut can_pause = false;
+        let mut can_resume = false;
+        if !self.selection.ids.is_empty() {
+            for torrent in self.selected_torrents(snapshot) {
+                can_pause |= is_pausable(torrent.state);
+                can_resume |= is_resumable(torrent);
             }
         }
         ui.spacing_mut().item_spacing.x = 8.0;
         ui.horizontal(|ui| {
             // Lista vazia já traz os dois botões no meio da tela.
-            if !retrato.torrents.is_empty() {
-                self.botoes_de_entrada(ui, tokens, pedidos);
-                let (divisa, _) =
+            if !snapshot.torrents.is_empty() {
+                self.entry_buttons(ui, tokens, requests);
+                let (divider, _) =
                     ui.allocate_exact_size(Vec2::new(1.0, CONTROL_HEIGHT), Sense::hover());
                 ui.painter().vline(
-                    divisa.center().x,
-                    divisa.y_range().shrink(4.0),
+                    divider.center().x,
+                    divider.y_range().shrink(4.0),
                     (1.0, tokens.border),
                 );
-                let discreto = |ui: &mut Ui, ativo, icon, text| {
-                    ui.add_enabled_ui(ativo, |ui| {
-                        botao(ui, tokens, Peso::Discreto, icon, text, false)
+                let subtle = |ui: &mut Ui, enabled, icon, text| {
+                    ui.add_enabled_ui(enabled, |ui| {
+                        button(ui, tokens, Emphasis::Subtle, icon, text, false)
                     })
                     .inner
                     .clicked()
                 };
-                if discreto(ui, retomaveis, icons::RESUME, "Retomar") {
-                    self.retomar(retrato, pedidos);
+                if subtle(ui, can_resume, icons::RESUME, "Retomar") {
+                    self.resume(snapshot, requests);
                 }
-                if discreto(ui, pausaveis, icons::PAUSE, "Pausar") {
-                    self.pausar(retrato, pedidos);
+                if subtle(ui, can_pause, icons::PAUSE, "Pausar") {
+                    self.pause(snapshot, requests);
                 }
-                let tem_selecao = !self.selecao.ids.is_empty();
-                if discreto(ui, tem_selecao, icons::REMOVE, "Remover") {
-                    self.confirmar_remover();
+                let has_selection = !self.selection.ids.is_empty();
+                if subtle(ui, has_selection, icons::REMOVE, "Remover") {
+                    self.ask_removal();
                 }
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let largura = (ui.available_width() - CONTROL_HEIGHT - 8.0).clamp(0.0, 260.0);
-                em_ordem(ui, |ui| {
-                    if !retrato.torrents.is_empty() {
-                        let filtro = campo(
+                let width = (ui.available_width() - CONTROL_HEIGHT - 8.0).clamp(0.0, 260.0);
+                in_order(ui, |ui| {
+                    if !snapshot.torrents.is_empty() {
+                        let filter = filter_input(
                             ui,
                             tokens,
-                            id_do_filtro(),
+                            filter_id(),
                             icons::FILTER,
                             "Filtrar por nome",
-                            &mut self.filtro,
-                            largura,
+                            &mut self.filter,
+                            width,
                         );
-                        if filtro.lost_focus() && ui.input(|i| i.key_pressed(Key::Escape)) {
-                            self.filtro.clear();
-                            self.atualizar_vista(retrato);
-                            self.voltar_ao_cursor(ui.ctx());
+                        if filter.lost_focus() && ui.input(|i| i.key_pressed(Key::Escape)) {
+                            self.filter.clear();
+                            self.refresh_view(snapshot);
+                            self.return_to_cursor(ui.ctx());
                         }
                     }
-                    if botao(ui, tokens, Peso::Discreto, icons::SETTINGS, "Ajustes", true).clicked()
+                    if button(
+                        ui,
+                        tokens,
+                        Emphasis::Subtle,
+                        icons::SETTINGS,
+                        "Ajustes",
+                        true,
+                    )
+                    .clicked()
                     {
-                        self.abrir_ajustes(retrato);
+                        self.open_settings(snapshot);
                     }
                 });
             });
         });
     }
 
-    fn botoes_de_entrada(&mut self, ui: &mut Ui, tokens: &Tokens, pedidos: &mut Vec<Pedido>) {
-        let abrir = botao(
+    fn entry_buttons(&mut self, ui: &mut Ui, tokens: &Tokens, requests: &mut Vec<Request>) {
+        let open = button(
             ui,
             tokens,
-            Peso::Principal,
+            Emphasis::Primary,
             icons::OPEN,
             "Abrir .torrent",
             false,
         );
-        if abrir.clicked() {
-            self.recado = None;
-            pedidos.push(Pedido::EscolherTorrents);
+        if open.clicked() {
+            self.message = None;
+            requests.push(Request::PickTorrents);
         }
-        let colar = botao(
+        let paste = button(
             ui,
             tokens,
-            Peso::Comum,
+            Emphasis::Regular,
             icons::MAGNET,
             "Colar magnet",
             false,
         );
-        if colar.clicked() {
+        if paste.clicked() {
             // A resposta volta como `Event::Paste`, o mesmo caminho do Cmd/Ctrl+V.
             ui.ctx().send_viewport_cmd(ViewportCommand::RequestPaste);
         }
     }
 
-    fn lateral(&mut self, ui: &mut Ui, tokens: &Tokens, so_icone: bool) {
-        ui.ctx().accesskit_node_builder(ui.unique_id(), |no| {
-            no.set_role(Role::TabList);
-            no.set_label("Estados");
+    fn sidebar(&mut self, ui: &mut Ui, tokens: &Tokens, icon_only: bool) {
+        ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
+            node.set_role(Role::TabList);
+            node.set_label("Estados");
         });
         ui.spacing_mut().item_spacing.y = 2.0;
-        for ((text, state), quantos) in ABAS.into_iter().zip(self.vista.contas) {
-            let marca = state.map_or((icons::ALL, tokens.text_2), |state| {
-                lista::marca_do_estado(state, tokens)
+        for ((text, state), count) in TABS.into_iter().zip(self.view.counts) {
+            let mark = state.map_or((icons::ALL, tokens.text_2), |state| {
+                list::state_mark(state, tokens)
             });
-            let escolhida = self.state == state;
-            if aba(ui, tokens, marca, text, quantos, escolhida, so_icone).clicked() {
+            let selected = self.state == state;
+            if tab(ui, tokens, mark, text, count, selected, icon_only).clicked() {
                 self.state = state;
             }
         }
     }
 
-    fn centro(
+    fn central(
         &mut self,
         ui: &mut Ui,
         tokens: &Tokens,
-        entrada: &Entrada,
-        pedidos: &mut Vec<Pedido>,
+        data: &FrameData,
+        requests: &mut Vec<Request>,
     ) {
-        if entrada.retrato.torrents.is_empty() {
-            self.vazia(ui, tokens, pedidos);
+        if data.snapshot.torrents.is_empty() {
+            self.empty_list(ui, tokens, requests);
             return;
         }
         // A barra de rolagem ocupa lugar: cabeçalho e linhas usam a mesma largura.
-        let largura = ui.available_width() - ui.spacing().scroll.bar_width;
-        if let Some(ordem) = lista::cabecalho(ui, tokens, self.ordem, largura) {
-            self.ordem = ordem;
+        let width = ui.available_width() - ui.spacing().scroll.bar_width;
+        if let Some(sort) = list::header(ui, tokens, self.sort, width) {
+            self.sort = sort;
         }
-        if self.vista.posicoes.is_empty() {
-            self.sem_resultado(ui, tokens);
+        if self.view.positions.is_empty() {
+            self.no_results(ui, tokens);
             return;
         }
-        self.linhas(ui, tokens, entrada.retrato);
+        self.rows(ui, tokens, data.snapshot);
     }
 
-    fn linhas(&mut self, ui: &mut Ui, tokens: &Tokens, retrato: &Snapshot) {
-        let total = self.vista.posicoes.len();
-        let mut rolavel = ScrollArea::vertical()
-            .id_salt("lista")
+    fn rows(&mut self, ui: &mut Ui, tokens: &Tokens, snapshot: &Snapshot) {
+        let total = self.view.positions.len();
+        let mut scrollable = ScrollArea::vertical()
+            .id_salt("list")
             .auto_shrink(false)
             .scroll_bar_visibility(scroll_area::ScrollBarVisibility::AlwaysVisible);
-        let altura = ui.available_height();
-        if let Some(index) = self.rolagem.mostrar.take() {
-            let topo = index as f32 * CONTROL_HEIGHT;
-            let atual = self.rolagem.atual;
-            let novo = atual.clamp((topo + CONTROL_HEIGHT - altura).max(0.0), topo);
-            if novo != atual {
-                rolavel = rolavel.vertical_scroll_offset(novo);
+        let height = ui.available_height();
+        if let Some(index) = self.scroll.reveal.take() {
+            let top = index as f32 * CONTROL_HEIGHT;
+            let current = self.scroll.offset;
+            let new_offset = current.clamp((top + CONTROL_HEIGHT - height).max(0.0), top);
+            if new_offset != current {
+                scrollable = scrollable.vertical_scroll_offset(new_offset);
             }
         }
-        let (ids, posicoes) = (&self.vista.ids, &self.vista.posicoes);
-        let (selecao, canais) = (&mut self.selecao, &mut self.canais);
-        let reduzir = self.vestida.is_some_and(|(_, reduzir)| reduzir);
-        canais.begin_frame();
-        let id_da_lista = ui.unique_id().with("grade");
-        let mut voltar_ao_cursor = false;
-        let saida = ui
-            .scope_builder(UiBuilder::new().scope_id(id_da_lista), |ui| {
-                ui.ctx().accesskit_node_builder(ui.unique_id(), |no| {
-                    no.set_role(Role::Grid);
-                    no.set_label("Torrents");
-                    no.set_row_count(total);
-                    no.set_multiselectable();
+        let (ids, positions) = (&self.view.ids, &self.view.positions);
+        let (selection, bars) = (&mut self.selection, &mut self.bars);
+        let reduce_motion = self.applied.is_some_and(|(_, reduce_motion)| reduce_motion);
+        bars.begin_frame();
+        let list_id = ui.unique_id().with("grid");
+        let mut return_to_cursor = false;
+        let output = ui
+            .scope_builder(UiBuilder::new().scope_id(list_id), |ui| {
+                ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
+                    node.set_role(Role::Grid);
+                    node.set_label("Torrents");
+                    node.set_row_count(total);
+                    node.set_multiselectable();
                 });
-                rolavel.show_rows(ui, CONTROL_HEIGHT, total, |ui, visiveis| {
+                scrollable.show_rows(ui, CONTROL_HEIGHT, total, |ui, visible| {
                     // O Tab entra pela linha do cursor ou, se ela não está à vista, pela primeira,
                     // que devolve o foco ao cursor: as teclas agem nele.
-                    let primeira = visiveis.start;
-                    let cursor = selecao
+                    let first = visible.start;
+                    let cursor = selection
                         .cursor
-                        .and_then(|cursor| {
-                            ids[visiveis.clone()].iter().position(|id| *id == cursor)
-                        })
-                        .map_or(primeira, |posicao| primeira + posicao);
-                    for index in visiveis {
-                        let Some(torrent) = retrato.torrents.get(posicoes[index]) else {
+                        .and_then(|cursor| ids[visible.clone()].iter().position(|id| *id == cursor))
+                        .map_or(first, |position| first + position);
+                    for index in visible {
+                        let Some(torrent) = snapshot.torrents.get(positions[index]) else {
                             continue;
                         };
-                        let dados = Linha {
+                        let data = Row {
                             torrent,
-                            posicao: index,
-                            selecionada: selecao.ids.contains(&torrent.id),
-                            focavel: index == cursor,
+                            position: index,
+                            selected: selection.ids.contains(&torrent.id),
+                            focusable: index == cursor,
                         };
-                        let resposta = lista::linha(ui, tokens, canais, &dados, reduzir);
-                        if resposta.clicked() {
-                            let teclas = ui.input(|i| i.modifiers);
-                            if teclas.shift {
-                                selecao.estender(torrent.id, ids);
-                            } else if teclas.command {
-                                selecao.alternar(torrent.id);
+                        let response = list::row(ui, tokens, bars, &data, reduce_motion);
+                        if response.clicked() {
+                            let modifiers = ui.input(|i| i.modifiers);
+                            if modifiers.shift {
+                                selection.extend(torrent.id, ids);
+                            } else if modifiers.command {
+                                selection.toggle(torrent.id);
                             } else {
-                                selecao.so(torrent.id);
+                                selection.only(torrent.id);
                             }
-                            resposta.request_focus();
-                        } else if resposta.gained_focus() {
+                            response.request_focus();
+                        } else if response.gained_focus() {
                             // Sem direção, foi o leitor de tela que escolheu esta linha.
-                            let por_tab = resposta.focused_via() != Some(FocusDirection::None);
-                            let alvo = selecao.cursor.filter(|_| por_tab).unwrap_or(torrent.id);
-                            if selecao.ids.is_empty() || selecao.cursor != Some(alvo) {
-                                selecao.so(alvo);
+                            let by_tab = response.focused_via() != Some(FocusDirection::None);
+                            let target = selection.cursor.filter(|_| by_tab).unwrap_or(torrent.id);
+                            if selection.ids.is_empty() || selection.cursor != Some(target) {
+                                selection.only(target);
                             }
-                            voltar_ao_cursor = alvo != torrent.id;
+                            return_to_cursor = target != torrent.id;
                         }
                     }
                 })
             })
             .inner;
-        self.rolagem.atual = saida.state.clamped_offset().y;
-        self.rolagem.altura = saida.inner_rect.height();
-        if voltar_ao_cursor {
-            self.voltar_ao_cursor(ui.ctx());
+        self.scroll.offset = output.state.clamped_offset().y;
+        self.scroll.height = output.inner_rect.height();
+        if return_to_cursor {
+            self.return_to_cursor(ui.ctx());
             // Sem mostrar nem anunciar o foco na linha de passagem.
-            ui.ctx().request_discard("foco de volta ao cursor");
+            ui.ctx().request_discard("focus back to the cursor");
         }
     }
 
-    fn vazia(&mut self, ui: &mut Ui, tokens: &Tokens, pedidos: &mut Vec<Pedido>) {
-        meio(ui, 176.0, |ui| {
-            canal_seco(ui, tokens);
+    fn empty_list(&mut self, ui: &mut Ui, tokens: &Tokens, requests: &mut Vec<Request>) {
+        middle(ui, 176.0, |ui| {
+            dry_bar(ui, tokens);
             ui.add_space(24.0);
             heading(ui, tokens, "Nenhum torrent na lista");
             ui.add_space(6.0);
@@ -749,79 +756,79 @@ impl Tela {
             );
             ui.add_space(20.0);
             // Centra os dois botões juntos: a largura deles só se conhece depois de desenhar.
-            let id = ui.unique_id().with("botoes");
-            let largura = ui.data(|dados| dados.get_temp::<f32>(id)).unwrap_or(272.0);
-            ui.allocate_ui(Vec2::new(largura, CONTROL_HEIGHT), |ui| {
+            let id = ui.unique_id().with("buttons");
+            let width = ui.data(|data| data.get_temp::<f32>(id)).unwrap_or(272.0);
+            ui.allocate_ui(Vec2::new(width, CONTROL_HEIGHT), |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
-                    self.botoes_de_entrada(ui, tokens, pedidos);
-                    let usada = ui.min_rect().width();
-                    if usada != largura {
-                        ui.data_mut(|dados| dados.insert_temp(id, usada));
-                        ui.ctx().request_discard("largura dos botões");
+                    self.entry_buttons(ui, tokens, requests);
+                    let used = ui.min_rect().width();
+                    if used != width {
+                        ui.data_mut(|data| data.insert_temp(id, used));
+                        ui.ctx().request_discard("buttons width");
                     }
                 });
             });
         });
     }
 
-    fn sem_resultado(&mut self, ui: &mut Ui, tokens: &Tokens) {
-        let aba = ABAS
+    fn no_results(&mut self, ui: &mut Ui, tokens: &Tokens) {
+        let tab = TABS
             .iter()
             .find(|(_, state)| *state == self.state)
             .map_or("Todos", |(text, _)| text);
-        let filtro = self.filtro.trim().to_owned();
-        let explicacao = match (filtro.is_empty(), self.state) {
-            (true, _) => format!("Nenhum torrent está em “{aba}” agora."),
-            (false, None) => format!("Nenhum nome contém “{filtro}”."),
-            (false, Some(_)) => format!("Nenhum nome em “{aba}” contém “{filtro}”."),
+        let filter = self.filter.trim().to_owned();
+        let explanation = match (filter.is_empty(), self.state) {
+            (true, _) => format!("Nenhum torrent está em “{tab}” agora."),
+            (false, None) => format!("Nenhum nome contém “{filter}”."),
+            (false, Some(_)) => format!("Nenhum nome em “{tab}” contém “{filter}”."),
         };
-        meio(ui, 112.0, |ui| {
+        middle(ui, 112.0, |ui| {
             heading(ui, tokens, "Nada por aqui");
             ui.add_space(6.0);
-            let corte = componentes::texto_cortado(
+            let galley = components::truncated_text(
                 ui,
-                &explicacao,
+                &explanation,
                 theme::body(),
                 tokens.text_2,
                 ui.available_width() - 48.0,
             );
-            ui.label(corte);
+            ui.label(galley);
             ui.add_space(20.0);
-            let mostrar = botao(
+            let show = button(
                 ui,
                 tokens,
-                Peso::Comum,
+                Emphasis::Regular,
                 icons::CLEAR,
                 "Mostrar todos",
                 false,
             );
-            if mostrar.clicked() {
-                self.filtro.clear();
+            if show.clicked() {
+                self.filter.clear();
                 self.state = None;
             }
         });
     }
 
-    fn rodape(&mut self, ui: &mut Ui, tokens: &Tokens, entrada: &Entrada) {
-        let retrato = entrada.retrato;
-        let config = &retrato.config;
+    fn status_bar(&mut self, ui: &mut Ui, tokens: &Tokens, data: &FrameData) {
+        let snapshot = data.snapshot;
+        let config = &snapshot.config;
         ui.horizontal_centered(|ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
-            let mut fluxo = |icon, cor, name: &str, valor: u64, limite: Option<u32>| {
-                let limite = limite.map_or_else(
+            let mut flow = |icon, color, name: &str, value: u64, limit: Option<u32>| {
+                let limit = limit.map_or_else(
                     || "sem limite".to_owned(),
-                    |limite| format!("limite {}", format::rate(limite.into())),
+                    |limit| format!("limite {}", format::rate(limit.into())),
                 );
                 // Largura fixa: o número muda a cada meio segundo e o resto não pode andar.
-                let (area, resposta) =
+                let (area, response) =
                     ui.allocate_exact_size(Vec2::new(104.0, CONTROL_HEIGHT), Sense::hover());
-                let text = format::rate(valor);
-                resposta.widget_info(|| {
-                    WidgetInfo::labeled(Role::Status, true, format!("{name}: {text}, {limite}"))
+                let text = format::rate(value);
+                response.widget_info(|| {
+                    WidgetInfo::labeled(Role::Status, true, format!("{name}: {text}, {limit}"))
                 });
-                let centro = egui::pos2(area.left() + 8.0, area.center().y);
-                componentes::desenhar_icone(ui, centro, icon, cor);
+                let center = egui::pos2(area.left() + 8.0, area.center().y);
+                components::draw_icon(ui, center, icon, color);
                 ui.painter().text(
                     egui::pos2(area.left() + 22.0, area.center().y),
                     egui::Align2::LEFT_CENTER,
@@ -830,24 +837,24 @@ impl Tela {
                     tokens.text,
                 );
                 ui.label(
-                    RichText::new(limite)
+                    RichText::new(limit)
                         .font(theme::caption())
                         .color(tokens.text_2),
                 );
                 ui.add_space(18.0);
             };
-            fluxo(
+            flow(
                 icons::DOWNLOADING,
                 tokens.turquoise_text,
                 "Descida",
-                retrato.down_rate,
+                snapshot.down_rate,
                 config.down_limit,
             );
-            fluxo(
+            flow(
                 icons::SEEDING,
                 tokens.seeding,
                 "Subida",
-                retrato.up_rate,
+                snapshot.up_rate,
                 config.up_limit,
             );
             if config.network.port != 0 {
@@ -858,33 +865,33 @@ impl Tela {
                 );
                 ui.add_space(18.0);
             }
-            let novo = self.recado.as_deref();
-            let recentes: Vec<&str> = novo
+            let own_message = self.message.as_deref();
+            let recent: Vec<&str> = own_message
                 .into_iter()
-                .chain(entrada.avisos.iter().rev().map(String::as_str))
+                .chain(data.notices.iter().rev().map(String::as_str))
                 .collect();
-            match recentes[..] {
+            match recent[..] {
                 [] => {
-                    let escolhidos = self.selecao.ids.len();
-                    if escolhidos > 1 {
+                    let selected = self.selection.ids.len();
+                    if selected > 1 {
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             ui.label(
-                                RichText::new(format!("{escolhidos} selecionados"))
+                                RichText::new(format!("{selected} selecionados"))
                                     .font(theme::caption())
                                     .color(tokens.text),
                             );
                         });
                     }
                 }
-                [um] => {
-                    if aviso(ui, tokens, um).clicked() {
-                        self.abrir_avisos(entrada);
+                [only] => {
+                    if notice(ui, tokens, only).clicked() {
+                        self.open_notices(data);
                     }
                 }
-                [ultimo, ref outros @ ..] => {
-                    let text = format!("{ultimo} (e mais {})", outros.len());
-                    if aviso(ui, tokens, &text).clicked() {
-                        self.abrir_avisos(entrada);
+                [last, ref others @ ..] => {
+                    let text = format!("{last} (e mais {})", others.len());
+                    if notice(ui, tokens, &text).clicked() {
+                        self.open_notices(data);
                     }
                 }
             }
@@ -892,9 +899,9 @@ impl Tela {
     }
 
     /// O recado da própria tela não vai para a lista: ele some na próxima ação.
-    fn abrir_avisos(&mut self, entrada: &Entrada) {
-        if !entrada.avisos.is_empty() {
-            self.dialogo = Some(Dialogo::Avisos);
+    fn open_notices(&mut self, data: &FrameData) {
+        if !data.notices.is_empty() {
+            self.dialog = Some(Dialog::Notices);
         }
     }
 }
@@ -908,40 +915,40 @@ pub(crate) fn heading(ui: &mut Ui, tokens: &Tokens, text: &str) {
 }
 
 /// Enquanto a pessoa arrasta um arquivo por cima da janela.
-fn mostrar_onde_soltar(ui: &Ui, tokens: &Tokens) {
+fn show_drop_hint(ui: &Ui, tokens: &Tokens) {
     if ui.input(|i| i.raw.hovered_files.is_empty()) {
         return;
     }
-    let camada = LayerId::new(Order::Foreground, egui::Id::unique("soltar"));
-    let pintor = ui.ctx().layer_painter(camada);
+    let layer = LayerId::new(Order::Foreground, egui::Id::unique("drop-hint"));
+    let painter = ui.ctx().layer_painter(layer);
     let area = ui.ctx().content_rect();
-    pintor.rect_filled(area, 0.0, theme::BACKDROP);
-    let galley = pintor.layout_no_wrap(
+    painter.rect_filled(area, 0.0, theme::BACKDROP);
+    let galley = painter.layout_no_wrap(
         "Solte o .torrent para adicionar".to_owned(),
         theme::heading(),
         tokens.text,
     );
-    let caixa = egui::Rect::from_center_size(area.center(), galley.size() + Vec2::new(48.0, 32.0));
-    pintor.rect(
-        caixa,
+    let card = egui::Rect::from_center_size(area.center(), galley.size() + Vec2::new(48.0, 32.0));
+    painter.rect(
+        card,
         theme::RADIUS,
         tokens.surface,
         (2.0, tokens.turquoise_text),
         egui::StrokeKind::Inside,
     );
-    pintor.galley(caixa.min + Vec2::new(24.0, 16.0), galley, tokens.text);
+    painter.galley(card.min + Vec2::new(24.0, 16.0), galley, tokens.text);
 }
 
-/// Coluna centrada na área que sobra. `altura` é a do conteúdo.
-fn meio(ui: &mut Ui, altura: f32, conteudo: impl FnOnce(&mut Ui)) {
+/// Coluna centrada na área que sobra. `height` é a do conteúdo.
+fn middle(ui: &mut Ui, height: f32, content: impl FnOnce(&mut Ui)) {
     // Um pouco acima do centro exato, que aos olhos parece baixo.
-    let sobra = (ui.available_height() - altura).max(0.0) * 0.45;
-    ui.add_space(sobra);
-    ui.vertical_centered(conteudo);
+    let spare = (ui.available_height() - height).max(0.0) * 0.45;
+    ui.add_space(spare);
+    ui.vertical_centered(content);
 }
 
 /// O canal antes da primeira água. Enfeite: não entra na árvore de acessibilidade.
-fn canal_seco(ui: &mut Ui, tokens: &Tokens) {
+fn dry_bar(ui: &mut Ui, tokens: &Tokens) {
     let (area, _) = ui.allocate_exact_size(
         Vec2::new(piece_bar::CELLS as f32 * 7.0 + 2.0, 32.0),
         Sense::hover(),

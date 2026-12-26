@@ -104,7 +104,7 @@ fn rodar(opcoes: Opcoes) -> Result<(), Error> {
     let fechado = runtime.block_on(ponte.fechar());
     janela.map_err(|error| Error::Engine(format!("a janela não abriu: {error}")))?;
     fechado?;
-    resultado_da_prova.map_or(Ok(()), |resultado| resultado.conferir())
+    resultado_da_prova.map_or(Ok(()), |resultado| resultado.check())
 }
 
 fn montar_prova(opcoes: &Opcoes) -> Result<Option<Prova>, String> {
@@ -118,6 +118,6 @@ fn montar_prova(opcoes: &Opcoes) -> Result<Option<Prova>, String> {
     let prontos = (!passos.is_empty()).then(|| passos.join(";"));
     let roteiro = prontos.or_else(|| opcoes.roteiro.clone());
     let roteiro = roteiro.as_deref().map(ler_roteiro).transpose()?;
-    let filme = opcoes.filme.as_deref().map(Filme::novo).transpose()?;
+    let filme = opcoes.filme.as_deref().map(Filme::new).transpose()?;
     Ok(Prova::new(roteiro, filme))
 }

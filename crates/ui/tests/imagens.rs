@@ -7,12 +7,12 @@ mod apoio;
 
 use std::path::PathBuf;
 
-use apoio::{Janela, abrir, detalhe, muitos, previa, sessao};
+use apoio::{Janela, details, muitos, open, preview, sessao};
 use egui::{Event, Key, Modifiers, accesskit::Role};
 use egui_kittest::kittest::Queryable;
 use egui_kittest::{SnapshotOptions, SnapshotResults};
 use seedpace_core::{Error, PreviewFile, Source, State, Summary, Theme};
-use seedpace_ui::JaExistiam;
+use seedpace_ui::Preexisting;
 
 const TAMANHOS: [[f32; 2]; 3] = [[960.0, 600.0], [1280.0, 800.0], [1600.0, 1000.0]];
 
@@ -37,9 +37,9 @@ fn fotografar_em(
     let opcoes = SnapshotOptions::new().output_path(dir);
     for theme in [Theme::Dark, Theme::Light] {
         for size in tamanhos {
-            let mut janela = abrir(torrents.to_vec(), theme, *size, 2.0);
+            let mut janela = open(torrents.to_vec(), theme, *size, 2.0);
             // Sem giro nem água andando: a imagem tem de ser a mesma a cada execução.
-            janela.state_mut().retrato.config.reduce_motion = true;
+            janela.state_mut().snapshot.config.reduce_motion = true;
             preparar(&mut janela);
             janela.run();
             // Sem o ponteiro do último clique na imagem.
@@ -89,7 +89,7 @@ fn nome_longo_e_aviso() {
     torrents[1].name = "Записи птиц — весна 2024".into();
     torrents[2].name = "coleção de fotos da região sul (revisão final) žluťoučký".into();
     fotografar("long-name", &torrents, &TAMANHOS[..1], |janela| {
-        janela.state_mut().avisos = vec!["erro de disco: não foi possível gravar em Downloads/gravacoes-de-campo, porque a pasta está protegida contra gravação".into()];
+        janela.state_mut().notices = vec!["erro de disco: não foi possível gravar em Downloads/gravacoes-de-campo, porque a pasta está protegida contra gravação".into()];
     });
 }
 
@@ -118,10 +118,10 @@ fn ajustes() {
 }
 
 /// Seleciona a linha e entrega o detalhe dela, como o app faz.
-fn selecionar(janela: &mut Janela, linha: usize) {
-    let torrent = janela.state().retrato.torrents[linha].clone();
-    janela.state_mut().detalhe = Some((torrent.id, detalhe(&torrent)));
-    for _ in 0..=linha {
+fn selecionar(janela: &mut Janela, row: usize) {
+    let torrent = janela.state().snapshot.torrents[row].clone();
+    janela.state_mut().details = Some((torrent.id, details(&torrent)));
+    for _ in 0..=row {
         janela.key_press(Key::ArrowDown);
     }
 }
@@ -167,7 +167,7 @@ fn detalhe_em_cada_estado() {
 }
 
 fn abrir_o_dialogo(janela: &mut Janela, fonte: Source) {
-    janela.state_mut().tela.abrir([fonte]);
+    janela.state_mut().tela.open([fonte]);
     janela.run();
 }
 
@@ -179,7 +179,7 @@ fn fonte() -> Source {
 fn adicionar_com_a_previa() {
     fotografar("add", &sessao(), &TAMANHOS[..2], |janela| {
         abrir_o_dialogo(janela, fonte());
-        janela.state_mut().previa = Some(Ok(previa()));
+        janela.state_mut().preview = Some(Ok(preview()));
     });
 }
 
@@ -187,7 +187,7 @@ fn adicionar_com_a_previa() {
 fn adicionar_com_muitos_arquivos_e_nomes_longos() {
     fotografar("add-many", &[], &TAMANHOS[..1], |janela| {
         abrir_o_dialogo(janela, fonte());
-        let mut grande = previa();
+        let mut grande = preview();
         grande.name = "gravacoes-de-campo-mata-atlantica-e-cerrado-".repeat(4);
         grande.root = Some(grande.name.clone());
         grande.files = (0..5_000)
@@ -201,7 +201,7 @@ fn adicionar_com_muitos_arquivos_e_nomes_longos() {
             })
             .collect();
         grande.total = 5_000 * (3 << 20);
-        janela.state_mut().previa = Some(Ok(grande));
+        janela.state_mut().preview = Some(Ok(grande));
     });
 }
 
@@ -209,13 +209,13 @@ fn adicionar_com_muitos_arquivos_e_nomes_longos() {
 fn adicionar_com_arquivos_que_ja_existem() {
     fotografar("add-existing", &[], &TAMANHOS[..1], |janela| {
         abrir_o_dialogo(janela, fonte());
-        janela.state_mut().previa = Some(Ok(previa()));
+        janela.state_mut().preview = Some(Ok(preview()));
         janela.run();
         janela
             .get_by_role_and_label(Role::Button, "Adicionar")
             .click();
         janela.run();
-        janela.state_mut().resposta = Some(Err(Error::DestinationOccupied {
+        janela.state_mut().reply = Some(Err(Error::DestinationOccupied {
             existing: ["cachoeira.raw", "trilha.raw", "dia 2/mirante.raw"]
                 .map(|name| PathBuf::from("Downloads/fotos-da-serra").join(name))
                 .into(),
@@ -227,13 +227,13 @@ fn adicionar_com_arquivos_que_ja_existem() {
 fn adicionar_sem_saida() {
     fotografar("add-no-way-out", &[], &TAMANHOS[..1], |janela| {
         abrir_o_dialogo(janela, fonte());
-        janela.state_mut().previa = Some(Ok(previa()));
+        janela.state_mut().preview = Some(Ok(preview()));
         janela.run();
         janela
             .get_by_role_and_label(Role::Button, "Adicionar")
             .click();
         janela.run();
-        janela.state_mut().resposta = Some(Err(Error::FileLarger {
+        janela.state_mut().reply = Some(Err(Error::FileLarger {
             path: PathBuf::from("Downloads/fotos-da-serra/trilha.raw"),
         }));
     });
@@ -251,7 +251,7 @@ fn adicionar_buscando_a_lista() {
 fn torrent_recusado() {
     fotografar("add-rejected", &[], &TAMANHOS[..1], |janela| {
         abrir_o_dialogo(janela, fonte());
-        janela.state_mut().previa = Some(Err(Error::InvalidTorrent(
+        janela.state_mut().preview = Some(Err(Error::InvalidTorrent(
             "o arquivo termina no meio de um número".into(),
         )));
     });
@@ -271,9 +271,9 @@ fn remover_apagando() {
                 })
                 .collect()
         };
-        janela.state_mut().ja_existiam = Some(JaExistiam {
-            saem: nove("roteiro"),
-            ficam: nove("notas"),
+        janela.state_mut().preexisting = Some(Preexisting {
+            erased: nove("roteiro"),
+            kept: nove("notas"),
         });
     });
 }
