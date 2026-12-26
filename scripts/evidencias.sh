@@ -71,7 +71,7 @@ janela() {
     roteiro=$2
     shift 2
     HOME="$casa" "$binarios/seedpace-app" --state "$casa/estado" --local-only 4252 \
-        --roteiro "$roteiro" "$@" &
+        --script "$roteiro" "$@" &
     alvo=$!
     esperar 90 || falhar "a janela não terminou o roteiro"
 }
@@ -80,10 +80,10 @@ janela() {
 fotos() {
     cena=$1
     shift
-    for tema in escuro claro; do
+    for tema in dark:escuro light:claro; do
         for tamanho in "$@"; do
-            printf 'tema %s;tamanho %s;espera 0.4;foto %s/janela-%s-%s-%s.png;' \
-                "$tema" "$tamanho" "$imagens" "$cena" "$tema" "$tamanho"
+            printf 'theme %s;size %s;wait 0.4;shot %s/janela-%s-%s-%s.png;' \
+                "${tema%:*}" "$tamanho" "$imagens" "$cena" "${tema#*:}" "$tamanho"
         done
     done
 }
@@ -112,7 +112,7 @@ rm -f "$imagens"/janela-*.png
 
 # Lista vazia.
 casa=$(nova_casa vazia)
-janela "$casa" "espera 1;$(fotos vazia 960x600 1280x800 1600x1000)"
+janela "$casa" "wait 1;$(fotos vazia 960x600 1280x800 1600x1000)"
 
 # Lista viva: um completo, dois baixando devagar, um parado e um magnet sem quem responda.
 casa=$(nova_casa lista)
@@ -125,10 +125,10 @@ cli_interrompido "$casa" 2 download "$pasta/anotacoes.torrent" --stopped --use-e
 cli_interrompido "$casa" 2 download \
     "magnet:?xt=urn:btih:9f2c4be01d7a5583e6b0a9c1f4d27e8830b1c6a5&dn=cartilha-de-horta&tr=http://127.0.0.1:4259/announce"
 # Três setas: o terceiro da fila é a distribuição, que ainda está baixando.
-lista="espera 2;tecla ArrowDown;tecla ArrowDown;tecla ArrowDown;espera 1.5;"
-lista="$lista$(fotos lista 960x600 1280x800 1440x900 1600x1000)tamanho 1280x800;"
-for tema in escuro claro; do
-    lista="${lista}tema $tema;tecla cmd+Comma;espera 0.4;foto $imagens/janela-ajustes-$tema-1280x800.png;tecla Escape;"
+lista="wait 2;key ArrowDown;key ArrowDown;key ArrowDown;wait 1.5;"
+lista="$lista$(fotos lista 960x600 1280x800 1440x900 1600x1000)size 1280x800;"
+for tema in dark:escuro light:claro; do
+    lista="${lista}theme ${tema%:*};key cmd+Comma;wait 0.4;shot $imagens/janela-ajustes-${tema#*:}-1280x800.png;key Escape;"
 done
 janela "$casa" "$lista"
 
@@ -137,30 +137,30 @@ casa=$(nova_casa remover)
 cp -R "$pasta/origin/fotos-da-serra" "$casa/Downloads/"
 cli "$casa" download "$pasta/fotos-da-serra.torrent" --only 0,1 --use-existing --exit-when-done > /dev/null
 # Do "Cancelar", Shift+Tab chega em "Apagar também os arquivos".
-remover="espera 1.5;tecla ArrowDown;tecla Delete;espera 0.4;tecla shift+Tab;tecla Space;espera 0.6;"
+remover="wait 1.5;key ArrowDown;key Delete;wait 0.4;key shift+Tab;key Space;wait 0.6;"
 janela "$casa" "$remover$(fotos remover 960x600 1280x800 1440x900)"
 
 # Adicionar: a prévia com a pasta final e os arquivos.
 casa=$(nova_casa adicionar)
-janela "$casa" "espera 1.5;$(fotos adicionar 960x600 1280x800 1600x1000)" "$pasta/fotos-da-serra.torrent"
+janela "$casa" "wait 1.5;$(fotos adicionar 960x600 1280x800 1600x1000)" "$pasta/fotos-da-serra.torrent"
 
 # Arquivos que já existem no destino: Enter adiciona e o aviso aparece.
 casa=$(nova_casa existentes)
 cp -R "$pasta/origin/fotos-da-serra" "$casa/Downloads/"
-janela "$casa" "espera 1.5;tecla Enter;espera 1;$(fotos existentes 960x600)" "$pasta/fotos-da-serra.torrent"
+janela "$casa" "wait 1.5;key Enter;wait 1;$(fotos existentes 960x600)" "$pasta/fotos-da-serra.torrent"
 
 # Três de uma vez, e um arquivo que não é torrent.
 casa=$(nova_casa varios)
-janela "$casa" "espera 1.5;$(fotos varios 1280x800)" "$pasta/fotos-da-serra.torrent" \
+janela "$casa" "wait 1.5;$(fotos varios 1280x800)" "$pasta/fotos-da-serra.torrent" \
     "$pasta/disco-ao-vivo-flac.torrent" "$pasta/distribuicao-exemplo.iso.torrent"
 casa=$(nova_casa recusado)
 printf 'isto não é um torrent' > "$pasta/quebrado.torrent"
-janela "$casa" "espera 1.5;$(fotos recusado 960x600)" "$pasta/quebrado.torrent"
+janela "$casa" "wait 1.5;$(fotos recusado 960x600)" "$pasta/quebrado.torrent"
 
 # A gravação quadro a quadro.
 casa=$(nova_casa filme)
-janela "$casa" "espera 4" --filme "$pasta/quadros"
-quadros=$(grep -c '^file ' "$pasta/quadros/quadros.txt")
+janela "$casa" "wait 4" --record "$pasta/quadros"
+quadros=$(grep -c '^file ' "$pasta/quadros/frames.txt")
 [ "$quadros" -ge 5 ] || falhar "o filme saiu com só $quadros quadros"
 
 # Uma janela que não coube na tela sairia menor do que o nome do arquivo diz.
