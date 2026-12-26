@@ -6,10 +6,10 @@ Gerado por `python3 scripts/licencas.py` a partir do `cargo metadata`; não edit
 
 | Item | Licença | Texto |
 |---|---|---|
-| Bricolage Grotesque | OFL-1.1 | `assets/fontes/OFL-bricolage-grotesque.txt` |
-| Instrument Sans | OFL-1.1 | `assets/fontes/OFL-instrument-sans.txt` |
-| JetBrains Mono | OFL-1.1 | `assets/fontes/OFL-jetbrains-mono.txt` |
-| Phosphor Icons | MIT | `assets/icones/LICENSE-phosphor.txt` |
+| Bricolage Grotesque | OFL-1.1 | `assets/fonts/OFL-bricolage-grotesque.txt` |
+| Instrument Sans | OFL-1.1 | `assets/fonts/OFL-instrument-sans.txt` |
+| JetBrains Mono | OFL-1.1 | `assets/fonts/OFL-jetbrains-mono.txt` |
+| Phosphor Icons | MIT | `assets/icons/LICENSE-phosphor.txt` |
 
 ## Crates
 

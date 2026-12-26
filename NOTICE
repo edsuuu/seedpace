@@ -18,8 +18,8 @@ Interface: egui e eframe (MIT ou Apache-2.0), com as fontes de reserva do egui (
 License 1.0, Bitstream Vera e MIT).
 
 Fontes embutidas na janela e na página, sob a SIL Open Font License 1.1: Bricolage Grotesque, Instrument Sans e
-JetBrains Mono. Textos em assets/fontes/.
+JetBrains Mono. Textos em assets/fonts/.
 
-Ícones: Phosphor Icons (MIT). Texto em assets/icones/.
+Ícones: Phosphor Icons (MIT). Texto em assets/icons/.
 
 Todas as dependências, com versão e licença, estão em licencas-terceiros.md.

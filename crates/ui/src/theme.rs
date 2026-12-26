@@ -120,14 +120,13 @@ pub fn icon(size: f32) -> FontId {
 
 /// Registra as fontes. Valem a partir do próximo passo do egui.
 pub fn install_fonts(ctx: &Context) {
-    const SCHIBSTED: &[u8] = include_bytes!("../../../assets/fontes/BricolageGrotesque.ttf");
-    const SCHIBSTED_EXT: &[u8] =
-        include_bytes!("../../../assets/fontes/BricolageGrotesque-ext.ttf");
-    const INSTRUMENT: &[u8] = include_bytes!("../../../assets/fontes/InstrumentSans.ttf");
-    const INSTRUMENT_EXT: &[u8] = include_bytes!("../../../assets/fontes/InstrumentSans-ext.ttf");
-    const JETBRAINS: &[u8] = include_bytes!("../../../assets/fontes/JetBrainsMono-Regular.ttf");
-    const JETBRAINS_500: &[u8] = include_bytes!("../../../assets/fontes/JetBrainsMono-Medium.ttf");
-    const PHOSPHOR: &[u8] = include_bytes!("../../../assets/icones/Phosphor.ttf");
+    const SCHIBSTED: &[u8] = include_bytes!("../../../assets/fonts/BricolageGrotesque.ttf");
+    const SCHIBSTED_EXT: &[u8] = include_bytes!("../../../assets/fonts/BricolageGrotesque-ext.ttf");
+    const INSTRUMENT: &[u8] = include_bytes!("../../../assets/fonts/InstrumentSans.ttf");
+    const INSTRUMENT_EXT: &[u8] = include_bytes!("../../../assets/fonts/InstrumentSans-ext.ttf");
+    const JETBRAINS: &[u8] = include_bytes!("../../../assets/fonts/JetBrainsMono-Regular.ttf");
+    const JETBRAINS_500: &[u8] = include_bytes!("../../../assets/fonts/JetBrainsMono-Medium.ttf");
+    const PHOSPHOR: &[u8] = include_bytes!("../../../assets/icons/Phosphor.ttf");
 
     let families = [
         (
